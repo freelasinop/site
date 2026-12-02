@@ -128,9 +128,7 @@ function candCard(u, ctx, a, preco) {
   if (a.status === 'justificada') act += `<p class="note">Falta justificada: você recebeu ${credTxt}. A pessoa não foi negativada.</p>`;
   if (a.status === 'encerrada') act += `<p class="note">Pedido de crédito negado pela moderação${oc && oc.decisao_obs ? ': ' + u.esc(oc.decisao_obs) : '.'}</p>`;
   if (a.status === 'concluida')
-    act += (a.aval_contr ? `<p class="mut">Você já avaliou.</p>` : `<button class="btn" data-act="avaliar" data-id="${id}" data-nome="${u.esc(a.nome)}">Avaliar trabalhador</button>`)
-      + (!a.aval_contr && a.concluida_em && Date.now() - new Date(a.concluida_em) < 12 * 36e5
-        ? `<p class="mut small">Marcou "Compareceu" por engano? <button class="linkbtn" data-act="desfazer" data-id="${id}">Desfazer</button> (até 12 h, antes de avaliar)</p>` : '');
+    act += a.aval_contr ? `<p class="mut">Você já avaliou.</p>` : `<button class="btn" data-act="avaliar" data-id="${id}" data-nome="${u.esc(a.nome)}">Avaliar trabalhador</button>`;
   if (a.status === 'contestada') act += `<p class="mut">Falta contestada: a moderação está analisando.</p>`;
   const tag = a.status === 'enviada' ? 't-enviada-e' : 't-' + a.status;
   return `<div class="cand">${u.avatar(a.nome || '?', fotoUrl(a.foto_path), 52)}<div class="cb">
@@ -172,14 +170,7 @@ async function acaoVagas(e, root, ctx, preco) {
     }
     if (act === 'liberar') return liberar(ctx, id, preco, reload);
     if (act === 'dispensar') { await ctx.rpc('dispensar', { p_cand: id }); u.toast('Candidato dispensado.'); return reload(); }
-    if (act === 'desfazer') {
-      if (!await u.confirmar('Desfazer "Compareceu"?', 'A diária volta para "Confirmado" e você poderá informar a falta (pedir crédito).', 'Desfazer')) return;
-      await ctx.rpc('desfazer_presenca', { p_cand: id });
-      u.toast('Presença desfeita.'); return reload();
-    }
     if (act === 'presenca') {
-      const nome0 = t.closest('.cand')?.querySelector('.ih b')?.textContent || 'o trabalhador';
-      if (!await u.confirmar('Confirmar presença?', `${u.esc(nome0)} compareceu e trabalhou?`, 'Sim, compareceu')) return;
       await ctx.rpc('registrar_presenca', { p_cand: id });
       u.toast('Presença registrada.');
       const nome = t.closest('.cand')?.querySelector('.ih b')?.textContent || 'o trabalhador';
