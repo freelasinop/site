@@ -103,6 +103,7 @@ create table if not exists public.contratantes (
   lgpd_aceite_em timestamptz,
   created_at timestamptz not null default now()
 );
+alter table public.contratantes add column if not exists logo_path text;
 
 create table if not exists public.documentos_bonus (
   documento text primary key,
@@ -135,8 +136,7 @@ create table if not exists public.candidaturas (
   vaga_id uuid not null references public.vagas(id) on delete cascade,
   trabalhador_id uuid not null references public.trabalhadores(id) on delete cascade,
   dias date[] not null,
-  status text not null default 'enviada' check (status in
-    ('enviada','liberada','confirmada','concluida','falta','contestada','recusada','dispensada','cancelada')),
+  status text not null default 'enviada',
   liberada_em timestamptz,
   valor_pago numeric not null default 0,
   confirmada_em timestamptz,
@@ -153,6 +153,12 @@ create table if not exists public.candidaturas (
   unique (vaga_id, trabalhador_id)
 );
 create index if not exists cand_trab_idx on public.candidaturas(trabalhador_id);
+-- sem_resposta: liberada e não confirmada em 12 h | ocorrencia: pedido de crédito em análise
+-- justificada: faltou com justificativa aceita | encerrada: pedido de crédito negado
+alter table public.candidaturas drop constraint if exists candidaturas_status_check;
+alter table public.candidaturas add constraint candidaturas_status_check check (status in
+  ('enviada','liberada','confirmada','concluida','falta','contestada','recusada','dispensada','cancelada',
+   'sem_resposta','ocorrencia','justificada','encerrada'));
 
 create table if not exists public.pagamentos (
   id uuid primary key default gen_random_uuid(),
@@ -190,6 +196,27 @@ create table if not exists public.disputas (
   texto text not null,
   arquivos text[] not null default '{}',
   status text not null default 'aberta' check (status in ('aberta','falta_confirmada','presenca_comprovada')),
+  created_at timestamptz not null default now(),
+  resolvida_em timestamptz
+);
+
+-- Pedido de crédito / ocorrência (substitui "disputas").
+-- motivo: sem_resposta (sumiu após liberar), faltou (confirmou e não foi), desmarcou (< 12 h do início)
+create table if not exists public.ocorrencias (
+  id uuid primary key default gen_random_uuid(),
+  candidatura_id uuid not null unique references public.candidaturas(id) on delete cascade,
+  motivo text not null check (motivo in ('sem_resposta','faltou','desmarcou')),
+  aberta_por text not null check (aberta_por in ('contratante','trabalhador')),
+  contratante_texto text,
+  contratante_arquivos text[] not null default '{}',
+  trabalhador_resposta text check (trabalhador_resposta in ('justificou','contestou')),
+  trabalhador_texto text,
+  trabalhador_arquivos text[] not null default '{}',
+  respondida_em timestamptz,
+  status text not null default 'aberta'
+    check (status in ('aberta','falta','justificada','improcedente','presenca_comprovada')),
+  automatica boolean not null default false,
+  decisao_obs text,
   created_at timestamptz not null default now(),
   resolvida_em timestamptz
 );
@@ -276,6 +303,7 @@ alter table public.candidaturas enable row level security;
 alter table public.pagamentos enable row level security;
 alter table public.avaliacoes enable row level security;
 alter table public.disputas enable row level security;
+alter table public.ocorrencias enable row level security;
 
 drop policy if exists profiles_proprio on public.profiles;
 create policy profiles_proprio on public.profiles for select to authenticated using (id = auth.uid());
@@ -295,9 +323,14 @@ drop policy if exists disp_proprias on public.disputas;
 create policy disp_proprias on public.disputas for select to authenticated using (
   exists (select 1 from public.candidaturas c where c.id = candidatura_id and c.trabalhador_id = auth.uid()));
 
+drop policy if exists oc_partes on public.ocorrencias;
+create policy oc_partes on public.ocorrencias for select to authenticated using (
+  exists (select 1 from public.candidaturas c join public.vagas v on v.id = c.vaga_id
+          where c.id = candidatura_id and (c.trabalhador_id = auth.uid() or v.contratante_id = auth.uid())));
+
 revoke all on all tables in schema public from anon;
 grant select on public.profiles, public.trabalhadores, public.contratantes, public.vagas,
-  public.candidaturas, public.pagamentos, public.avaliacoes, public.disputas to authenticated;
+  public.candidaturas, public.pagamentos, public.avaliacoes, public.disputas, public.ocorrencias to authenticated;
 revoke insert, update, delete on all tables in schema public from authenticated;
 grant all on all tables in schema public to service_role;
 
@@ -412,6 +445,59 @@ language sql immutable as $$
   select case when jsonb_typeof(j) = 'array' then array(select jsonb_array_elements_text(j)) else '{}'::text[] end
 $$;
 
+-- Início combinado da diária (1º dia + hora de início, horário de Sinop).
+create or replace function public._inicio_cand(p_cand uuid) returns timestamptz
+language sql stable security definer set search_path = public as $$
+  select ((select min(d) from unnest(ca.dias) d) + v.hora_inicio) at time zone 'America/Cuiaba'
+  from public.candidaturas ca join public.vagas v on v.id = ca.vaga_id where ca.id = p_cand
+$$;
+
+create or replace function public._oc_json(p_cand uuid) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object('id', o.id, 'motivo', o.motivo, 'aberta_por', o.aberta_por, 'status', o.status,
+    'trabalhador_resposta', o.trabalhador_resposta, 'respondida_em', o.respondida_em,
+    'prazo_resposta', o.created_at + interval '48 hours', 'automatica', o.automatica,
+    'decisao_obs', o.decisao_obs, 'created_at', o.created_at)
+  from public.ocorrencias o where o.candidatura_id = p_cand
+$$;
+
+-- Decide uma ocorrência:
+--  falta               -> crédito ao contratante + falta e penalidade ao trabalhador
+--  justificada         -> crédito ao contratante, trabalhador não é negativado
+--  improcedente        -> sem crédito, sem penalidade
+--  presenca_comprovada -> sem crédito; presença conta para o trabalhador; contratante leva advertência
+create or replace function public._decidir_ocorrencia(p_oc uuid, p_status text, p_obs text, p_auto boolean) returns void
+language plpgsql security definer set search_path = public as $$
+declare o public.ocorrencias; ca public.candidaturas; v public.vagas;
+begin
+  select * into o from public.ocorrencias where id = p_oc for update;
+  if o.id is null then raise exception 'Ocorrência não encontrada.'; end if;
+  if o.status <> 'aberta' then raise exception 'Esta ocorrência já foi decidida.'; end if;
+  if p_status not in ('falta','justificada','improcedente','presenca_comprovada') then
+    raise exception 'Decisão inválida.';
+  end if;
+  select * into ca from public.candidaturas where id = o.candidatura_id;
+  select * into v from public.vagas where id = ca.vaga_id;
+  update public.ocorrencias set status = p_status, decisao_obs = nullif(btrim(coalesce(p_obs, '')), ''),
+    automatica = coalesce(p_auto, false), resolvida_em = now() where id = o.id;
+  if p_status = 'falta' then
+    perform public._devolver(ca.id);
+    update public.candidaturas set status = 'falta', falta_em = coalesce(falta_em, now()), falta_processada = true
+      where id = ca.id;
+    update public.trabalhadores set faltas = faltas + 1 where id = ca.trabalhador_id;
+    perform public._penalizar_trabalhador(ca.trabalhador_id);
+  elsif p_status = 'justificada' then
+    perform public._devolver(ca.id);
+    update public.candidaturas set status = 'justificada', falta_processada = true where id = ca.id;
+  elsif p_status = 'improcedente' then
+    update public.candidaturas set status = 'encerrada', falta_processada = true where id = ca.id;
+  else
+    update public.candidaturas set status = 'concluida', falta_processada = true where id = ca.id;
+    update public.trabalhadores set presencas = presencas + coalesce(cardinality(ca.dias), 1) where id = ca.trabalhador_id;
+    perform public._penalizar_contratante(v.contratante_id);
+  end if;
+end $$;
+
 -- ---------------------------------------------------------------------
 -- RPC: perfil e cadastro
 -- ---------------------------------------------------------------------
@@ -424,9 +510,12 @@ begin
   if tp = 'trabalhador' then select to_jsonb(t) into d from public.trabalhadores t where id = auth.uid();
   elsif tp = 'contratante' then select to_jsonb(c) into d from public.contratantes c where id = auth.uid();
   end if;
-  return jsonb_build_object('tipo', tp, 'dados', d);
+  return jsonb_build_object('tipo', tp, 'dados', d,
+    'tem_trabalhador', exists (select 1 from public.trabalhadores where id = auth.uid()),
+    'tem_contratante', exists (select 1 from public.contratantes where id = auth.uid()));
 end $$;
 
+-- Escolhe ou troca o modo da conta (trabalhar / contratar). Os dois cadastros ficam guardados.
 create or replace function public.definir_tipo(p_tipo text) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare atual text;
@@ -434,10 +523,9 @@ begin
   if auth.uid() is null then raise exception 'Faça login para continuar.'; end if;
   if p_tipo not in ('trabalhador','contratante') then raise exception 'Tipo de cadastro inválido.'; end if;
   select tipo into atual from public.profiles where id = auth.uid();
-  if atual is not null and atual <> p_tipo then
-    raise exception 'Esta conta já está cadastrada como %.', atual;
-  end if;
-  insert into public.profiles (id, tipo) values (auth.uid(), p_tipo) on conflict (id) do nothing;
+  if atual = 'admin' then raise exception 'A conta de moderação não troca de perfil.'; end if;
+  insert into public.profiles (id, tipo) values (auth.uid(), p_tipo)
+    on conflict (id) do update set tipo = excluded.tipo;
   return public.meu_perfil();
 end $$;
 
@@ -488,12 +576,13 @@ begin
     raise exception 'É preciso aceitar os termos de uso e a política de privacidade.';
   end if;
   begin
-    insert into public.contratantes as c (id, tipo_doc, nome, documento, responsavel, whatsapp, endereco, lgpd_aceite_em)
+    insert into public.contratantes as c (id, tipo_doc, nome, documento, responsavel, whatsapp, endereco, logo_path, lgpd_aceite_em)
     values (auth.uid(), coalesce(p->>'tipo_doc', 'pj'), btrim(p->>'nome'), p->>'documento', p->>'responsavel',
-      p->>'whatsapp', p->>'endereco', now())
+      p->>'whatsapp', p->>'endereco', nullif(p->>'logo_path', ''), now())
     on conflict (id) do update set
       tipo_doc = excluded.tipo_doc, nome = excluded.nome, documento = excluded.documento,
       responsavel = excluded.responsavel, whatsapp = excluded.whatsapp, endereco = excluded.endereco,
+      logo_path = case when p ? 'logo_path' then nullif(p->>'logo_path', '') else c.logo_path end,
       lgpd_aceite_em = coalesce(c.lgpd_aceite_em, excluded.lgpd_aceite_em)
     returning * into r;
   exception when unique_violation then
@@ -512,7 +601,11 @@ language sql stable security definer set search_path = public as $$
   where c.trabalhador_id = auth.uid() and c.status in ('liberada','confirmada')
 $$;
 
-create or replace function public.vagas_disponiveis(p_dias date[]) returns setof jsonb
+-- Lista de vagas abertas nos dias escolhidos. Com p_lat/p_lng informa a distância;
+-- com p_raio_km filtra pelo raio (vagas antigas sem localização continuam aparecendo).
+drop function if exists public.vagas_disponiveis(date[]);
+create or replace function public.vagas_disponiveis(p_dias date[], p_lat float8 default null,
+  p_lng float8 default null, p_raio_km numeric default null) returns setof jsonb
 language plpgsql stable security definer set search_path = public as $$
 declare t public.trabalhadores; ocup date[]; bloq text;
 begin
@@ -521,23 +614,31 @@ begin
   if bloq is not null then raise exception '%', bloq; end if;
   ocup := public.dias_ocupados();
   return query
+  with base as (
+    select v.*, c.nome as c_nome, c.nota as c_nota, c.n_avaliacoes as c_n, c.tipo_doc as c_tipo,
+      c.logo_path as c_logo, public.plano_ativo(c) as c_plano,
+      case when p_lat is not null and p_lng is not null and v.lat is not null and v.lng is not null
+        then round(public._dist_m(p_lat, p_lng, v.lat, v.lng) / 1000.0, 1) end as dist_km
+    from public.vagas v join public.contratantes c on c.id = v.contratante_id
+    where v.status = 'aberta' and c.status <> 'banida' and v.contratante_id <> t.id
+      and not exists (select 1 from public.candidaturas x where x.vaga_id = v.id and x.trabalhador_id = t.id)
+      and exists (select 1 from unnest(v.dias) d
+                  where d >= current_date and d = any(coalesce(p_dias, '{}')) and not d = any(ocup))
+      and (select count(*) from public.candidaturas x where x.vaga_id = v.id
+             and x.status in ('liberada','confirmada','concluida')) < v.qtd
+  )
   select jsonb_build_object(
-    'id', v.id, 'funcao', v.funcao, 'dias', v.dias, 'valor_diaria', v.valor_diaria,
-    'hora_inicio', to_char(v.hora_inicio, 'HH24:MI'), 'hora_fim', to_char(v.hora_fim, 'HH24:MI'),
-    'bairro', v.bairro, 'endereco', v.endereco, 'qtd', v.qtd, 'pagamento', v.pagamento,
-    'extras', v.extras, 'info', v.info,
-    'contratante_nome', c.nome, 'contratante_nota', c.nota, 'contratante_n', c.n_avaliacoes,
-    'contratante_plano', public.plano_ativo(c), 'contratante_pf', c.tipo_doc = 'pf',
-    'confirmados', (select count(*) from public.candidaturas x where x.vaga_id = v.id
+    'id', b.id, 'funcao', b.funcao, 'dias', b.dias, 'valor_diaria', b.valor_diaria,
+    'hora_inicio', to_char(b.hora_inicio, 'HH24:MI'), 'hora_fim', to_char(b.hora_fim, 'HH24:MI'),
+    'bairro', b.bairro, 'qtd', b.qtd, 'pagamento', b.pagamento,
+    'extras', b.extras, 'info', b.info, 'dist_km', b.dist_km,
+    'contratante_nome', b.c_nome, 'contratante_nota', b.c_nota, 'contratante_n', b.c_n,
+    'contratante_logo', b.c_logo, 'contratante_plano', b.c_plano, 'contratante_pf', b.c_tipo = 'pf',
+    'confirmados', (select count(*) from public.candidaturas x where x.vaga_id = b.id
                       and x.status in ('liberada','confirmada','concluida')))
-  from public.vagas v join public.contratantes c on c.id = v.contratante_id
-  where v.status = 'aberta' and c.status <> 'banida'
-    and not exists (select 1 from public.candidaturas x where x.vaga_id = v.id and x.trabalhador_id = t.id)
-    and exists (select 1 from unnest(v.dias) d
-                where d >= current_date and d = any(coalesce(p_dias, '{}')) and not d = any(ocup))
-    and (select count(*) from public.candidaturas x where x.vaga_id = v.id
-           and x.status in ('liberada','confirmada','concluida')) < v.qtd
-  order by (select count(*) from unnest(v.dias) d where d = any(coalesce(p_dias, '{}'))) desc, v.created_at desc;
+  from base b
+  where p_raio_km is null or b.dist_km is null or b.dist_km <= p_raio_km
+  order by b.dist_km nulls last, b.valor_diaria desc, b.created_at desc;
 end $$;
 
 create or replace function public.candidatar(p_vaga uuid, p_dias date[]) returns jsonb
@@ -551,6 +652,7 @@ begin
   if v.id is null or v.status <> 'aberta' then raise exception 'Vaga não disponível.'; end if;
   select * into c from public.contratantes where id = v.contratante_id;
   if c.status = 'banida' then raise exception 'Vaga não disponível.'; end if;
+  if v.contratante_id = t.id then raise exception 'Você não pode se candidatar à sua própria vaga.'; end if;
   ocup := public.dias_ocupados();
   select array_agg(distinct d order by d) into ds from unnest(p_dias) d
     where d = any(v.dias) and d >= current_date and not d = any(ocup);
@@ -571,8 +673,11 @@ begin
     'vaga', jsonb_build_object('funcao', v.funcao, 'valor_diaria', v.valor_diaria,
        'hora_inicio', to_char(v.hora_inicio, 'HH24:MI'), 'hora_fim', to_char(v.hora_fim, 'HH24:MI'),
        'endereco', v.endereco, 'bairro', v.bairro, 'dias', v.dias, 'pagamento', v.pagamento),
-    'contratante_nome', c.nome,
-    'contratante_whatsapp', case when ca.status in ('liberada','confirmada','concluida') then c.whatsapp end,
+    'contratante_nome', c.nome, 'contratante_logo', c.logo_path,
+    'contratante_whatsapp', case when ca.status in ('liberada','confirmada','concluida','sem_resposta','ocorrencia')
+      then c.whatsapp end,
+    'inicio', public._inicio_cand(ca.id),
+    'ocorrencia', public._oc_json(ca.id),
     'disputa_status', (select d.status from public.disputas d where d.candidatura_id = ca.id))
   from public.candidaturas ca
   join public.vagas v on v.id = ca.vaga_id
@@ -607,18 +712,48 @@ begin
   ca := public._cand_do_trabalhador(p_cand);
   if ca.status <> 'liberada' then raise exception 'Esta diária não está aguardando confirmação.'; end if;
   update public.candidaturas set status = 'confirmada', confirmada_em = now() where id = ca.id returning * into ca;
+  -- fechou esta diária: retira as outras candidaturas ainda não liberadas nos mesmos dias
+  update public.pagamentos set status = 'cancelado'
+    where status = 'pendente' and candidatura_id in (select id from public.candidaturas
+      where trabalhador_id = ca.trabalhador_id and id <> ca.id and status = 'enviada' and dias && ca.dias);
+  update public.candidaturas set status = 'cancelada'
+    where trabalhador_id = ca.trabalhador_id and id <> ca.id and status = 'enviada' and dias && ca.dias;
   return to_jsonb(ca);
 end $$;
 
-create or replace function public.desistir(p_cand uuid) returns jsonb
+-- Trabalhador avisa que não vai.
+--  liberada (ainda não confirmou)           -> contratante recebe crédito, sem penalidade
+--  confirmada, 12 h ou mais antes do início  -> contratante recebe crédito, sem penalidade
+--  confirmada, menos de 12 h antes do início -> com justificativa e prova: vai para análise (situação 2);
+--                                               sem justificativa: falta (crédito + penalidade, situação 3)
+drop function if exists public.desistir(uuid);
+create or replace function public.desistir(p_cand uuid, p_texto text default null, p_arquivos text[] default null) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare ca public.candidaturas;
+declare ca public.candidaturas; ini timestamptz; o public.ocorrencias; justifica boolean;
 begin
   ca := public._cand_do_trabalhador(p_cand);
-  if ca.status <> 'liberada' then raise exception 'Só dá para desistir antes de confirmar a presença.'; end if;
-  perform public._devolver(ca.id);
-  update public.candidaturas set status = 'recusada' where id = ca.id returning * into ca;
-  return to_jsonb(ca);
+  if ca.status not in ('liberada','confirmada') then raise exception 'Esta diária não está ativa.'; end if;
+  ini := public._inicio_cand(ca.id);
+  if ca.status = 'liberada' or now() <= ini - interval '12 hours' then
+    perform public._devolver(ca.id);
+    update public.candidaturas set status = 'recusada' where id = ca.id returning * into ca;
+    return to_jsonb(ca) || jsonb_build_object('resultado', 'sem_penalidade');
+  end if;
+  justifica := length(btrim(coalesce(p_texto, ''))) >= 10;
+  if justifica and coalesce(cardinality(p_arquivos), 0) = 0 then
+    raise exception 'Para justificar, anexe uma prova (atestado, declaração, foto).';
+  end if;
+  insert into public.ocorrencias (candidatura_id, motivo, aberta_por, trabalhador_resposta, trabalhador_texto,
+      trabalhador_arquivos, respondida_em)
+    values (ca.id, 'desmarcou', 'trabalhador', case when justifica then 'justificou' end,
+      nullif(btrim(coalesce(p_texto, '')), ''), coalesce(p_arquivos, '{}'), case when justifica then now() end)
+    returning * into o;
+  update public.candidaturas set status = 'ocorrencia', falta_em = now() where id = ca.id;
+  if not justifica then
+    perform public._decidir_ocorrencia(o.id, 'falta', 'Desmarcou com menos de 12 h, sem justificativa.', true);
+    return jsonb_build_object('resultado', 'falta');
+  end if;
+  return jsonb_build_object('resultado', 'em_analise');
 end $$;
 
 create or replace function public.fazer_checkin(p_cand uuid, p_lat float8, p_lng float8, p_foto text) returns jsonb
@@ -638,23 +773,29 @@ begin
   return to_jsonb(ca);
 end $$;
 
-create or replace function public.contestar_falta(p_cand uuid, p_texto text, p_arquivos text[]) returns jsonb
+-- Resposta do trabalhador a um pedido de crédito do contratante (prazo de 48 h).
+--  justificou: faltou com motivo válido (atestado etc.) – prova obrigatória
+--  contestou:  "eu fui" ou "eu respondi" – prova obrigatória se não houver check-in
+drop function if exists public.contestar_falta(uuid, text, text[]);
+create or replace function public.responder_ocorrencia(p_cand uuid, p_tipo text, p_texto text, p_arquivos text[]) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare ca public.candidaturas; d public.disputas;
+declare ca public.candidaturas; o public.ocorrencias;
 begin
   ca := public._cand_do_trabalhador(p_cand);
-  if ca.status <> 'falta' then raise exception 'Não há falta registrada nesta diária.'; end if;
-  if ca.falta_processada or ca.falta_em < now() - interval '48 hours' then
-    raise exception 'O prazo de 48 horas para contestar terminou.';
+  select * into o from public.ocorrencias where candidatura_id = ca.id;
+  if o.id is null or o.status <> 'aberta' or o.aberta_por <> 'contratante' then
+    raise exception 'Não há pedido aguardando sua resposta.';
   end if;
+  if o.respondida_em is not null then raise exception 'Você já respondeu. Aguarde a análise.'; end if;
+  if o.created_at < now() - interval '48 hours' then raise exception 'O prazo de 48 horas para responder terminou.'; end if;
+  if p_tipo not in ('justificou','contestou') then raise exception 'Escolha uma opção de resposta.'; end if;
   if length(btrim(coalesce(p_texto, ''))) < 10 then raise exception 'Conte o que aconteceu (mínimo 10 caracteres).'; end if;
-  if ca.checkin_em is null and coalesce(cardinality(p_arquivos), 0) = 0 then
-    raise exception 'Sem check-in, anexe pelo menos uma prova.';
+  if coalesce(cardinality(p_arquivos), 0) = 0 and (p_tipo = 'justificou' or ca.checkin_em is null) then
+    raise exception 'Anexe pelo menos uma prova.';
   end if;
-  insert into public.disputas (candidatura_id, texto, arquivos)
-    values (ca.id, btrim(p_texto), coalesce(p_arquivos, '{}')) returning * into d;
-  update public.candidaturas set status = 'contestada' where id = ca.id;
-  return to_jsonb(d);
+  update public.ocorrencias set trabalhador_resposta = p_tipo, trabalhador_texto = btrim(p_texto),
+    trabalhador_arquivos = coalesce(p_arquivos, '{}'), respondida_em = now() where id = o.id returning * into o;
+  return to_jsonb(o);
 end $$;
 
 -- ---------------------------------------------------------------------
@@ -695,6 +836,9 @@ begin
   if coalesce((p->>'valor_diaria')::numeric, 0) <= 0 then raise exception 'Informe o valor da diária.'; end if;
   if nullif(btrim(p->>'endereco'), '') is null or nullif(btrim(p->>'bairro'), '') is null then
     raise exception 'Informe endereço e bairro.';
+  end if;
+  if nullif(p->>'lat', '') is null or nullif(p->>'lng', '') is null then
+    raise exception 'Marque no mapa o local do serviço.';
   end if;
   insert into public.vagas (contratante_id, funcao, dias, valor_diaria, hora_inicio, hora_fim, endereco, bairro,
     lat, lng, qtd, pagamento, extras, info)
@@ -750,9 +894,11 @@ begin
     'idade', date_part('year', age(current_date, b.nascimento))::int,
     'bairro', b.t_bairro, 'foto_path', b.foto_path, 'nota', b.t_nota, 'n_avaliacoes', b.t_n,
     'presencas', b.presencas, 'faltas', b.t_faltas, 'apresentacao', b.apresentacao,
-    'whatsapp', case when b.status in ('liberada','confirmada','concluida','falta','contestada') then b.t_wa end,
+    'whatsapp', case when b.status in ('liberada','confirmada','concluida','falta','contestada',
+                     'sem_resposta','ocorrencia','justificada','encerrada') then b.t_wa end,
     'checkin_em', b.checkin_em, 'checkin_dist_m', b.checkin_dist_m, 'aval_contr', b.aval_contr,
-    'valor_pago', b.valor_pago,
+    'valor_pago', b.valor_pago, 'liberada_em', b.liberada_em,
+    'inicio', public._inicio_cand(b.id), 'ocorrencia', public._oc_json(b.id),
     'dias_30', (select count(distinct h.d) from hist h where h.cand_id = b.id),
     'max_semana', coalesce((select max((select count(distinct h2.d) from hist h2
                     where h2.cand_id = b.id and h2.d between h1.d and h1.d + 6)) from hist h1 where h1.cand_id = b.id), 0))
@@ -778,6 +924,10 @@ begin
   if c.status = 'banida' then raise exception 'Conta banida.'; end if;
   ca := public._cand_do_contratante(p_cand);
   if ca.status <> 'enviada' then raise exception 'Este contato já foi liberado ou a candidatura não está mais ativa.'; end if;
+  if exists (select 1 from public.candidaturas x where x.trabalhador_id = ca.trabalhador_id and x.id <> ca.id
+             and x.status in ('liberada','confirmada') and x.dias && ca.dias) then
+    raise exception 'Esta pessoa já fechou outra diária nesses dias. Nada foi cobrado.';
+  end if;
   preco := public.preco_contato();
   if preco = 0 then
     perform public._liberar(ca.id, 0);
@@ -816,21 +966,59 @@ language plpgsql security definer set search_path = public as $$
 declare ca public.candidaturas;
 begin
   ca := public._cand_do_contratante(p_cand);
-  if ca.status <> 'confirmada' then raise exception 'Só dá para registrar presença de diária confirmada.'; end if;
+  if ca.status not in ('confirmada','liberada','sem_resposta') then
+    raise exception 'Só dá para registrar presença de diária ativa.';
+  end if;
   update public.candidaturas set status = 'concluida' where id = ca.id returning * into ca;
   update public.trabalhadores set presencas = presencas + coalesce(cardinality(ca.dias), 1) where id = ca.trabalhador_id;
   return to_jsonb(ca);
 end $$;
 
-create or replace function public.registrar_falta(p_cand uuid) returns jsonb
+-- Contratante pede crédito com provas (situações 1 e 3). O trabalhador tem 48 h para responder;
+-- sem resposta, vira falta automaticamente; com resposta, a moderação decide.
+drop function if exists public.registrar_falta(uuid);
+create or replace function public.pedir_credito(p_cand uuid, p_motivo text, p_texto text, p_arquivos text[]) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare ca public.candidaturas;
+declare ca public.candidaturas; ini timestamptz; o public.ocorrencias;
 begin
   ca := public._cand_do_contratante(p_cand);
-  if ca.status <> 'confirmada' then raise exception 'Só dá para registrar falta de diária confirmada.'; end if;
-  update public.candidaturas set status = 'falta', falta_em = now() where id = ca.id returning * into ca;
-  update public.trabalhadores set faltas = faltas + 1 where id = ca.trabalhador_id;
-  return to_jsonb(ca);
+  ini := public._inicio_cand(ca.id);
+  if p_motivo = 'sem_resposta' then
+    if not (ca.status = 'sem_resposta' or (ca.status = 'liberada' and now() >= ini)) then
+      raise exception 'O pedido por falta de resposta fica disponível depois das 12 h sem confirmação.';
+    end if;
+    if coalesce(cardinality(p_arquivos), 0) = 0 then
+      raise exception 'Anexe as provas: prints das mensagens e das ligações sem resposta.';
+    end if;
+  elsif p_motivo = 'faltou' then
+    if ca.status <> 'confirmada' then raise exception 'Só dá para informar falta de diária confirmada.'; end if;
+    if now() < ini then raise exception 'Só dá para informar a falta depois do horário de início.'; end if;
+  else
+    raise exception 'Motivo inválido.';
+  end if;
+  if length(btrim(coalesce(p_texto, ''))) < 10 then raise exception 'Conte o que aconteceu (mínimo 10 caracteres).'; end if;
+  insert into public.ocorrencias (candidatura_id, motivo, aberta_por, contratante_texto, contratante_arquivos)
+    values (ca.id, p_motivo, 'contratante', btrim(p_texto), coalesce(p_arquivos, '{}')) returning * into o;
+  update public.candidaturas set status = 'ocorrencia', falta_em = now() where id = ca.id;
+  return to_jsonb(o);
+end $$;
+
+-- Contratante complementa um pedido (ex.: provas da justificativa da situação 2).
+create or replace function public.complementar_ocorrencia(p_cand uuid, p_texto text, p_arquivos text[]) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare ca public.candidaturas; o public.ocorrencias;
+begin
+  ca := public._cand_do_contratante(p_cand);
+  select * into o from public.ocorrencias where candidatura_id = ca.id and status = 'aberta';
+  if o.id is null then raise exception 'Não há pedido em análise nesta diária.'; end if;
+  if length(btrim(coalesce(p_texto, ''))) < 3 and coalesce(cardinality(p_arquivos), 0) = 0 then
+    raise exception 'Escreva algo ou anexe um arquivo.';
+  end if;
+  update public.ocorrencias set
+    contratante_texto = concat_ws(E'\n', contratante_texto, nullif(btrim(coalesce(p_texto, '')), '')),
+    contratante_arquivos = contratante_arquivos || coalesce(p_arquivos, '{}')
+  where id = o.id returning * into o;
+  return to_jsonb(o);
 end $$;
 
 create or replace function public.assinar_plano() returns jsonb
@@ -944,54 +1132,40 @@ end $$;
 -- ---------------------------------------------------------------------
 -- RPC: administração
 -- ---------------------------------------------------------------------
-create or replace function public.admin_disputas() returns setof jsonb
+drop function if exists public.admin_disputas();
+drop function if exists public.resolver_disputa(uuid, boolean);
+
+create or replace function public.admin_ocorrencias() returns setof jsonb
 language plpgsql stable security definer set search_path = public as $$
 begin
   if not public.is_admin() then raise exception 'Acesso restrito à administração.'; end if;
   return query
-  select to_jsonb(d) || jsonb_build_object(
-    'candidatura', jsonb_build_object('id', ca.id, 'dias', ca.dias, 'status', ca.status,
-       'checkin_em', ca.checkin_em, 'checkin_dist_m', ca.checkin_dist_m, 'checkin_foto', ca.checkin_foto,
-       'falta_em', ca.falta_em),
-    'vaga', jsonb_build_object('id', v.id, 'funcao', v.funcao, 'endereco', v.endereco, 'bairro', v.bairro),
-    'trabalhador', jsonb_build_object('id', t.id, 'nome', t.nome, 'whatsapp', t.whatsapp, 'presencas', t.presencas,
-       'faltas', t.faltas, 'strikes', t.strikes, 'nota', t.nota),
-    'contratante', jsonb_build_object('id', c.id, 'nome', c.nome, 'whatsapp', c.whatsapp, 'nota', c.nota,
-       'strikes', c.strikes, 'status', c.status))
-    || jsonb_build_object('contratante_nome', c.nome, 'trabalhador_nome', t.nome, 'funcao', v.funcao,
-       'dias', ca.dias, 'falta_em', ca.falta_em, 'checkin_em', ca.checkin_em, 'checkin_dist_m', ca.checkin_dist_m,
-       'checkin_foto', ca.checkin_foto, 'trabalhador_presencas', t.presencas, 'trabalhador_faltas', t.faltas,
-       'trabalhador_strikes', t.strikes, 'contratante_strikes', c.strikes, 'contratante_nota', c.nota)
-  from public.disputas d
-  join public.candidaturas ca on ca.id = d.candidatura_id
+  select to_jsonb(o) || jsonb_build_object(
+    'prazo_resposta', o.created_at + interval '48 hours',
+    'cand_status', ca.status, 'dias', ca.dias, 'inicio', public._inicio_cand(ca.id),
+    'liberada_em', ca.liberada_em, 'confirmada_em', ca.confirmada_em, 'valor_pago', ca.valor_pago,
+    'checkin_em', ca.checkin_em, 'checkin_dist_m', ca.checkin_dist_m, 'checkin_foto', ca.checkin_foto,
+    'funcao', v.funcao, 'endereco', v.endereco, 'bairro', v.bairro,
+    'trabalhador_nome', t.nome, 'trabalhador_whatsapp', t.whatsapp, 'trabalhador_presencas', t.presencas,
+    'trabalhador_faltas', t.faltas, 'trabalhador_strikes', t.strikes, 'trabalhador_nota', t.nota,
+    'contratante_nome', c.nome, 'contratante_whatsapp', c.whatsapp, 'contratante_nota', c.nota,
+    'contratante_strikes', c.strikes, 'contratante_plano', public.plano_ativo(c))
+  from public.ocorrencias o
+  join public.candidaturas ca on ca.id = o.candidatura_id
   join public.vagas v on v.id = ca.vaga_id
   join public.trabalhadores t on t.id = ca.trabalhador_id
   join public.contratantes c on c.id = v.contratante_id
-  order by (d.status = 'aberta') desc, d.created_at desc;
+  order by (o.status = 'aberta') desc, (o.respondida_em is not null) desc, o.created_at desc;
 end $$;
 
-create or replace function public.resolver_disputa(p_disputa uuid, p_falta_confirmada boolean) returns jsonb
+create or replace function public.resolver_ocorrencia(p_oc uuid, p_decisao text, p_obs text default null) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare d public.disputas; ca public.candidaturas; v public.vagas;
+declare o public.ocorrencias;
 begin
   if not public.is_admin() then raise exception 'Acesso restrito à administração.'; end if;
-  select * into d from public.disputas where id = p_disputa for update;
-  if d.id is null then raise exception 'Disputa não encontrada.'; end if;
-  if d.status <> 'aberta' then raise exception 'Esta disputa já foi resolvida.'; end if;
-  select * into ca from public.candidaturas where id = d.candidatura_id;
-  select * into v from public.vagas where id = ca.vaga_id;
-  if p_falta_confirmada then
-    update public.disputas set status = 'falta_confirmada', resolvida_em = now() where id = d.id returning * into d;
-    update public.candidaturas set status = 'falta', falta_processada = true where id = ca.id;
-    perform public._penalizar_trabalhador(ca.trabalhador_id);
-  else
-    update public.disputas set status = 'presenca_comprovada', resolvida_em = now() where id = d.id returning * into d;
-    update public.candidaturas set status = 'concluida', falta_processada = true where id = ca.id;
-    update public.trabalhadores set faltas = greatest(faltas - 1, 0),
-      presencas = presencas + coalesce(cardinality(ca.dias), 1) where id = ca.trabalhador_id;
-    perform public._penalizar_contratante(v.contratante_id);
-  end if;
-  return to_jsonb(d);
+  perform public._decidir_ocorrencia(p_oc, p_decisao, p_obs, false);
+  select * into o from public.ocorrencias where id = p_oc;
+  return to_jsonb(o);
 end $$;
 
 create or replace function public.admin_pagamentos_pendentes() returns setof jsonb
@@ -1034,7 +1208,7 @@ end $$;
 -- ---------------------------------------------------------------------
 create or replace function public.processar_pendencias() returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare r record; n_faltas int := 0; n_exp int := 0; n_av int := 0;
+declare r record; n_faltas int := 0; n_exp int := 0; n_av int := 0; n_oc int := 0;
 begin
   if not public._pode_admin() then raise exception 'Acesso restrito à administração.'; end if;
   -- 1) faltas não contestadas em 48 h viram ocorrência
@@ -1044,19 +1218,25 @@ begin
     perform public._penalizar_trabalhador(r.trabalhador_id);
     n_faltas := n_faltas + 1;
   end loop;
-  -- 2) contato liberado sem confirmação em 12 h: devolve e encerra
+  -- 2) contato liberado sem confirmação em 12 h: fica "sem resposta" (o contratante pode pedir crédito com provas)
   for r in select id from public.candidaturas
            where status = 'liberada' and liberada_em < now() - interval '12 hours' loop
-    perform public._devolver(r.id);
-    update public.candidaturas set status = 'recusada' where id = r.id;
+    update public.candidaturas set status = 'sem_resposta' where id = r.id;
     n_exp := n_exp + 1;
+  end loop;
+  -- 2b) pedido de crédito sem resposta do trabalhador em 48 h: falta (crédito + penalidade)
+  for r in select id from public.ocorrencias
+           where status = 'aberta' and aberta_por = 'contratante' and respondida_em is null
+             and created_at < now() - interval '48 hours' loop
+    perform public._decidir_ocorrencia(r.id, 'falta', 'Sem resposta do trabalhador em 48 h.', true);
+    n_oc := n_oc + 1;
   end loop;
   -- 3) avaliações às cegas vencidas (7 dias)
   for r in select id from public.avaliacoes where not aplicada and created_at < now() - interval '7 days' loop
     perform public._aplicar_avaliacao(r.id);
     n_av := n_av + 1;
   end loop;
-  return jsonb_build_object('faltas', n_faltas, 'expiradas', n_exp, 'avaliacoes', n_av);
+  return jsonb_build_object('faltas', n_faltas, 'sem_resposta', n_exp, 'ocorrencias', n_oc, 'avaliacoes', n_av);
 end $$;
 
 -- ---------------------------------------------------------------------
@@ -1066,7 +1246,8 @@ revoke execute on all functions in schema public from public, anon;
 grant execute on all functions in schema public to authenticated, service_role;
 -- funções internas não ficam expostas a usuários logados
 revoke execute on function public._penalizar_trabalhador(uuid), public._penalizar_contratante(uuid),
-  public._liberar(uuid, numeric), public._devolver(uuid), public._aplicar_avaliacao(uuid)
+  public._liberar(uuid, numeric), public._devolver(uuid), public._aplicar_avaliacao(uuid),
+  public._decidir_ocorrencia(uuid, text, text, boolean)
   from authenticated;
 
 -- ---------------------------------------------------------------------

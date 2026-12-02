@@ -104,6 +104,10 @@ select set_config('request.jwt.claim.sub', :'W1', false) as _sc \gset
 set role authenticated;
 select count(*) = 1 as ok from vagas_disponiveis(array[current_date+1]) \gset
 \if :ok \echo 'ok vagas_disponiveis' \else \echo 'FALHOU vagas_disponiveis' \q \endif
+select count(*) = 1 and min((x->>'dist_km')::numeric) < 2 as ok from vagas_disponiveis(array[current_date+1], -11.865, -55.505, 10) x \gset
+\if :ok \echo 'ok raio 10 km com distância' \else \echo 'FALHOU raio 10 km' \q \endif
+select count(*) = 0 as ok from vagas_disponiveis(array[current_date+1], -12.5, -55.5, 10) \gset
+\if :ok \echo 'ok vaga fora do raio some' \else \echo 'FALHOU filtro de raio' \q \endif
 select (candidatar(:'vaga1', array[current_date+1, current_date+2]))->>'id' as cand1 \gset
 select count(*) = 0 as ok from vagas_disponiveis(array[current_date+1]) \gset
 \if :ok \echo 'ok vaga some depois de candidatar' \else \echo 'FALHOU vaga ainda aparece' \q \endif
@@ -152,26 +156,34 @@ select dias_ocupados() = array[current_date+1, current_date+2] as ok \gset
 \if :ok \echo 'ok dias ocupados' \else \echo 'FALHOU dias_ocupados' \q \endif
 reset role;
 
-\echo '-- contratante registra falta; trabalhador contesta; admin resolve'
+\echo '-- contratante pede crédito (faltou); trabalhador contesta; admin decide presença'
 select set_config('request.jwt.claim.sub', :'C1', false) as _sc \gset
 set role authenticated;
-select registrar_falta(:'cand1');
+select pg_temp.espera_erro(format('select pedir_credito(%L, %L, %L, null)', :'cand1', 'faltou', 'Não apareceu no serviço.'), 'depois do horário');
+reset role;
+update candidaturas set dias = array[current_date-1] where id = :'cand1';
+select set_config('request.jwt.claim.sub', :'C1', false) as _sc \gset
+set role authenticated;
+select pedir_credito(:'cand1', 'faltou', 'Não apareceu no serviço.', null);
 reset role;
 select set_config('request.jwt.claim.sub', :'W1', false) as _sc \gset
 set role authenticated;
-select pg_temp.espera_erro(format('select contestar_falta(%L, %L, null)', :'cand1', 'curto'), 'mínimo 10');
-select contestar_falta(:'cand1', 'Cheguei às 6h58 e fui mandado embora às 9h.', array['w1/prova.jpg']);
+select pg_temp.espera_erro(format('select responder_ocorrencia(%L, %L, %L, null)', :'cand1', 'contestou', 'curto'), 'mínimo 10');
+select responder_ocorrencia(:'cand1', 'contestou', 'Cheguei às 6h58 e fui mandado embora às 9h.', array['w1/prova.jpg']);
+select (x->'ocorrencia'->>'trabalhador_resposta') = 'contestou' as ok from minhas_candidaturas() x where x->>'id' = :'cand1' \gset
+\if :ok \echo 'ok trabalhador vê a ocorrência' \else \echo 'FALHOU ocorrência em minhas_candidaturas' \q \endif
 reset role;
 select set_config('request.jwt.claim.sub', :'AD', false) as _sc \gset
 set role authenticated;
-select count(*) = 1 as ok from admin_disputas() \gset
-\if :ok \echo 'ok admin vê disputa' \else \echo 'FALHOU admin_disputas' \q \endif
-select resolver_disputa((select (x->>'id')::uuid from admin_disputas() x limit 1), false);
+select count(*) = 1 as ok from admin_ocorrencias() \gset
+\if :ok \echo 'ok admin vê ocorrência' \else \echo 'FALHOU admin_ocorrencias' \q \endif
+select resolver_ocorrencia((select (x->>'id')::uuid from admin_ocorrencias() x limit 1), 'presenca_comprovada', 'check-in confere');
 reset role;
 select (select status from candidaturas where id = :'cand1') = 'concluida'
    and (select status from contratantes where id = :'C1') = 'advertida'
-   and (select faltas from trabalhadores where id = :'W1') = 0 as ok \gset
-\if :ok \echo 'ok presença comprovada: contratante advertida, falta desfeita' \else \echo 'FALHOU resolver_disputa' \q \endif
+   and (select faltas from trabalhadores where id = :'W1') = 0
+   and (select credito from contratantes where id = :'C1') = 0 as ok \gset
+\if :ok \echo 'ok presença comprovada: sem crédito, contratante advertida' \else \echo 'FALHOU resolver_ocorrencia' \q \endif
 
 \echo '-- avaliações às cegas'
 select set_config('request.jwt.claim.sub', :'W1', false) as _sc \gset
@@ -204,7 +216,7 @@ set role authenticated;
 select preco_contato() = 0 as ok \gset
 \if :ok \echo 'ok plano ativo: contato grátis' \else \echo 'FALHOU plano ativo' \q \endif
 select (criar_vaga(jsonb_build_object('funcao','Ajudante','dias',jsonb_build_array(current_date+3),'valor_diaria',140,
-  'endereco','Rua B, 2','bairro','Centro')))->>'id' as vaga2 \gset
+  'endereco','Rua B, 2','bairro','Centro','lat',-11.87,'lng',-55.51)))->>'id' as vaga2 \gset
 reset role;
 select set_config('request.jwt.claim.sub', :'W1', false) as _sc \gset
 set role authenticated;
@@ -228,7 +240,7 @@ select (select credito from contratantes where id = :'C1') = 0 as ok \gset
 select set_config('request.jwt.claim.sub', :'C1', false) as _sc \gset
 set role authenticated;
 select (criar_vaga(jsonb_build_object('funcao','Servente','dias',jsonb_build_array(current_date+4),'valor_diaria',150,
-  'endereco','Rua C, 3','bairro','Centro')))->>'id' as vaga3 \gset
+  'endereco','Rua C, 3','bairro','Centro','lat',-11.87,'lng',-55.51)))->>'id' as vaga3 \gset
 reset role;
 select set_config('request.jwt.claim.sub', :'W1', false) as _sc \gset
 set role authenticated;
@@ -249,8 +261,8 @@ select (select credito from contratantes where id = :'C1') = 20 as ok \gset
 select set_config('request.jwt.claim.sub', :'C1', false) as _sc \gset
 set role authenticated;
 select criar_vaga(jsonb_build_object('funcao','V'||g,'dias',jsonb_build_array(current_date+5),'valor_diaria',100,
-  'endereco','Rua D','bairro','Centro')) from generate_series(1,2) g;
-select pg_temp.espera_erro($$select criar_vaga(jsonb_build_object('funcao','Excedente','dias',jsonb_build_array(current_date+5),'valor_diaria',100,'endereco','Rua D','bairro','Centro'))$$, 'Limite de 5');
+  'endereco','Rua D','bairro','Centro','lat',-11.87,'lng',-55.51)) from generate_series(1,2) g;
+select pg_temp.espera_erro($$select criar_vaga(jsonb_build_object('funcao','Excedente','dias',jsonb_build_array(current_date+5),'valor_diaria',100,'endereco','Rua D','bairro','Centro','lat',-11.87,'lng',-55.51))$$, 'Limite de 5');
 select count(*) >= 5 as ok from minhas_vagas() \gset
 \if :ok \echo 'ok minhas_vagas' \else \echo 'FALHOU minhas_vagas' \q \endif
 select count(*) >= 3 as ok from meus_pagamentos() \gset
@@ -276,11 +288,12 @@ select set_config('request.jwt.claim.sub', :'W2', false) as _sc \gset
 set role authenticated;
 select confirmar_presenca(:'cand4');
 reset role;
+update candidaturas set dias = array[current_date-1] where id = :'cand4';
 select set_config('request.jwt.claim.sub', :'C1', false) as _sc \gset
 set role authenticated;
-select registrar_falta(:'cand4');
+select pedir_credito(:'cand4', 'faltou', 'Não apareceu e não avisou.', null);
 reset role;
-update candidaturas set falta_em = now() - interval '49 hours' where id = :'cand4';
+update ocorrencias set created_at = now() - interval '49 hours' where candidatura_id = :'cand4';
 select set_config('request.jwt.claim.sub', :'AD', false) as _sc \gset
 set role authenticated;
 select processar_pendencias();
@@ -289,8 +302,9 @@ select jsonb_array_length(admin_usuarios()->'trabalhadores') = 2 as ok \gset
 select count(*) = 0 as ok from admin_pagamentos_pendentes() \gset
 \if :ok \echo 'ok admin_pagamentos_pendentes' \else \echo 'FALHOU admin_pagamentos_pendentes' \q \endif
 reset role;
-select (select strikes from trabalhadores where id = :'W2') = 1 and (select suspenso_ate from trabalhadores where id = :'W2') > now() as ok \gset
-\if :ok \echo 'ok strike e suspensão de 7 dias' \else \echo 'FALHOU strike' \q \endif
+select (select strikes from trabalhadores where id = :'W2') = 1 and (select suspenso_ate from trabalhadores where id = :'W2') > now()
+   and (select credito from contratantes where id = :'C1') = 20 and (select status from candidaturas where id = :'cand4') = 'falta' as ok \gset
+\if :ok \echo 'ok sem resposta em 48 h: falta, suspensão de 7 dias e crédito de volta' \else \echo 'FALHOU falta automática' \q \endif
 select set_config('request.jwt.claim.sub', :'W2', false) as _sc \gset
 set role authenticated;
 select pg_temp.espera_erro('select * from vagas_disponiveis(array[current_date+1])', 'suspensa');
@@ -299,8 +313,8 @@ reset role;
 select set_config('request.jwt.claim.sub', :'AD', false) as _sc \gset
 set role authenticated;
 select pg_temp.espera_erro(format('select confirmar_pagamento(%L)', :'pag1'), 'já foi confirmado');
-select (x->>'trabalhador_nome') is not null and (x->>'funcao') is not null and x ? 'checkin_dist_m' as ok from admin_disputas() x limit 1 \gset
-\if :ok \echo 'ok admin_disputas campos planos' \else \echo 'FALHOU campos admin_disputas' \endif
+select (x->>'trabalhador_nome') is not null and (x->>'funcao') is not null and x ? 'checkin_dist_m' as ok from admin_ocorrencias() x limit 1 \gset
+\if :ok \echo 'ok admin_ocorrencias campos planos' \else \echo 'FALHOU campos admin_ocorrencias' \endif
 select (admin_usuarios()->'trabalhadores'->0->>'situacao') is not null as ok \gset
 \if :ok \echo 'ok situacao em admin_usuarios' \else \echo 'FALHOU situacao' \endif
 reset role;
@@ -319,6 +333,118 @@ set role authenticated;
 select (r->>'checkin_em') is not null and (r->>'checkin_dist_m') is null as ok from fazer_checkin(:'cand5', null, null, null) r \gset
 \if :ok \echo 'ok check-in sem localização' \else \echo 'FALHOU check-in sem GPS' \endif
 reset role;
+
+\set C2 '66666666-6666-6666-6666-666666666666'
+\set W3 '55555555-5555-5555-5555-555555555555'
+\echo '-- troca de perfil (trabalhar e contratar na mesma conta)'
+select set_config('request.jwt.claim.sub', :'W1', false) as _sc \gset
+set role authenticated;
+select (r->>'tipo') = 'contratante' and (r->'dados') = 'null'::jsonb and (r->>'tem_trabalhador')::boolean as ok from definir_tipo('contratante') r \gset
+\if :ok \echo 'ok trocou para contratante' \else \echo 'FALHOU troca de perfil' \q \endif
+select salvar_contratante('{"tipo_doc":"pf","nome":"João Pereira","documento":"529.982.247-25","whatsapp":"66999991111","endereco":"Rua A, 1","logo_path":"w1/logo.png","lgpd":true}');
+select (criar_vaga(jsonb_build_object('funcao','Ajudante de mudança','dias',jsonb_build_array(current_date+9),'valor_diaria',120,
+  'endereco','Rua A, 1','bairro','Centro','lat',-11.86,'lng',-55.50)))->>'id' as vagaw \gset
+select pg_temp.espera_erro($$select criar_vaga(jsonb_build_object('funcao','Sem mapa','dias',jsonb_build_array(current_date+9),'valor_diaria',120,'endereco','Rua A','bairro','Centro'))$$, 'mapa');
+select (r->>'tipo') = 'trabalhador' and (r->'dados'->>'nome') = 'João Pereira' as ok from definir_tipo('trabalhador') r \gset
+\if :ok \echo 'ok voltou para trabalhador com cadastro mantido' \else \echo 'FALHOU voltar perfil' \q \endif
+select pg_temp.espera_erro(format('select candidatar(%L, array[current_date+9])', :'vagaw'), 'própria vaga');
+select count(*) = 0 as ok from vagas_disponiveis(array[current_date+9]) x where x->>'id' = :'vagaw' \gset
+\if :ok \echo 'ok não vê a própria vaga' \else \echo 'FALHOU própria vaga na lista' \q \endif
+reset role;
+select set_config('request.jwt.claim.sub', :'AD', false) as _sc \gset
+set role authenticated;
+select pg_temp.espera_erro($$select definir_tipo('contratante')$$, 'moderação');
+reset role;
+
+\echo '-- situação 1: liberou, pagou e a pessoa sumiu (sem resposta)'
+insert into auth.users values (:'C2','c2@t.com');
+select set_config('request.jwt.claim.sub', :'C2', false) as _sc \gset
+set role authenticated;
+select definir_tipo('contratante');
+select salvar_contratante('{"tipo_doc":"pj","nome":"Loja Dois","documento":"11.444.777/0001-61","whatsapp":"66999000002","endereco":"Av. Y, 2","lgpd":true}');
+select (criar_vaga(jsonb_build_object('funcao','Repositor','dias',jsonb_build_array(current_date+6),'valor_diaria',130,
+  'endereco','Av. Y, 2','bairro','Centro','lat',-11.86,'lng',-55.50)))->>'id' as vaga5 \gset
+select (criar_vaga(jsonb_build_object('funcao','Carga','dias',jsonb_build_array(current_date+7),'valor_diaria',130,
+  'endereco','Av. Y, 2','bairro','Centro','lat',-11.86,'lng',-55.50)))->>'id' as vaga6 \gset
+select (criar_vaga(jsonb_build_object('funcao','Garçom','dias',jsonb_build_array(current_date+8),'valor_diaria',130,
+  'endereco','Av. Y, 2','bairro','Centro','lat',-11.86,'lng',-55.50)))->>'id' as vaga7 \gset
+select (criar_vaga(jsonb_build_object('funcao','Faxina','dias',jsonb_build_array(current_date+8),'valor_diaria',130,
+  'endereco','Av. Y, 2','bairro','Centro','lat',-11.86,'lng',-55.50)))->>'id' as vaga8 \gset
+reset role;
+select set_config('request.jwt.claim.sub', :'W3', false) as _sc \gset
+set role authenticated;
+select (candidatar(:'vaga5', array[current_date+6]))->>'id' as cand6 \gset
+select (candidatar(:'vaga6', array[current_date+7]))->>'id' as cand7 \gset
+reset role;
+select set_config('request.jwt.claim.sub', :'C2', false) as _sc \gset
+set role authenticated;
+select r->>'pagamento_id' as pag6 from solicitar_liberacao(:'cand6', false) r \gset
+reset role;
+select set_config('request.jwt.claim.sub', '', false) as _sc \gset
+select confirmar_pagamento(:'pag6');
+update candidaturas set liberada_em = now() - interval '13 hours' where id = :'cand6';
+select processar_pendencias();
+select (select status from candidaturas where id = :'cand6') = 'sem_resposta'
+   and (select credito from contratantes where id = :'C2') = 0 as ok \gset
+\if :ok \echo 'ok 12 h sem confirmar: sem_resposta, sem crédito automático' \else \echo 'FALHOU sem_resposta' \q \endif
+select set_config('request.jwt.claim.sub', :'C2', false) as _sc \gset
+set role authenticated;
+select pg_temp.espera_erro(format('select pedir_credito(%L, %L, %L, null)', :'cand6', 'sem_resposta', 'Mandei mensagem e liguei, nada.'), 'Anexe');
+select pedir_credito(:'cand6', 'sem_resposta', 'Mandei mensagem e liguei, nada.', array['c2/print.png']);
+select complementar_ocorrencia(:'cand6', 'Mais um print.', array['c2/print2.png']);
+reset role;
+select set_config('request.jwt.claim.sub', :'W3', false) as _sc \gset
+set role authenticated;
+select pg_temp.espera_erro(format('select responder_ocorrencia(%L, %L, %L, null)', :'cand6', 'justificou', 'Fiquei internado no hospital.'), 'prova');
+select responder_ocorrencia(:'cand6', 'justificou', 'Fiquei internado no hospital.', array['w3/atestado.pdf']);
+reset role;
+select set_config('request.jwt.claim.sub', :'AD', false) as _sc \gset
+set role authenticated;
+select resolver_ocorrencia((select (x->>'id')::uuid from admin_ocorrencias() x where x->>'candidatura_id' = :'cand6'), 'justificada', null);
+reset role;
+select (select credito from contratantes where id = :'C2') = 10 and (select strikes from trabalhadores where id = :'W3') = 0
+   and (select status from candidaturas where id = :'cand6') = 'justificada' as ok \gset
+\if :ok \echo 'ok situação 2: justificada = crédito sem negativar' \else \echo 'FALHOU justificada' \q \endif
+
+\echo '-- situação 3: confirmou e desmarcou com menos de 12 h, sem justificativa'
+select set_config('request.jwt.claim.sub', :'C2', false) as _sc \gset
+set role authenticated;
+select r->>'pagamento_id' as pag7 from solicitar_liberacao(:'cand7', false) r \gset
+reset role;
+select set_config('request.jwt.claim.sub', '', false) as _sc \gset
+select confirmar_pagamento(:'pag7');
+select set_config('request.jwt.claim.sub', :'W3', false) as _sc \gset
+set role authenticated;
+select confirmar_presenca(:'cand7');
+reset role;
+update candidaturas set dias = array[current_date] where id = :'cand7';
+update vagas set hora_inicio = ((now() at time zone 'America/Cuiaba') + interval '3 hours')::time where id = :'vaga6';
+select set_config('request.jwt.claim.sub', :'W3', false) as _sc \gset
+set role authenticated;
+select (desistir(:'cand7'))->>'resultado' = 'falta' as ok \gset
+\if :ok \echo 'ok desmarcou em cima da hora sem justificar = falta' \else \echo 'FALHOU desistir < 12 h' \q \endif
+reset role;
+select (select credito from contratantes where id = :'C2') = 30 and (select strikes from trabalhadores where id = :'W3') = 1 as ok \gset
+\if :ok \echo 'ok crédito ao contratante e penalidade ao trabalhador' \else \echo 'FALHOU efeitos da situação 3' \q \endif
+
+\echo '-- quem fecha uma diária libera as outras candidaturas do mesmo dia'
+select set_config('request.jwt.claim.sub', :'W1', false) as _sc \gset
+set role authenticated;
+select (candidatar(:'vaga7', array[current_date+8]))->>'id' as cand8 \gset
+select (candidatar(:'vaga8', array[current_date+8]))->>'id' as cand9 \gset
+reset role;
+select set_config('request.jwt.claim.sub', :'C2', false) as _sc \gset
+set role authenticated;
+select (solicitar_liberacao(:'cand8', true))->>'status' = 'liberada' as ok \gset
+\if :ok \echo 'ok liberou com crédito' \else \echo 'FALHOU liberar com crédito' \q \endif
+select pg_temp.espera_erro(format('select solicitar_liberacao(%L, true)', :'cand9'), 'já fechou outra diária');
+reset role;
+select set_config('request.jwt.claim.sub', :'W1', false) as _sc \gset
+set role authenticated;
+select confirmar_presenca(:'cand8');
+reset role;
+select (select status from candidaturas where id = :'cand9') = 'cancelada' and (select credito from contratantes where id = :'C2') = 10 as ok \gset
+\if :ok \echo 'ok candidatura do mesmo dia cancelada, nada cobrado' \else \echo 'FALHOU cancelar sobrepostas' \q \endif
 
 \echo '-- anon não executa nada'
 select set_config('request.jwt.claim.sub', '', false) as _sc \gset
