@@ -173,3 +173,10 @@ img.logo{object-fit:cover;background:#fff;border:1px solid var(--line)}
 .olho{position:absolute;right:6px;top:50%;transform:translateY(-50%);min-height:36px;padding:0 10px;border:0;border-radius:8px;background:transparent;color:var(--brand);font-weight:700;font-size:14px;cursor:pointer}
 .olho:focus-visible{outline:2px solid var(--acc)}
 input::-ms-reveal{display:none}
+/* Topo: modo da conta (Trabalhar | Contratar) */
+.modos{display:inline-flex;border:1.5px solid var(--line);border-radius:10px;overflow:hidden}
+.modos button{min-height:36px;padding:0 10px;border:0;background:transparent;color:var(--ink);font:600 13px/1 inherit;cursor:pointer}
+.modos button.on{background:var(--pet);color:#fff}
+.modos button:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
+.btn[disabled]{opacity:.45;cursor:not-allowed}
+.foot .linkbtn{font-size:inherit}
