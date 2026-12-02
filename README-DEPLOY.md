@@ -64,6 +64,8 @@ Saia e entre de novo no site: aparecem as abas de Moderação (disputas, pagamen
 | `SUPABASE_ANON_KEY` | Supabase → Project Settings → API Keys → anon public | Sim |
 | `SUPABASE_SERVICE_ROLE_KEY` | Supabase → Project Settings → API → service_role (secreta) | Sim |
 | `PIX_CHAVE_MANUAL` | Sua chave PIX que vai receber os pagamentos enquanto o Asaas não estiver pronto (CNPJ, e-mail ou chave aleatória) | Sim, até ativar o Asaas |
+| `PIX_NOME` | Nome que aparece no QR Code do PIX manual (até 25 letras, ex.: `FREELA SINOP`) | Não (padrão FREELASINOP) |
+| `PIX_CIDADE` | Cidade do recebedor no QR Code (ex.: `SINOP`) | Não (padrão SINOP) |
 | `ASAAS_API_KEY` | Asaas → Integrações → Chave de API (passo 5) | Só quando ativar o Asaas |
 | `ASAAS_BASE_URL` | Deixe vazio em produção. Para testar no sandbox use `https://api-sandbox.asaas.com/v3` | Não |
 | `ASAAS_WEBHOOK_TOKEN` | Você mesma inventa: uma senha longa (ex.: 40 letras e números). Use a mesma no Asaas | Só com o Asaas |
