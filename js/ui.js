@@ -24,14 +24,18 @@ const ERROS = [
   [/payload too large|maximum allowed size|entity too large/i, () => 'Arquivo muito grande. Envie um menor (até 8 MB).'],
   [/mime type|invalid_mime/i, () => 'Tipo de arquivo não aceito. Envie foto (JPG/PNG) ou PDF.'],
   [/row-level security|permission denied|not authorized|unauthorized/i, () => 'Você não tem permissão para fazer isso.'],
+  [/duplicate key|already exists|unique constraint/i, () => 'Isso já foi cadastrado antes. Atualize a página e confira.'],
   [/could not find the function|schema cache/i, () => 'O sistema está sendo atualizado. Recarregue a página em instantes.'],
   [/timeout|timed out/i, () => 'O servidor demorou para responder. Tente de novo.']
 ];
-const PARECE_INGLES = /\b(the|is|are|was|were|has|have|be|not|of|to|for|with|this|that|you|your|must|should|unable|error|failed|invalid|cannot|could|please|request|something|went|wrong|happened|missing|required|found|already)\b/i;
+const PARECE_INGLES = /\b(the|is|are|was|were|has|have|be|not|of|to|for|with|this|that|you|your|must|should|unable|error|failed|invalid|cannot|could|please|request|requested|something|went|wrong|happened|missing|required|found|already|value|violates|constraint|object|rows?|returned|multiple|syntax|input|type|function|column|relation|does|exist|internal|server|bad|gateway|unavailable|denied|null|undefined)\b/i;
+// Mensagens do próprio banco (em português) costumam ter acento ou uma destas palavras.
+const PARECE_PORTUGUES = /[ãõçáéíóúâêôà]|\b(não|de|da|do|das|dos|para|com|um|uma|em|na|sem|por|seu|sua|você|os|as|ou|já|é)\b/i;
 export function traduzErro(e) {
-  const msg = String((e && (e.message || e.error_description || e.msg)) || e || '').trim();
+  const bruto = e && typeof e === 'object' ? (e.message || e.error_description || e.msg || e.error || '') : e;
+  const msg = String(bruto ?? '').trim();
   for (const [re, f] of ERROS) { const m = msg.match(re); if (m) return f(m); }
-  if (!msg || (PARECE_INGLES.test(msg) && !/[ãõçáéíóúâêô]/i.test(msg))) {
+  if (!msg || (PARECE_INGLES.test(msg) && !PARECE_PORTUGUES.test(msg))) {
     if (msg) console.warn('Erro original:', msg);
     return 'Algo deu errado. Tente de novo em instantes.';
   }
@@ -100,6 +104,27 @@ export const spinner = () => '<div class="spin" role="status" aria-label="Carreg
 export const empty = msg => `<div class="empty">${msg}</div>`;
 
 export const LOGO_SVG = '<svg viewBox="0 0 48 48" width="34" height="34" aria-hidden="true"><rect x="4" y="8" width="35" height="33" rx="7" fill="none" stroke="currentColor" stroke-width="3.4"/><path d="M5.7 15.5a6 6 0 0 1 6-5.8h19.6a6 6 0 0 1 6 5.8v1.6H5.7z" fill="#FF7900"/><rect x="11.5" y="3" width="4.4" height="10" rx="2.2" fill="currentColor"/><rect x="27" y="3" width="4.4" height="10" rx="2.2" fill="currentColor"/><circle cx="21.5" cy="24" r="4" fill="currentColor"/><circle cx="13.5" cy="26" r="2.8" fill="currentColor"/><circle cx="29.5" cy="26" r="2.8" fill="currentColor"/><path d="M14.5 36.5a7 7 0 0 1 14 0z" fill="currentColor"/><path d="M8.5 36.5a5 5 0 0 1 7-4.4v4.4z" fill="currentColor"/><path d="M34.5 36.5a5 5 0 0 0-7-4.4v4.4z" fill="currentColor"/><circle cx="38" cy="38" r="8.2" fill="#FF7900" stroke="#fff" stroke-width="2.6"/><path d="M34.4 38.2l2.6 2.6 4.6-5" stroke="#fff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+// ---------- campo de arquivo em português ----------
+// O botão nativo ("Choose File / No file chosen") segue o idioma do aparelho; este troca por textos nossos.
+export function arquivoEmPortugues(inp) {
+  if (!inp || inp.dataset.pt) return;
+  inp.dataset.pt = '1';
+  const vazio = 'Nenhum arquivo escolhido';
+  const box = document.createElement('span'); box.className = 'fileui';
+  const bt = document.createElement('button'); bt.type = 'button'; bt.className = 'btn ghost sm';
+  bt.textContent = inp.multiple ? 'Escolher arquivos' : 'Escolher arquivo';
+  const nome = document.createElement('span'); nome.className = 'mut small'; nome.textContent = vazio;
+  bt.addEventListener('click', e => { e.preventDefault(); inp.click(); });
+  inp.addEventListener('change', () => {
+    const n = inp.files ? inp.files.length : 0;
+    nome.textContent = n === 0 ? vazio : n === 1 ? inp.files[0].name : n + ' arquivos';
+  });
+  inp.classList.add('fileui-inp'); inp.tabIndex = -1;
+  inp.after(box); box.append(bt, nome);
+  if (document.activeElement === inp) bt.focus();
+}
+export function arquivosEmPortugues(raiz = document) { raiz.querySelectorAll('input[type=file]').forEach(arquivoEmPortugues); }
 
 // ---------- toast e modal ----------
 let tt;

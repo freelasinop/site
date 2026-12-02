@@ -59,6 +59,7 @@ function cabecalho() {
 }
 
 async function onLogin() {
+  recovery = false;
   const { data } = await sb.auth.getUser(); user = data?.user || null;
   if (!user) { go('#entrar'); return; }
   await carregarPerfil(); cabecalho();
@@ -73,8 +74,10 @@ async function route() {
   const path = lerHash();
   ui.closeModal();
   try {
+    // Link de "esqueci a senha": fica na tela de senha nova até salvar (o supabase-js pode limpar o hash da URL
+    // e a carga inicial da página chega depois do evento PASSWORD_RECOVERY).
     if (path === 'nova-senha' || recovery) {
-      recovery = false; tabs.innerHTML = '';
+      tabs.innerHTML = '';
       auth.render('nova-senha', view, { sb, go, onLogin }); return;
     }
     if (!user) {
@@ -99,8 +102,13 @@ async function route() {
     if (location.hash !== '#' + pre + '/' + rota) history.replaceState(null, '', '#' + pre + '/' + rota);
     tabs.innerHTML = abas.map(([k, t]) => `<button type="button" data-tab="${ui.esc(k)}" class="${k === rota ? 'on' : ''}" ${k === rota ? 'aria-current="page"' : ''}>${ui.esc(t)}</button>`).join('');
     tabs.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => go('#' + pre + '/' + b.dataset.tab)));
-    view.innerHTML = ui.spinner();
-    await mod.render(rota, view, ctx());
+    // Cada tela desenha num contêiner próprio: se a pessoa trocar de aba antes de uma tela lenta terminar
+    // de carregar, a tela antiga escreve num elemento que já saiu da página e não sobrescreve a nova.
+    const alvo = document.createElement('div');
+    alvo.innerHTML = ui.spinner();
+    view.replaceChildren(alvo);
+    await mod.render(rota, alvo, ctx());
+    if (meu !== rendering) return;
     window.scrollTo(0, 0);
   } catch (e) {
     console.error(e);
@@ -112,12 +120,14 @@ async function route() {
 }
 
 $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') ui.closeModal(); });
+// Todo campo de arquivo que aparecer (telas e modais) ganha botão e texto em português.
+new MutationObserver(() => ui.arquivosEmPortugues(document.body)).observe(document.body, { childList: true, subtree: true });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') ui.closeModal(); });
 window.addEventListener('hashchange', route);
 
 sb.auth.onAuthStateChange((evt, session) => {
   if (evt === 'PASSWORD_RECOVERY') { recovery = true; user = session?.user || user; route(); }
-  if (evt === 'SIGNED_OUT') { user = null; perfil = null; }
+  if (evt === 'SIGNED_OUT') { user = null; perfil = null; recovery = false; }
 });
 
 (async () => {

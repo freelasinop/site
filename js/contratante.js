@@ -17,6 +17,14 @@ const isPlano = c => !!c && c.plano === 'mensal' && (!c.plano_ate || c.plano_ate
 const ativa = v => v.status === 'aberta' && (v.dias || []).some(d => d >= hoje());
 const num = v => Number(v || 0);
 
+// Crédito, desconto e plano mudam por ações de outras pessoas (desistência, decisão da moderação, PIX confirmado):
+// relê o cadastro para a tela não mostrar valores velhos.
+async function atualizarDados(ctx) {
+  const p = await ctx.rpc('meu_perfil');
+  if (p && p.dados && p.tipo === 'contratante') ctx.perfil.dados = p.dados;
+  return ctx.perfil.dados;
+}
+
 export async function render(rota, root, ctx) {
   const c = ctx.perfil?.dados;
   if (!c || rota === 'perfil') return vPerfil(root, ctx, !c);
@@ -26,10 +34,10 @@ export async function render(rota, root, ctx) {
 
 /* ---------------- Minhas vagas ---------------- */
 async function vVagas(root, ctx) {
-  const u = ctx.ui, c = ctx.perfil.dados;
+  const u = ctx.ui;
   root.innerHTML = u.spinner();
-  let preco, vagas;
-  try { [preco, vagas] = await Promise.all([ctx.rpc('preco_contato'), ctx.rpc('minhas_vagas')]); }
+  let preco, vagas, c;
+  try { [preco, vagas, c] = await Promise.all([ctx.rpc('preco_contato'), ctx.rpc('minhas_vagas'), atualizarDados(ctx)]); }
   catch (e) { root.innerHTML = `<p class="err">${u.esc(e.message)}</p>`; return; }
   vagas = vagas || [];
   preco = num(preco);
@@ -40,7 +48,7 @@ async function vVagas(root, ctx) {
   vagas.sort((a, b) => (ativa(b) - ativa(a)) || String(a.dias?.[0] || '').localeCompare(String(b.dias?.[0] || '')));
 
   const bar = pl
-    ? `<div class="pbar on"><div><b>Plano Mensal ativo</b><span>Vagas e contatos ilimitados${c.plano_ate ? ' · renova em ' + u.esc(u.dm(c.plano_ate)) : ''}${num(c.desconto_prox) ? ` por ${u.brl(PLANO - num(c.desconto_prox))} (desconto de ${u.brl(c.desconto_prox)} por desistência)` : ''}</span></div><button class="btn ghost" data-act="go" data-h="#c/perfil">Gerenciar</button></div>`
+    ? `<div class="pbar on"><div><b>Plano Mensal ativo</b><span>Vagas e contatos ilimitados${c.plano_ate ? (c.plano_renovar === false ? ' · vale até ' + u.esc(u.dm(c.plano_ate)) + ' (renovação cancelada)' : ' · renova em ' + u.esc(u.dm(c.plano_ate))) : ''}${num(c.desconto_prox) && c.plano_renovar !== false ? ` por ${u.brl(PLANO - num(c.desconto_prox))} (desconto de ${u.brl(c.desconto_prox)} por desistência)` : ''}</span></div><button class="btn ghost" data-act="go" data-h="#c/perfil">Gerenciar</button></div>`
     : `<div class="pbar"><div><b>Avulso · próximo contato ${u.brl(preco)}${preco === 10 ? ' (1º contato)' : ''}</b><span>O Plano Mensal (${u.brl(PLANO)}) tem contatos ilimitados e compensa a partir de 10 contatos por mês.</span></div><button class="btn" data-act="assinar">Assinar plano</button></div>`;
 
   root.innerHTML = `${bar}
@@ -119,7 +127,7 @@ function candCard(u, ctx, a, preco) {
   return `<div class="cand">${u.avatar(a.nome || '?', fotoUrl(a.foto_path), 52)}<div class="cb">
   <div class="ih"><b>${u.esc(a.nome)}</b><span class="tag ${tag}">${u.esc(STE[a.status] || a.status)}</span></div>
   <span class="mut">${a.idade != null ? u.esc(a.idade) + ' anos · ' : ''}${u.esc(a.bairro || '')}</span>
-  <span class="small">${u.stars(num(a.nota) || 5)} ${num(a.nota || 5).toFixed(1)} · ${num(a.presencas)} diárias · ${num(a.faltas)} falta(s)</span>
+  <span class="small">${u.stars(num(a.nota) || 5)} ${num(a.nota || 5).toFixed(1).replace('.', ',')} · ${num(a.presencas)} diárias · ${num(a.faltas)} falta(s)</span>
   <p class="apres" style="margin:0">${u.esc(a.apresentacao || '')}</p>
   ${u.daysChips(a.dias || [], new Set())}${act}</div></div>`;
 }
@@ -370,21 +378,24 @@ function vNova(root, ctx) {
 
 /* ---------------- Cadastro e plano ---------------- */
 async function vPerfil(root, ctx, novo) {
-  const u = ctx.ui, c = ctx.perfil.dados || {};
+  const u = ctx.ui;
   root.innerHTML = u.spinner();
   let preco = 20, pags = [];
-  if (!novo) { try { [preco, pags] = await Promise.all([ctx.rpc('preco_contato'), ctx.rpc('meus_pagamentos')]); preco = num(preco); pags = pags || []; } catch (e) { u.toast(e.message); } }
+  if (!novo) { try { [preco, pags] = await Promise.all([ctx.rpc('preco_contato'), ctx.rpc('meus_pagamentos'), atualizarDados(ctx)]); preco = num(preco); pags = pags || []; } catch (e) { u.toast(e.message); } }
+  const c = ctx.perfil.dados || {};
   const pl = isPlano(c), pf = c.tipo_doc === 'pf';
   const total = pags.filter(p => p.status === 'pago').reduce((s, p) => s + num(p.valor), 0);
   root.innerHTML = `${novo ? `<p class="note" style="margin-bottom:12px">Complete seu cadastro para publicar vagas. Empresas entram com CNPJ; casas, produtores rurais e autônomos, com CPF.</p>` : `
-  <div class="stats">${stat(u, num(c.nota || 5).toFixed(1), 'nota')}${stat(u, num(c.n_avaliacoes), 'avaliações')}${stat(u, u.brl(c.credito || 0), 'crédito')}${stat(u, num(c.strikes), 'ocorrências')}</div>
+  <div class="stats">${stat(u, num(c.nota || 5).toFixed(1).replace('.', ','), 'nota')}${stat(u, num(c.n_avaliacoes), 'avaliações')}${stat(u, u.brl(c.credito || 0), 'crédito')}${stat(u, num(c.strikes), 'ocorrências')}</div>
   <h2>Plano</h2><div class="plans">
    <div class="plan"${pl ? '' : ' style="border-color:var(--acc,#FF7900)"'}><b>Avulso</b><div class="price sm">${u.brl(20)} <small>por contato</small></div>
-    <span class="mut">1º contato: <b>${u.brl(10)}</b>, uma vez por CNPJ ou CPF${preco === 10 ? ' (disponível)' : ' (já usado)'}. Se a pessoa desistir, o valor volta como crédito. Até 5 vagas ativas. Sem mensalidade.</span>${pl ? '' : '<span class="tag">Seu plano</span>'}</div>
+    <span class="mut">1º contato: <b>${u.brl(10)}</b>, uma vez por CNPJ ou CPF${pl ? '' : preco === 10 ? ' (disponível)' : ' (já usado)'}. Se a pessoa desistir, o valor volta como crédito. Até 5 vagas ativas. Sem mensalidade.</span>${pl ? '' : '<span class="tag">Seu plano</span>'}</div>
    <div class="plan"${pl ? ' style="border-color:var(--acc,#FF7900)"' : ''}><b>Plano Mensal</b><div class="price sm">${u.brl(PLANO)} <small>por mês</small></div>
     <span class="mut">Vagas e contatos ilimitados, até 20 vagas ativas ao mesmo tempo, selo "Contratante Plano". Se alguém desistir no mês, a próxima mensalidade tem R$ 20 de desconto (um por mês).</span>
     ${num(c.desconto_prox) ? `<span class="note">Próxima mensalidade: <b>${u.brl(PLANO - num(c.desconto_prox))}</b></span>` : ''}
-    ${pl ? `<span class="tag">Ativo${c.plano_ate ? ' até ' + u.esc(u.dm(c.plano_ate)) : ''}</span><button class="btn ghost" data-act="cancelar">Cancelar renovação</button>` : `<button class="btn" data-act="assinar">Assinar</button>`}</div>
+    ${pl ? `<span class="tag">Ativo${c.plano_ate ? ' até ' + u.esc(u.dm(c.plano_ate)) : ''}</span>${c.plano_renovar === false
+      ? `<span class="mut small">Renovação cancelada: depois dessa data, volta para o avulso.</span><button class="btn ghost" data-act="assinar">Renovar plano</button>`
+      : '<button class="btn ghost" data-act="cancelar">Cancelar renovação</button>'}` : `<button class="btn" data-act="assinar">Assinar</button>`}</div>
   </div>`}
   <h2>Dados do contratante</h2>
   <form class="form" novalidate data-f>
@@ -396,9 +407,9 @@ async function vPerfil(root, ctx, novo) {
    <label><span data-ldoc>${pf ? 'CPF' : 'CNPJ'}</span><input name="documento" value="${u.esc(c.documento ? (pf ? u.fmtCpf(c.documento) : fmtCnpj(c.documento)) : '')}" inputmode="numeric"></label>
    <div class="row2"><label>Responsável<input name="responsavel" value="${u.esc(c.responsavel || '')}"></label><label>WhatsApp<input name="whatsapp" value="${u.esc(c.whatsapp ? u.fmtWa(c.whatsapp) : '')}" inputmode="tel"></label></div>
    <label>Endereço<input name="endereco" value="${u.esc(c.endereco || '')}"></label>
-   <label style="display:flex;gap:8px;align-items:center;font-weight:500"><input type="checkbox" name="lgpd" style="width:20px;min-height:20px"${c.lgpd_aceite_em ? ' checked' : ''}> Li e aceito os <a href="/legal/termos.html" target="_blank" rel="noopener">termos de uso</a> e a <a href="/legal/privacidade.html" target="_blank" rel="noopener">política de privacidade</a>.</label>
+   <label class="ck"><input type="checkbox" name="lgpd"${c.lgpd_aceite_em ? ' checked' : ''}> <span>Li e aceito os <a href="/legal/termos.html" target="_blank" rel="noopener">termos de uso</a> e a <a href="/legal/privacidade.html" target="_blank" rel="noopener">política de privacidade</a>.</span></label>
    <p class="err" data-err></p><button class="btn full">Salvar</button></form>
-  ${novo ? '' : `<h2 style="margin-top:20px">Extrato</h2>${pags.length ? `<table class="stack"><thead><tr><th>Data</th><th>Descrição</th><th>Situação</th><th style="text-align:right">Valor</th></tr></thead><tbody>${pags.map(p => `<tr><td>${u.esc(dataBR(p.created_at))}</td><td>${u.esc(IX_PAG[p.tipo] || p.tipo)}</td><td>${u.esc(p.status === 'pago' ? 'Pago' : p.status === 'pendente' ? 'Aguardando PIX' : 'Cancelado')}</td><td style="text-align:right">${u.brl(p.valor)}</td></tr>`).join('')}<tr><td></td><td><b>Total pago</b></td><td></td><td style="text-align:right"><b>${u.brl(total)}</b></td></tr></tbody></table>` : `<p class="mut">Nenhum pagamento ainda.</p>`}`}`;
+  ${novo ? '' : `<h2 style="margin-top:20px">Extrato</h2>${pags.length ? `<table class="stack"><thead><tr><th>Data</th><th>Descrição</th><th>Situação</th><th style="text-align:right">Valor</th></tr></thead><tbody>${pags.map(p => `<tr><td data-l="Data">${u.esc(dataBR(p.created_at))}</td><td data-l="Descrição">${u.esc(IX_PAG[p.tipo] || p.tipo)}</td><td data-l="Situação">${u.esc(p.status === 'pago' ? 'Pago' : p.status === 'pendente' ? 'Aguardando PIX' : 'Cancelado')}</td><td data-l="Valor" style="text-align:right">${u.brl(p.valor)}</td></tr>`).join('')}<tr><td></td><td><b>Total pago</b></td><td></td><td style="text-align:right"><b>${u.brl(total)}</b></td></tr></tbody></table>` : `<p class="mut">Nenhum pagamento ainda.</p>`}`}`;
 
   const f = root.querySelector('[data-f]');
   let logoNovo = null, logoRemover = false;

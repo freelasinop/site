@@ -1,7 +1,6 @@
 // freelaSinop – painel de moderação (somente admin)
 export const abas = [['ocorrencias', 'Pedidos de crédito'], ['pagamentos', 'Pagamentos'], ['usuarios', 'Usuários']];
 
-const pen = s => s >= 3 ? 'Banido (CPF bloqueado)' : s === 2 ? 'Suspenso 30 dias' : s === 1 ? 'Suspenso 7 dias' : 'Ativo';
 const num = v => Number(v || 0);
 const dataHora = ts => { if (!ts) return ''; try { const d = new Date(ts); return d.toLocaleDateString('pt-BR') + ' ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); } catch { return ''; } };
 const ST_D = { aberta: 'Aberta', falta: 'Falta (crédito + penalidade)', justificada: 'Justificada (crédito, sem penalidade)', improcedente: 'Negado', presenca_comprovada: 'Presença comprovada' };
@@ -53,7 +52,7 @@ function ocItem(u, d) {
   <dl class="kv">
    <dt>Liberado</dt><dd>${u.esc(dataHora(d.liberada_em)) || '–'}${d.confirmada_em ? ' · confirmou ' + u.esc(dataHora(d.confirmada_em)) : ' · não confirmou no app'}</dd>
    <dt>Check-in</dt><dd>${d.checkin_em ? u.esc(dataHora(d.checkin_em)) + (d.checkin_dist_m != null ? ` · ${num(d.checkin_dist_m)} m do local` : '') : 'Não fez'}</dd>
-   <dt>Contratante</dt><dd>${u.esc(d.contratante_texto || '–')}<br><span class="small" data-provas="${u.esc(JSON.stringify(provC))}">${provC.length ? 'Carregando…' : 'Nenhum anexo.'}</span><br><span class="mut small">${u.esc(u.fmtWa(d.contratante_whatsapp || ''))} · nota ${num(d.contratante_nota || 5).toFixed(1)} · ${num(d.contratante_strikes)} ocorr.</span></dd>
+   <dt>Contratante</dt><dd>${u.esc(d.contratante_texto || '–')}<br><span class="small" data-provas="${u.esc(JSON.stringify(provC))}">${provC.length ? 'Carregando…' : 'Nenhum anexo.'}</span><br><span class="mut small">${u.esc(u.fmtWa(d.contratante_whatsapp || ''))} · nota ${num(d.contratante_nota || 5).toFixed(1).replace('.', ',')} · ${num(d.contratante_strikes)} ocorr.</span></dd>
    <dt>Trabalhador</dt><dd>${resp ? `<b>${resp}</b> em ${u.esc(dataHora(d.respondida_em))}: ${u.esc(d.trabalhador_texto || '')}` : ab ? `Ainda não respondeu (prazo ${u.esc(dataHora(d.prazo_resposta))})` : 'Não respondeu'}<br><span class="small" data-provas="${u.esc(JSON.stringify(provT))}">${provT.length ? 'Carregando…' : 'Nenhum anexo.'}</span><br><span class="mut small">${u.esc(u.fmtWa(d.trabalhador_whatsapp || ''))} · ${num(d.trabalhador_presencas)} diárias · ${num(d.trabalhador_faltas)} falta(s) · ${num(d.trabalhador_strikes)} ocorr.</span></dd>
    ${d.decisao_obs ? `<dt>Decisão</dt><dd>${u.esc(d.decisao_obs)}${d.automatica ? ' (automática)' : ''}</dd>` : ''}
   </dl>
@@ -88,11 +87,13 @@ async function vUsuarios(root, ctx, topo) {
   let T = [], C = [];
   if (Array.isArray(r)) { T = r.filter(x => x.tipo === 'trabalhador'); C = r.filter(x => x.tipo === 'contratante'); }
   else { T = r.trabalhadores || []; C = r.contratantes || []; }
-  const sit = t => t.banido ? 'Banido' : (t.suspenso_ate && new Date(t.suspenso_ate) > new Date() ? 'Suspenso até ' + new Date(t.suspenso_ate).toLocaleDateString('pt-BR') : pen(num(t.strikes)) === 'Ativo' ? 'Ativo' : pen(num(t.strikes)));
+  // Suspensão vencida volta a "Ativo" (mostrando quantas ocorrências a pessoa já tem).
+  const sit = t => t.banido ? 'Banido' : t.suspenso_ate && new Date(t.suspenso_ate) > new Date() ? 'Suspenso até ' + new Date(t.suspenso_ate).toLocaleDateString('pt-BR')
+    : num(t.strikes) ? `Ativo · ${num(t.strikes)} ocorrência(s)` : 'Ativo';
   root.innerHTML = topo + `<h2>Trabalhadores (${T.length})</h2>
-  ${T.length ? `<table class="stack"><thead><tr><th>Nome</th><th>Bairro</th><th style="text-align:right">Nota</th><th style="text-align:right">Diárias</th><th style="text-align:right">Faltas</th><th>Situação</th></tr></thead><tbody>${T.map(t => `<tr><td>${u.esc(t.nome)}</td><td>${u.esc(t.bairro || '')}</td><td style="text-align:right">${num(t.nota || 5).toFixed(1)}</td><td style="text-align:right">${num(t.presencas)}</td><td style="text-align:right">${num(t.faltas)}</td><td>${u.esc(sit(t))}</td></tr>`).join('')}</tbody></table>` : u.empty('Nenhum trabalhador cadastrado.')}
+  ${T.length ? `<table class="stack"><thead><tr><th>Nome</th><th>Bairro</th><th style="text-align:right">Nota</th><th style="text-align:right">Diárias</th><th style="text-align:right">Faltas</th><th>Situação</th></tr></thead><tbody>${T.map(t => `<tr><td data-l="Nome">${u.esc(t.nome)}</td><td data-l="Bairro">${u.esc(t.bairro || '')}</td><td data-l="Nota" style="text-align:right">${num(t.nota || 5).toFixed(1).replace('.', ',')}</td><td data-l="Diárias" style="text-align:right">${num(t.presencas)}</td><td data-l="Faltas" style="text-align:right">${num(t.faltas)}</td><td data-l="Situação">${u.esc(sit(t))}</td></tr>`).join('')}</tbody></table>` : u.empty('Nenhum trabalhador cadastrado.')}
   <h2>Contratantes (${C.length})</h2>
-  ${C.length ? `<table class="stack"><thead><tr><th>Nome</th><th>Tipo</th><th>Plano</th><th style="text-align:right">Nota</th><th style="text-align:right">Ocorr.</th><th>Situação</th></tr></thead><tbody>${C.map(c => `<tr><td>${u.esc(c.nome)}</td><td>${c.tipo_doc === 'pf' ? 'CPF' : 'CNPJ'}</td><td>${c.plano === 'mensal' ? 'Mensal' : 'Avulso'}</td><td style="text-align:right">${num(c.nota || 5).toFixed(1)}</td><td style="text-align:right">${num(c.strikes)}</td><td>${u.esc(c.status === 'banida' ? 'Banido' : c.status === 'advertida' ? 'Advertido' : 'Ativo')}</td></tr>`).join('')}</tbody></table>` : u.empty('Nenhum contratante cadastrado.')}`;
+  ${C.length ? `<table class="stack"><thead><tr><th>Nome</th><th>Tipo</th><th>Plano</th><th style="text-align:right">Nota</th><th style="text-align:right">Ocorr.</th><th>Situação</th></tr></thead><tbody>${C.map(c => `<tr><td data-l="Nome">${u.esc(c.nome)}</td><td data-l="Tipo">${c.tipo_doc === 'pf' ? 'CPF' : 'CNPJ'}</td><td data-l="Plano">${c.plano === 'mensal' && c.plano_ate && new Date(c.plano_ate + 'T23:59:59') >= new Date() ? 'Mensal' : 'Avulso'}</td><td data-l="Nota" style="text-align:right">${num(c.nota || 5).toFixed(1).replace('.', ',')}</td><td data-l="Ocorrências" style="text-align:right">${num(c.strikes)}</td><td data-l="Situação">${u.esc(c.status === 'banida' ? 'Banido' : c.status === 'advertida' ? 'Advertido' : 'Ativo')}</td></tr>`).join('')}</tbody></table>` : u.empty('Nenhum contratante cadastrado.')}`;
 }
 
 /* ---------------- Ações ---------------- */
@@ -122,6 +123,7 @@ async function acao(e, root, ctx, rota) {
   }
 }
 
+const RESUMO = { faltas: 'faltas antigas', sem_resposta: 'sem confirmação em 12 h', ocorrencias: 'pedidos sem resposta em 48 h', avaliacoes: 'avaliações liberadas' };
 function resumo(r) {
-  try { return Object.entries(r).filter(([, v]) => typeof v === 'number').map(([k, v]) => `${k.replace(/_/g, ' ')}: ${v}`).join(', '); } catch { return ''; }
+  try { return Object.entries(r).filter(([, v]) => typeof v === 'number').map(([k, v]) => `${RESUMO[k] || k.replace(/_/g, ' ')}: ${v}`).join(', ') + '.'; } catch { return ''; }
 }

@@ -14,7 +14,13 @@ const S = { sel: null, raio: 10, pos: null, posErr: '', ord: 'perto', posTentou:
 export async function render(rota, root, ctx) {
   if (rota === 'minhas') return minhas(root, ctx);
   if (rota === 'perfil') return perfil(root, ctx);
+  await atualizarDados(ctx);
   return vagas(root, ctx);
+}
+
+// Suspensão ou banimento podem acontecer com a página aberta (decisão da moderação): relê o cadastro.
+async function atualizarDados(ctx) {
+  try { const p = await ctx.rpc('meu_perfil'); if (p && p.tipo === 'trabalhador' && p.dados) ctx.perfil.dados = p.dados; } catch (e) { /* segue com o que tem */ }
 }
 
 function situacao(d) {
@@ -38,7 +44,10 @@ async function vagas(root, ctx) {
   const { ui, rpc, perfil } = ctx;
   const sit = situacao(perfil.dados);
   if (!sit.ok) {
-    root.innerHTML = ui.empty(`<h3>Conta ${ui.esc(sit.txt.toLowerCase())}</h3><span>Uma falta foi confirmada. Durante a suspensão você não vê vagas nem se candidata. Dúvidas: fale com o freelaSinop pelo WhatsApp.</span>`);
+    const d = perfil.dados;
+    root.innerHTML = d.banido
+      ? ui.empty('<h3>Conta banida</h3><span>A conta foi bloqueada depois de 3 faltas confirmadas. Você não vê vagas nem se candidata. Dúvidas: fale com o freelaSinop pelo WhatsApp.</span>')
+      : ui.empty(`<h3>Conta suspensa até ${ui.esc(new Date(d.suspenso_ate).toLocaleDateString('pt-BR'))}</h3><span>Uma falta foi confirmada. Durante a suspensão você não vê vagas nem se candidata. Dúvidas: fale com o freelaSinop pelo WhatsApp.</span>`);
     return;
   }
   if (!S.posTentou) { root.innerHTML = ui.spinner() + '<p class="mut center">Buscando vagas perto de você…</p>'; await pegarPosicao(); }
@@ -100,7 +109,7 @@ function card(v, ui, ocup) {
   const vd = (v.dias || []).map(dia).filter(d => !ocup.has(d) && d >= ui.hoje());
   return `<article class="vcard" aria-label="${ui.esc(v.funcao)}">
     <div class="vtop">${logo}<div><b>${ui.esc(v.contratante_nome)}</b>
-      <span class="mut small">${ui.stars(v.contratante_nota)} ${Number(v.contratante_nota || 5).toFixed(1)} · ${Number(v.contratante_n || 0)} avaliação(ões)${v.contratante_pf ? ' · Pessoa física' : ''}</span>
+      <span class="mut small">${ui.stars(v.contratante_nota)} ${Number(v.contratante_nota || 5).toFixed(1).replace('.', ',')} · ${Number(v.contratante_n || 0)} avaliação(ões)${v.contratante_pf ? ' · Pessoa física' : ''}</span>
       ${v.contratante_plano ? '<span class="selo">Contratante Plano · contrata com frequência</span>' : ''}</div></div>
     <div class="ih"><h3>${ui.esc(v.funcao)}</h3><div class="price sm">${ui.brl(v.valor_diaria)}<small>/dia</small></div></div>
     <div class="mut">${v.dist_km != null ? `<b class="dist">${km(v.dist_km)}</b> · ` : ''}${ui.esc(v.bairro || '')} · ${ui.esc(ui.hora(v.hora_inicio))} às ${ui.esc(ui.hora(v.hora_fim))}</div>
@@ -267,7 +276,7 @@ async function perfil(root, ctx) {
   const foto = fotoUrl(d.foto_path);
   root.innerHTML = `${novo ? '<div class="note" style="margin-bottom:12px">Complete seu cadastro para ver as vagas. CPF e endereço nunca aparecem para quem contrata.</div>' : ''}
   <div class="phead"><span id="pv">${ui.avatar(d.nome || 'Você', foto, 72)}</span><div><h2>${ui.esc(d.nome || 'Meu cadastro')}</h2>
-    ${novo ? '' : `<span class="mut">${ui.stars(d.nota)} ${Number(d.nota || 5).toFixed(1)} · ${ui.esc(sit.txt)}</span>`}</div></div>
+    ${novo ? '' : `<span class="mut">${ui.stars(d.nota)} ${Number(d.nota || 5).toFixed(1).replace('.', ',')} · ${ui.esc(sit.txt)}</span>`}</div></div>
   ${novo ? '' : `<div class="stats"><div class="stat"><b>${Number(d.presencas || 0)}</b><span>diárias</span></div><div class="stat"><b>${Number(d.faltas || 0)}</b><span>faltas</span></div><div class="stat"><b>${Number(d.strikes || 0)}</b><span>ocorrências</span></div><div class="stat"><b>${Number(d.n_avaliacoes || 0)}</b><span>avaliações</span></div></div>`}
   <form id="fTrab" class="form" novalidate>
     <label>Foto do rosto (obrigatória)<input type="file" id="tf" accept="image/*"></label>

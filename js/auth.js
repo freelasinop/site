@@ -5,7 +5,7 @@ const hero = (t, s) => `<div class="hero"><h1>${t}</h1><p>${s}</p></div>`;
 const perfilDesejado = () => { try { return localStorage.getItem('fs-perfil') || ''; } catch (e) { return ''; } };
 
 export function render(rota, root, { sb, go, onLogin }) {
-  if (rota === 'criar') return criar(root, sb, go);
+  if (rota === 'criar') return criar(root, sb, go, onLogin);
   if (rota === 'esqueci') return esqueci(root, sb, go);
   if (rota === 'nova-senha') return novaSenha(root, sb, go, onLogin);
   return entrar(root, sb, go, onLogin);
@@ -34,7 +34,7 @@ function entrar(root, sb, go, onLogin) {
   });
 }
 
-function criar(root, sb, go) {
+function criar(root, sb, go, onLogin) {
   root.innerHTML = `<div class="auth">${hero('Crie sua conta', 'Grátis para quem procura trabalho. Quem contrata só paga ao liberar um contato.')}
   <form class="form" id="fUp" novalidate>
     <h2>Criar conta</h2>
@@ -56,7 +56,8 @@ function criar(root, sb, go) {
     busy(root.querySelector('#ubtn'), async () => {
       const { data, error } = await sb.auth.signUp({ email: em, password: p1, options: { emailRedirectTo: location.origin + '/app.html' } });
       if (error) { er.textContent = traduzErro(error); return; }
-      if (data && data.session) { go('#cadastro-tipo'); return; }
+      // Sem confirmação de e-mail o Supabase já devolve a sessão: entra direto.
+      if (data && data.session) { await onLogin(); return; }
       root.innerHTML = `<div class="auth">${hero('Confira seu e-mail', 'Enviamos um link de confirmação.')}
         <p>Abra o e-mail enviado para <b>${esc(em)}</b> e clique no link para ativar a conta. Se não aparecer, olhe a caixa de spam.</p>
         <a class="btn full" href="#entrar">Já confirmei, quero entrar</a></div>`;
