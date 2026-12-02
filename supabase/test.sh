@@ -548,6 +548,9 @@ select (x->>'checkin_offline')::boolean and (x->>'checkin_codigo_ok')::boolean a
 \if :ok \echo 'ok contratante vê que o check-in foi sem internet e com código' \else \echo 'FALHOU candidatos offline' \q \endif
 select (registrar_presenca(:'csos'))->>'status' = 'concluida' as ok \gset
 \if :ok \echo 'ok presença depois do início' \else \echo 'FALHOU presença' \q \endif
+select (desfazer_presenca(:'csos'))->>'status' = 'confirmada' as ok \gset
+\if :ok \echo 'ok desfazer Compareceu volta para confirmada' \else \echo 'FALHOU desfazer presença' \q \endif
+select (registrar_presenca(:'csos'))->>'status' = 'concluida' as ok \gset
 reset role;
 
 \echo '-- moderador mantém o próprio perfil'

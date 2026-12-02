@@ -170,6 +170,7 @@ create table if not exists public.candidaturas (
 create index if not exists cand_trab_idx on public.candidaturas(trabalhador_id);
 -- Check-in sem internet: o app guarda no aparelho e envia depois.
 alter table public.candidaturas add column if not exists checkin_offline boolean not null default false;
+alter table public.candidaturas add column if not exists concluida_em timestamptz;
 alter table public.candidaturas add column if not exists checkin_recebido_em timestamptz;
 alter table public.candidaturas add column if not exists checkin_precisao_m int;
 alter table public.candidaturas add column if not exists checkin_codigo_ok boolean;
@@ -976,7 +977,7 @@ begin
                      'sem_resposta','ocorrencia','justificada','encerrada') then b.t_wa end,
     'checkin_em', b.checkin_em, 'checkin_dist_m', b.checkin_dist_m, 'aval_contr', b.aval_contr,
     'checkin_offline', b.checkin_offline, 'checkin_recebido_em', b.checkin_recebido_em, 'checkin_codigo_ok', b.checkin_codigo_ok, 'checkin_relogio_dif_s', b.checkin_relogio_dif_s, 'checkin_precisao_m', b.checkin_precisao_m,
-    'valor_pago', b.valor_pago, 'liberada_em', b.liberada_em,
+    'valor_pago', b.valor_pago, 'liberada_em', b.liberada_em, 'concluida_em', b.concluida_em,
     'inicio', public._inicio_cand(b.id), 'ocorrencia', public._oc_json(b.id),
     'dias_30', (select count(distinct h.d) from hist h where h.cand_id = b.id),
     'max_semana', coalesce((select max((select count(distinct h2.d) from hist h2
@@ -1051,8 +1052,25 @@ begin
   if now() < public._inicio_cand(ca.id) then
     raise exception 'A presença só pode ser registrada depois que a diária começar.';
   end if;
-  update public.candidaturas set status = 'concluida' where id = ca.id returning * into ca;
+  update public.candidaturas set status = 'concluida', concluida_em = now() where id = ca.id returning * into ca;
   update public.trabalhadores set presencas = presencas + coalesce(cardinality(ca.dias), 1) where id = ca.trabalhador_id;
+  return to_jsonb(ca);
+end $$;
+
+-- Marcou "Compareceu" por engano: desfaz em até 12 h, se ninguém avaliou ainda. A diária volta a "confirmada"
+-- e o contratante pode informar a falta (pedir crédito).
+create or replace function public.desfazer_presenca(p_cand uuid) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare ca public.candidaturas;
+begin
+  ca := public._cand_do_contratante(p_cand);
+  if ca.status <> 'concluida' or ca.concluida_em is null then raise exception 'Não há presença para desfazer.'; end if;
+  if ca.concluida_em < now() - interval '12 hours' then raise exception 'Só dá para desfazer em até 12 horas.'; end if;
+  if ca.aval_contr or ca.aval_trab or exists (select 1 from public.avaliacoes where candidatura_id = ca.id) then
+    raise exception 'Já houve avaliação nesta diária: não dá para desfazer.';
+  end if;
+  update public.candidaturas set status = 'confirmada', concluida_em = null where id = ca.id returning * into ca;
+  update public.trabalhadores set presencas = greatest(0, presencas - coalesce(cardinality(ca.dias), 1)) where id = ca.trabalhador_id;
   return to_jsonb(ca);
 end $$;
 
