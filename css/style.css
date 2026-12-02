@@ -159,3 +159,6 @@ img.logo{object-fit:cover;background:#fff;border:1px solid var(--line)}
 .pin span{display:block;width:28px;height:28px;border-radius:50% 50% 50% 0;background:var(--acc);border:3px solid #fff;transform:rotate(-45deg);box-shadow:0 2px 6px rgba(0,0,0,.4)}
 .pix svg{width:220px;height:220px}
 .t-sem_resposta,.t-ocorrencia{background:var(--acc);color:var(--on)}.t-justificada{color:var(--ok)}.t-encerrada{color:var(--mut)}
+.fileui-inp{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;pointer-events:none}
+.fileui{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-weight:400}
+.fileui .mut{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
