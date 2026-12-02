@@ -11,6 +11,13 @@
 
 create extension if not exists pgcrypto;
 
+-- Data e hora de Sinop (America/Cuiaba, UTC-4). O Supabase roda em UTC: entre 20h e 24h em Sinop
+-- o "current_date" do servidor já seria o dia seguinte. Use sempre public.hoje().
+create or replace function public.hoje() returns date
+language sql stable as $$ select (now() at time zone 'America/Cuiaba')::date $$;
+create or replace function public.agora_local() returns timestamp
+language sql stable as $$ select now() at time zone 'America/Cuiaba' $$;
+
 -- ---------------------------------------------------------------------
 -- Funções utilitárias
 -- ---------------------------------------------------------------------
@@ -63,6 +70,8 @@ create table if not exists public.profiles (
   tipo text not null check (tipo in ('trabalhador','contratante','admin')),
   created_at timestamptz not null default now()
 );
+-- Moderador: pode abrir a moderação sem perder o próprio perfil de trabalhador/contratante.
+alter table public.profiles add column if not exists moderador boolean not null default false;
 
 create table if not exists public.trabalhadores (
   id uuid primary key references public.profiles(id) on delete cascade,
@@ -132,6 +141,10 @@ create table if not exists public.vagas (
   created_at timestamptz not null default now()
 );
 create index if not exists vagas_contratante_idx on public.vagas(contratante_id);
+-- Segredo do "código de presença": só o contratante vê. O app dele gera um código de 6 dígitos que muda
+-- a cada 5 minutos (funciona sem internet); o trabalhador digita no check-in e isso prova a hora em que esteve lá.
+alter table public.vagas add column if not exists codigo_segredo text not null
+  default replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', '');
 
 create table if not exists public.candidaturas (
   id uuid primary key default gen_random_uuid(),
@@ -155,6 +168,12 @@ create table if not exists public.candidaturas (
   unique (vaga_id, trabalhador_id)
 );
 create index if not exists cand_trab_idx on public.candidaturas(trabalhador_id);
+-- Check-in sem internet: o app guarda no aparelho e envia depois.
+alter table public.candidaturas add column if not exists checkin_offline boolean not null default false;
+alter table public.candidaturas add column if not exists checkin_recebido_em timestamptz;
+alter table public.candidaturas add column if not exists checkin_precisao_m int;
+alter table public.candidaturas add column if not exists checkin_codigo_ok boolean;
+alter table public.candidaturas add column if not exists checkin_relogio_dif_s int;
 -- sem_resposta: liberada e não confirmada em 12 h | ocorrencia: pedido de crédito em análise
 -- justificada: faltou com justificativa aceita | encerrada: pedido de crédito negado
 alter table public.candidaturas drop constraint if exists candidaturas_status_check;
@@ -234,7 +253,7 @@ begin
   new.whatsapp := public.so_digitos(new.whatsapp);
   if not public.cpf_valido(new.cpf) then raise exception 'CPF inválido.'; end if;
   if length(new.whatsapp) <> 11 then raise exception 'WhatsApp inválido: use DDD + 9 dígitos.'; end if;
-  if new.nascimento is null or new.nascimento > (current_date - interval '18 years')::date then
+  if new.nascimento is null or new.nascimento > (public.hoje() - interval '18 years')::date then
     raise exception 'Cadastro permitido apenas para maiores de 18 anos.';
   end if;
   if length(btrim(coalesce(new.nome, ''))) < 3 or position(' ' in btrim(new.nome)) = 0 then
@@ -266,7 +285,7 @@ create trigger contratante_valida before insert or update of documento, tipo_doc
   on public.contratantes for each row execute function public.trg_contratante_valida();
 
 create or replace function public.plano_ativo(c public.contratantes) returns boolean
-language sql stable as $$ select c.plano = 'mensal' and c.plano_ate is not null and c.plano_ate >= current_date $$;
+language sql stable as $$ select c.plano = 'mensal' and c.plano_ate is not null and c.plano_ate >= public.hoje() $$;
 
 create or replace function public.trg_vaga_valida() returns trigger
 language plpgsql as $$
@@ -275,13 +294,16 @@ begin
   select * into c from public.contratantes where id = new.contratante_id;
   if c.status = 'banida' then raise exception 'Conta banida: não é possível publicar vagas.'; end if;
   if new.dias is null or cardinality(new.dias) = 0 then raise exception 'Escolha pelo menos um dia.'; end if;
-  if exists (select 1 from unnest(new.dias) d where d < current_date) then
+  if exists (select 1 from unnest(new.dias) d where d < public.hoje()) then
     raise exception 'Não é possível publicar vaga para dias que já passaram.';
+  end if;
+  if tg_op = 'INSERT' and public.hoje() = any(new.dias) and new.hora_inicio <= public.agora_local()::time then
+    raise exception 'Para hoje, o horário de início já passou. Escolha um horário mais tarde ou outro dia.';
   end if;
   select array_agg(distinct d order by d) into new.dias from unnest(new.dias) d;
   select count(*) into ativas from public.vagas v
     where v.contratante_id = new.contratante_id and v.status = 'aberta'
-      and (select max(d) from unnest(v.dias) d) >= current_date;
+      and (select max(d) from unnest(v.dias) d) >= public.hoje();
   lim := case when public.plano_ativo(c) then 20 else 5 end;
   if ativas >= lim then
     raise exception 'Limite de % vagas ativas atingido.%', lim,
@@ -341,7 +363,7 @@ grant all on all tables in schema public to service_role;
 -- ---------------------------------------------------------------------
 create or replace function public.is_admin() returns boolean
 language sql stable security definer set search_path = public as $$
-  select exists (select 1 from public.profiles where id = auth.uid() and tipo = 'admin')
+  select exists (select 1 from public.profiles where id = auth.uid() and (tipo = 'admin' or moderador))
 $$;
 
 -- Sem usuário logado (service_role, cron, SQL Editor) ou admin.
@@ -447,6 +469,26 @@ language sql immutable as $$
   select case when jsonb_typeof(j) = 'array' then array(select jsonb_array_elements_text(j)) else '{}'::text[] end
 $$;
 
+-- Código de presença: HMAC-SHA256(segredo, janela de 5 min) -> 6 dígitos. Igual ao calculado no app (js/codigo.js).
+create or replace function public._codigo_presenca(p_segredo text, p_janela bigint) returns text
+language sql immutable set search_path = public, extensions as $$
+  select lpad(((('x' || '00000000' || substr(encode(hmac(p_janela::text, p_segredo, 'sha256'), 'hex'), 1, 8))::bit(64)::bigint)
+    % 1000000)::text, 6, '0')
+$$;
+-- Confere o código para o momento informado (aceita a janela anterior e a seguinte: ±5 min).
+create or replace function public._codigo_confere(p_segredo text, p_quando timestamptz, p_codigo text) returns boolean
+language sql immutable set search_path = public, extensions as $$
+  select exists (select 1 from generate_series(-1, 1) k
+    where public._codigo_presenca(p_segredo, floor(extract(epoch from p_quando) / 300)::bigint + k) = btrim(coalesce(p_codigo, '')))
+$$;
+
+-- Próximo início ainda não passado de uma vaga (dia + hora de início, horário de Sinop); null se todos passaram.
+create or replace function public._proximo_inicio(v public.vagas) returns timestamptz
+language sql stable as $$
+  select min((d + v.hora_inicio) at time zone 'America/Cuiaba') from unnest(v.dias) d
+  where (d + v.hora_inicio) at time zone 'America/Cuiaba' > now()
+$$;
+
 -- Início combinado da diária (1º dia + hora de início, horário de Sinop).
 create or replace function public._inicio_cand(p_cand uuid) returns timestamptz
 language sql stable security definer set search_path = public as $$
@@ -513,6 +555,7 @@ begin
   elsif tp = 'contratante' then select to_jsonb(c) into d from public.contratantes c where id = auth.uid();
   end if;
   return jsonb_build_object('tipo', tp, 'dados', d,
+    'moderador', coalesce((select moderador or tipo = 'admin' from public.profiles where id = auth.uid()), false),
     'tem_trabalhador', exists (select 1 from public.trabalhadores where id = auth.uid()),
     'tem_contratante', exists (select 1 from public.contratantes where id = auth.uid()));
 end $$;
@@ -618,14 +661,15 @@ begin
   return query
   with base as (
     select v.*, c.nome as c_nome, c.nota as c_nota, c.n_avaliacoes as c_n, c.tipo_doc as c_tipo,
-      c.logo_path as c_logo, public.plano_ativo(c) as c_plano,
+      c.logo_path as c_logo, public.plano_ativo(c) as c_plano, public._proximo_inicio(v) as prox,
       case when p_lat is not null and p_lng is not null and v.lat is not null and v.lng is not null
         then round(public._dist_m(p_lat, p_lng, v.lat, v.lng) / 1000.0, 1) end as dist_km
     from public.vagas v join public.contratantes c on c.id = v.contratante_id
     where v.status = 'aberta' and c.status <> 'banida' and v.contratante_id <> t.id
       and not exists (select 1 from public.candidaturas x where x.vaga_id = v.id and x.trabalhador_id = t.id)
       and exists (select 1 from unnest(v.dias) d
-                  where d >= current_date and d = any(coalesce(p_dias, '{}')) and not d = any(ocup))
+                  where (d > public.hoje() or (d = public.hoje() and v.hora_inicio > public.agora_local()::time))
+                    and d = any(coalesce(p_dias, '{}')) and not d = any(ocup))
       and (select count(*) from public.candidaturas x where x.vaga_id = v.id
              and x.status in ('liberada','confirmada','concluida')) < v.qtd
   )
@@ -634,6 +678,7 @@ begin
     'hora_inicio', to_char(b.hora_inicio, 'HH24:MI'), 'hora_fim', to_char(b.hora_fim, 'HH24:MI'),
     'bairro', b.bairro, 'qtd', b.qtd, 'pagamento', b.pagamento,
     'extras', b.extras, 'info', b.info, 'dist_km', b.dist_km,
+    'proximo_inicio', b.prox, 'sos', coalesce(b.prox < now() + interval '12 hours', false),
     'contratante_nome', b.c_nome, 'contratante_nota', b.c_nota, 'contratante_n', b.c_n,
     'contratante_logo', b.c_logo, 'contratante_plano', b.c_plano, 'contratante_pf', b.c_tipo = 'pf',
     'confirmados', (select count(*) from public.candidaturas x where x.vaga_id = b.id
@@ -657,7 +702,8 @@ begin
   if v.contratante_id = t.id then raise exception 'Você não pode se candidatar à sua própria vaga.'; end if;
   ocup := public.dias_ocupados();
   select array_agg(distinct d order by d) into ds from unnest(p_dias) d
-    where d = any(v.dias) and d >= current_date and not d = any(ocup);
+    where d = any(v.dias) and not d = any(ocup)
+      and (d > public.hoje() or (d = public.hoje() and v.hora_inicio > public.agora_local()::time));
   if ds is null then raise exception 'Nenhum dos dias escolhidos está disponível nesta vaga.'; end if;
   if exists (select 1 from public.candidaturas where vaga_id = v.id and trabalhador_id = t.id) then
     raise exception 'Você já se candidatou a esta vaga.';
@@ -760,21 +806,47 @@ begin
   return jsonb_build_object('resultado', 'em_analise');
 end $$;
 
-create or replace function public.fazer_checkin(p_cand uuid, p_lat float8, p_lng float8, p_foto text) returns jsonb
-language plpgsql security definer set search_path = public as $$
-declare ca public.candidaturas; v public.vagas; dist int;
+-- Check-in. Online: horário do servidor. Sem internet: o app guarda no aparelho (GPS, foto, hora e o código de
+-- presença do contratante, se houver) e envia depois com p_quando = hora do registro e p_relogio = hora do aparelho
+-- no momento do envio (para medir se o relógio do aparelho estava certo). O código confere a hora (±5 min).
+drop function if exists public.fazer_checkin(uuid, float8, float8, text);
+create or replace function public.fazer_checkin(p_cand uuid, p_lat float8, p_lng float8, p_foto text,
+  p_quando timestamptz default null, p_codigo text default null, p_precisao int default null,
+  p_relogio timestamptz default null) returns jsonb
+language plpgsql security definer set search_path = public, extensions as $$
+declare ca public.candidaturas; v public.vagas; dist int; ini timestamptz; quando timestamptz; offline boolean;
+  cod_ok boolean; dif int; o public.ocorrencias;
 begin
   ca := public._cand_do_trabalhador(p_cand);
-  if ca.status <> 'confirmada' then raise exception 'Check-in só para diária confirmada.'; end if;
+  select * into o from public.ocorrencias where candidatura_id = ca.id and status = 'aberta';
+  if not (ca.status = 'confirmada' or (ca.status = 'ocorrencia' and o.motivo = 'faltou')) then
+    raise exception 'Check-in só para diária confirmada.';
+  end if;
   if ca.checkin_em is not null then raise exception 'Check-in já registrado.'; end if;
   select * into v from public.vagas where id = ca.vaga_id;
+  ini := public._inicio_cand(ca.id);
+  offline := p_quando is not null and p_quando < now() - interval '2 minutes';
+  quando := case when offline then p_quando else now() end;
+  if quando > now() + interval '5 minutes' then raise exception 'Horário do check-in inválido.'; end if;
+  if quando < ini - interval '3 hours' then
+    raise exception 'O check-in abre 3 horas antes do início da diária.';
+  end if;
+  if offline and p_relogio is not null then dif := round(extract(epoch from (now() - p_relogio)))::int; end if;
+  if nullif(btrim(coalesce(p_codigo, '')), '') is not null then
+    cod_ok := public._codigo_confere(v.codigo_segredo, quando, p_codigo);
+    if not cod_ok and not offline then
+      raise exception 'Código de presença não confere. Peça o código atual ao contratante (ele muda a cada 5 minutos).';
+    end if;
+  end if;
   if v.lat is not null and v.lng is not null and p_lat is not null and p_lng is not null then
     dist := public._dist_m(p_lat, p_lng, v.lat, v.lng);
   end if;
-  update public.candidaturas set checkin_em = now(), checkin_lat = p_lat, checkin_lng = p_lng,
-    checkin_dist_m = dist, checkin_foto = nullif(p_foto, '')
+  update public.candidaturas set checkin_em = quando, checkin_lat = p_lat, checkin_lng = p_lng,
+    checkin_dist_m = dist, checkin_foto = nullif(p_foto, ''), checkin_offline = offline,
+    checkin_recebido_em = now(), checkin_precisao_m = p_precisao, checkin_codigo_ok = cod_ok,
+    checkin_relogio_dif_s = dif
   where id = ca.id returning * into ca;
-  return to_jsonb(ca);
+  return to_jsonb(ca) - 'checkin_lat' - 'checkin_lng';
 end $$;
 
 -- Resposta do trabalhador a um pedido de crédito do contratante (prazo de 48 h).
@@ -824,10 +896,12 @@ begin
     'hora_inicio', to_char(v.hora_inicio, 'HH24:MI'), 'hora_fim', to_char(v.hora_fim, 'HH24:MI'),
     'n_candidatos', (select count(*) from public.candidaturas x where x.vaga_id = v.id and x.status not in ('cancelada')),
     'n_novos', (select count(*) from public.candidaturas x where x.vaga_id = v.id and x.status = 'enviada'),
-    'n_confirmados', (select count(*) from public.candidaturas x where x.vaga_id = v.id and x.status in ('confirmada','concluida')))
+    'n_confirmados', (select count(*) from public.candidaturas x where x.vaga_id = v.id and x.status in ('confirmada','concluida')),
+    'proximo_inicio', public._proximo_inicio(v),
+    'sos', v.status = 'aberta' and coalesce(public._proximo_inicio(v) < now() + interval '12 hours', false))
   from public.vagas v
   where v.contratante_id = auth.uid()
-  order by ((select max(d) from unnest(v.dias) d) < current_date), (select min(d) from unnest(v.dias) d);
+  order by ((select max(d) from unnest(v.dias) d) < public.hoje()), (select min(d) from unnest(v.dias) d);
 end $$;
 
 create or replace function public.criar_vaga(p jsonb) returns jsonb
@@ -886,7 +960,7 @@ begin
     join public.candidaturas x on x.trabalhador_id = b.trabalhador_id and x.status in ('confirmada','concluida')
     join public.vagas vx on vx.id = x.vaga_id and vx.contratante_id = c.id
     cross join unnest(x.dias) d
-    where d between current_date - 30 and current_date + 30
+    where d between public.hoje() - 30 and public.hoje() + 30
   )
   select jsonb_build_object(
     'cand_id', b.id, 'status', b.status, 'dias', b.dias,
@@ -895,12 +969,13 @@ begin
         case when position(' ' in btrim(b.t_nome)) > 0
           then ' ' || left(regexp_replace(btrim(b.t_nome), '^.*\s', ''), 1) || '.' else '' end
       else b.t_nome end,
-    'idade', date_part('year', age(current_date, b.nascimento))::int,
+    'idade', date_part('year', age(public.hoje(), b.nascimento))::int,
     'bairro', b.t_bairro, 'foto_path', b.foto_path, 'nota', b.t_nota, 'n_avaliacoes', b.t_n,
     'presencas', b.presencas, 'faltas', b.t_faltas, 'apresentacao', b.apresentacao,
     'whatsapp', case when b.status in ('liberada','confirmada','concluida','falta','contestada',
                      'sem_resposta','ocorrencia','justificada','encerrada') then b.t_wa end,
     'checkin_em', b.checkin_em, 'checkin_dist_m', b.checkin_dist_m, 'aval_contr', b.aval_contr,
+    'checkin_offline', b.checkin_offline, 'checkin_recebido_em', b.checkin_recebido_em, 'checkin_codigo_ok', b.checkin_codigo_ok, 'checkin_relogio_dif_s', b.checkin_relogio_dif_s, 'checkin_precisao_m', b.checkin_precisao_m,
     'valor_pago', b.valor_pago, 'liberada_em', b.liberada_em,
     'inicio', public._inicio_cand(b.id), 'ocorrencia', public._oc_json(b.id),
     'dias_30', (select count(distinct h.d) from hist h where h.cand_id = b.id),
@@ -972,6 +1047,9 @@ begin
   ca := public._cand_do_contratante(p_cand);
   if ca.status not in ('confirmada','liberada','sem_resposta') then
     raise exception 'Só dá para registrar presença de diária ativa.';
+  end if;
+  if now() < public._inicio_cand(ca.id) then
+    raise exception 'A presença só pode ser registrada depois que a diária começar.';
   end if;
   update public.candidaturas set status = 'concluida' where id = ca.id returning * into ca;
   update public.trabalhadores set presencas = presencas + coalesce(cardinality(ca.dias), 1) where id = ca.trabalhador_id;
@@ -1128,7 +1206,7 @@ begin
     end if;
   else
     update public.contratantes set plano = 'mensal', plano_renovar = true,
-      plano_ate = greatest(current_date, coalesce(plano_ate, current_date)) + 30
+      plano_ate = greatest(public.hoje(), coalesce(plano_ate, public.hoje())) + 30
     where id = c.id;
   end if;
   return to_jsonb(pg);
@@ -1150,6 +1228,7 @@ begin
     'cand_status', ca.status, 'dias', ca.dias, 'inicio', public._inicio_cand(ca.id),
     'liberada_em', ca.liberada_em, 'confirmada_em', ca.confirmada_em, 'valor_pago', ca.valor_pago,
     'checkin_em', ca.checkin_em, 'checkin_dist_m', ca.checkin_dist_m, 'checkin_foto', ca.checkin_foto,
+    'checkin_offline', ca.checkin_offline, 'checkin_recebido_em', ca.checkin_recebido_em, 'checkin_codigo_ok', ca.checkin_codigo_ok, 'checkin_relogio_dif_s', ca.checkin_relogio_dif_s, 'checkin_precisao_m', ca.checkin_precisao_m,
     'funcao', v.funcao, 'endereco', v.endereco, 'bairro', v.bairro,
     'trabalhador_nome', t.nome, 'trabalhador_whatsapp', t.whatsapp, 'trabalhador_presencas', t.presencas,
     'trabalhador_faltas', t.faltas, 'trabalhador_strikes', t.strikes, 'trabalhador_nota', t.nota,
@@ -1252,7 +1331,8 @@ grant execute on all functions in schema public to authenticated, service_role;
 -- funções internas não ficam expostas a usuários logados
 revoke execute on function public._penalizar_trabalhador(uuid), public._penalizar_contratante(uuid),
   public._liberar(uuid, numeric), public._devolver(uuid), public._aplicar_avaliacao(uuid),
-  public._decidir_ocorrencia(uuid, text, text, boolean)
+  public._decidir_ocorrencia(uuid, text, text, boolean),
+  public._codigo_presenca(text, bigint), public._codigo_confere(text, timestamptz, text)
   from authenticated;
 
 -- ---------------------------------------------------------------------
