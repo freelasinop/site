@@ -133,7 +133,7 @@ function quandoComeca(iso) {
 
 // ---------------- MINHAS DIÁRIAS ----------------
 const ocAguardaMim = a => a.status === 'ocorrencia' && a.ocorrencia && a.ocorrencia.status === 'aberta' && a.ocorrencia.aberta_por === 'contratante' && !a.ocorrencia.respondida_em;
-const precisaAcao = a => a.status === 'liberada' || ocAguardaMim(a) || (a.status === 'concluida' && !a.aval_trab) || (a.status === 'confirmada' && !a.checkin_em);
+const precisaAcao = a => (a.alteracao_pendente && ['enviada', 'liberada', 'confirmada'].includes(a.status)) || a.status === 'liberada' || ocAguardaMim(a) || (a.status === 'concluida' && !a.aval_trab) || (a.status === 'confirmada' && !a.checkin_em);
 
 async function minhas(root, ctx) {
   const { ui, rpc } = ctx;
@@ -185,7 +185,13 @@ function item(a, ui, offline) {
   // check-in guardado recusado numa diária que já mudou de situação: avisa em vez de sumir com ele
   if (pend && pend.erro && st !== 'confirmada' && st !== 'ocorrencia')
     act = `<p class="note warn">O check-in guardado no aparelho (${ui.esc(ui.dataHora(pend.quando))}) não foi aceito: ${ui.esc(pend.erro)}</p><button class="btn ghost" type="button" data-act="descartar" data-id="${ui.esc(a.id)}">Descartar</button>` + act;
-  if (offline && !pend) act = act.replace(/<button class="btn( ghost)?" type="button" data-act="(cancelar|confirmar|desistir|responder|avaliar)"[^>]*>[^<]*<\/button>/g, '');
+  const ativo = ['enviada', 'liberada', 'confirmada'].includes(st);
+  if (a.alteracao_pendente && ativo && !pend) {
+    const naoComecou = !a.inicio || new Date(a.inicio) > new Date();
+    act = `<div class="note warn"><b>O contratante alterou esta vaga</b>${a.alteracao_em ? ' em ' + ui.esc(ui.dataHora(a.alteracao_em)) : ''}.<br>O que mudou: ${ui.esc(a.alteracao_txt || '')}.<br>${naoComecou ? 'Se não servir mais para você, pode sair <b>sem penalidade</b> até o início da diária.' : ''}</div>
+      <div class="brow"><button class="btn" type="button" data-act="ciente" data-id="${ui.esc(a.id)}">Continuo na vaga</button>${naoComecou ? `<button class="btn ghost" type="button" data-act="${st === 'enviada' ? 'cancelar' : 'desistiralt'}" data-id="${ui.esc(a.id)}">${st === 'enviada' ? 'Cancelar candidatura' : 'Desistir sem penalidade'}</button>` : ''}</div>${st === 'enviada' ? '' : wa}`;
+  }
+  if (offline && !pend) act = act.replace(/<button class="btn( ghost)?" type="button" data-act="(cancelar|confirmar|desistir|desistiralt|ciente|responder|avaliar)"[^>]*>[^<]*<\/button>/g, '');
   return `<div class="item"><div class="ih"><b>${ui.esc(v.funcao || 'Vaga')}</b><span class="tag t-${ui.esc(st)}">${ui.esc(ST[st] || st)}</span></div>
     <div class="mut">${ui.esc(a.contratante_nome || '')} · ${ui.brl(v.valor_diaria)}/dia · ${ui.esc(ui.hora(v.hora_inicio))}–${ui.esc(ui.hora(v.hora_fim))}</div>
     ${ui.daysChips(a.dias)}${act}</div>`;
@@ -200,6 +206,13 @@ const ACT = {
   }),
   confirmar: (a, b, root, ctx) => ctx.ui.busy(b, async () => {
     await ctx.rpc('confirmar_presenca', { p_cand: a.id }); ctx.ui.toast('Presença confirmada. Suas outras candidaturas nesses dias foram retiradas.'); await minhas(root, ctx);
+  }),
+  ciente: (a, b, root, ctx) => ctx.ui.busy(b, async () => {
+    await ctx.rpc('ciente_alteracao', { p_cand: a.id }); ctx.ui.toast('Certo, você continua na vaga.'); await minhas(root, ctx);
+  }),
+  desistiralt: (a, b, root, ctx) => ctx.ui.busy(b, async () => {
+    if (!await ctx.ui.confirmar('Sair desta vaga?', 'Como o contratante alterou a vaga, você sai sem penalidade e o contratante é avisado.', 'Sair sem penalidade')) return;
+    await ctx.rpc('desistir', { p_cand: a.id }); ctx.ui.toast('Pronto. Você saiu da vaga sem penalidade.'); await minhas(root, ctx);
   }),
   desistir: (a, b, root, ctx) => {
     const { ui } = ctx;

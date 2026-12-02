@@ -13,6 +13,7 @@ const LIBERADO = ['liberada', 'confirmada', 'concluida', 'falta', 'contestada', 
 const IX_PAG = { contato: 'Contato liberado', plano: 'Plano Mensal' };
 
 let aberta = null; // vaga com candidatos abertos
+let ultimasVagas = [];
 
 const hoje = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
 const isPlano = c => !!c && c.plano === 'mensal' && (!c.plano_ate || c.plano_ate >= hoje());
@@ -45,6 +46,7 @@ async function vVagas(root, ctx) {
     root.innerHTML = `<p class="err">${u.esc(e.message)}</p>`; return;
   }
   vagas = vagas || [];
+  ultimasVagas = vagas;
   guardarSegredos(vagas);
   preco = num(preco);
   const pl = isPlano(c), lim = LIM[pl ? 'mensal' : 'avulso'];
@@ -69,6 +71,13 @@ async function vVagas(root, ctx) {
   if (aberta && vagas.some(v => v.id === aberta)) carregarCandidatos(root, ctx, aberta, preco);
 }
 
+// Editável até o início do primeiro dia da vaga
+function podeEditar(v) {
+  const d = [...(v.dias || [])].sort()[0];
+  if (!d) return false;
+  return new Date(d + 'T' + String(v.hora_inicio || '00:00').slice(0, 5) + ':00') > new Date();
+}
+
 function stat(u, v, t) { return `<div class="stat"><b>${u.esc(v)}</b><span>${u.esc(t)}</span></div>`; }
 
 function vagaItem(u, v) {
@@ -78,6 +87,7 @@ function vagaItem(u, v) {
   ${u.daysChips(v.dias || [], new Set())}
   <div class="brow"><button class="btn ghost" data-act="toggle" data-id="${u.esc(v.id)}" aria-expanded="${op}">${op ? 'Fechar' : 'Candidatos'} (${num(v.n_candidatos)})${num(v.n_novos) && !op ? ` · ${num(v.n_novos)} novo` : ''}</button>
   ${!enc && num(v.n_confirmados) ? `<button class="btn dark" data-act="codigo" data-id="${u.esc(v.id)}">Código de presença</button>` : ''}
+  ${!enc && podeEditar(v) ? `<button class="btn ghost" data-act="editar" data-id="${u.esc(v.id)}">Editar</button>` : ''}
   ${!enc ? `<button class="btn ghost" data-act="encerrar" data-id="${u.esc(v.id)}">Encerrar vaga</button>` : ''}</div>
   <div id="cands-${u.esc(v.id)}">${op ? u.spinner() : ''}</div></div>`;
 }
@@ -135,6 +145,7 @@ function candCard(u, ctx, a, preco) {
   const tag = a.status === 'enviada' ? 't-enviada-e' : 't-' + a.status;
   return `<div class="cand">${u.avatar(a.nome || '?', fotoUrl(a.foto_path), 52)}<div class="cb">
   <div class="ih"><b>${u.esc(a.nome)}</b><span class="tag ${tag}">${u.esc(STE[a.status] || a.status)}</span></div>
+  ${a.alteracao_pendente && ['enviada', 'liberada', 'confirmada'].includes(a.status) ? `<p class="note small">Avisado da alteração da vaga. Ainda não respondeu: pode continuar ou desistir sem penalidade até o início.</p>` : ''}
   <span class="mut">${a.idade != null ? u.esc(a.idade) + ' anos · ' : ''}${u.esc(a.bairro || '')}</span>
   <span class="small">${u.stars(num(a.nota) || 5)} ${num(a.nota || 5).toFixed(1).replace('.', ',')} · ${num(a.presencas)} diárias · ${num(a.faltas)} falta(s)</span>
   <p class="apres" style="margin:0">${u.esc(a.apresentacao || '')}</p>
@@ -163,6 +174,7 @@ async function acaoVagas(e, root, ctx, preco) {
   try {
     if (act === 'go') return ctx.go(t.dataset.h);
     if (act === 'assinar') return assinarPlano(ctx, () => ctx.refresh());
+    if (act === 'editar') { const v = ultimasVagas.find(x => x.id === id); if (v) return vNova(root, ctx, v); return; }
     if (act === 'toggle') { aberta = aberta === id ? null : id; return reload(); }
     if (act === 'encerrar') {
       const box = u.openModal(`<h3>Encerrar vaga?</h3><p>Ela sai da lista de vagas dos trabalhadores. Candidaturas já confirmadas continuam valendo.</p><div class="brow"><button class="btn ghost" data-x>Voltar</button><button class="btn" data-ok>Encerrar</button></div>`);
@@ -326,12 +338,18 @@ export async function pagar(ctx, pagamentoId, valor, aoPagar) {
 }
 
 /* ---------------- Nova vaga ---------------- */
-function vNova(root, ctx) {
-  const u = ctx.ui, dias = u.proximosDias(14, false);
-  root.innerHTML = `<h2>Nova vaga</h2><form class="form" novalidate data-f>
+function vNova(root, ctx, ed) {
+  const u = ctx.ui, ini = ed || {};
+  const dias = [...new Set([...u.proximosDias(14, false), ...(ini.dias || []).filter(d => d >= hoje())])].sort();
+  const marc = new Set(ini.dias || []);
+  if (ed) root.onclick = null;
+  const temCand = ed && num(ed.n_candidatos) > 0;
+  root.innerHTML = `<h2>${ed ? 'Editar vaga' : 'Nova vaga'}</h2>
+  ${temCand ? `<p class="note warn">Esta vaga já tem candidato. Se você mudar algo, cada candidato recebe um aviso com o que mudou e pode <b>desistir sem penalidade</b> até o início da diária (o valor do contato volta para você como crédito). Não dá para tirar um dia em que já há trabalhador liberado ou confirmado.</p>` : ''}
+  <form class="form" novalidate data-f>
   <label>O que a pessoa vai fazer<input name="funcao" list="dl-funcoes" placeholder="Ex.: Servente de obra" autocomplete="off"></label>
   <datalist id="dl-funcoes">${FUNCOES.map(f => `<option value="${u.esc(f)}">`).join('')}</datalist>
-  <fieldset style="border:0;padding:0;margin:0"><legend style="font-weight:600;margin-bottom:6px">Dias que precisa</legend><div class="days">${dias.map(d => `<button type="button" class="day" data-nday="${d}" aria-pressed="false"><small>${u.esc(u.wd(d))}</small><b>${u.esc(u.dm(d))}</b></button>`).join('')}</div></fieldset>
+  <fieldset style="border:0;padding:0;margin:0"><legend style="font-weight:600;margin-bottom:6px">Dias que precisa</legend><div class="days">${dias.map(d => `<button type="button" class="day${marc.has(d) ? ' on' : ''}" data-nday="${d}" aria-pressed="${marc.has(d)}"><small>${u.esc(u.wd(d))}</small><b>${u.esc(u.dm(d))}</b></button>`).join('')}</div></fieldset>
   <div class="row2"><label>Quantas pessoas<input name="qtd" type="number" min="1" value="1" inputmode="numeric"></label><label>Valor da diária (R$)<input name="valor" type="number" min="1" step="any" inputmode="decimal"></label></div>
   <div class="row2"><label>Início<input name="hi" type="time" value="07:00"></label><label>Fim<input name="hf" type="time" value="17:00"></label></div>
   <label>Endereço do local<input name="endereco" placeholder="Rua, número ou quadra/lote"></label>
@@ -345,11 +363,20 @@ function vNova(root, ctx) {
   <fieldset style="border:0;padding:0;margin:0"><legend style="font-weight:600;margin-bottom:6px">Você oferece</legend><div class="chips">${['EPI fornecido', 'Almoço incluso', 'Transporte', 'Água e café'].map(x => `<label class="chip" style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" name="extras" value="${x}">${x}</label>`).join('')}</div></fieldset>
   <label>Informações complementares<textarea name="info" rows="3" placeholder="O que levar, roupa, ponto de encontro…"></textarea></label>
   <div class="note" data-cost></div><p class="err" data-err></p>
-  <button class="btn full">Publicar vaga</button></form>`;
+  ${ed ? `<div class="brow"><button type="button" class="btn ghost" data-voltar>Voltar sem salvar</button><button class="btn">Salvar alterações</button></div>` : '<button class="btn full">Publicar vaga</button>'}</form>`;
   const f = root.querySelector('[data-f]');
-  let lat = null, lng = null, mapaSel = null;
+  let lat = ed ? ed.lat : null, lng = ed ? ed.lng : null, mapaSel = null;
+  if (ed) {
+    f.funcao.value = ed.funcao || ''; f.qtd.value = ed.qtd || 1; f.valor.value = ed.valor_diaria || '';
+    f.hi.value = String(ed.hora_inicio || '07:00').slice(0, 5); f.hf.value = String(ed.hora_fim || '17:00').slice(0, 5);
+    f.endereco.value = ed.endereco || ''; f.bairro.value = ed.bairro || ''; f.info.value = ed.info || '';
+    if (ed.pagamento) { if (![...f.pagamento.options].some(o => o.value === ed.pagamento)) f.pagamento.add(new Option(ed.pagamento)); f.pagamento.value = ed.pagamento; }
+    f.querySelectorAll('[name=extras]').forEach(i => { i.checked = (ed.extras || []).includes(i.value); });
+    f.querySelector('[data-voltar]').onclick = () => vVagas(root, ctx);
+  }
   const txt = f.querySelector('[data-geotxt]');
-  seletorDeLocal(f.querySelector('[data-mapa]'), null, p => { lat = p.lat; lng = p.lng; if (!/encontrado|onde você está/.test(txt.textContent)) txt.textContent = 'Ponto marcado. Arraste o alfinete se precisar ajustar.'; })
+  if (lat != null) txt.textContent = 'Ponto marcado. Arraste o alfinete se precisar ajustar.';
+  seletorDeLocal(f.querySelector('[data-mapa]'), lat != null ? { lat, lng } : null, p => { lat = p.lat; lng = p.lng; if (!/encontrado|onde você está/.test(txt.textContent)) txt.textContent = 'Ponto marcado. Arraste o alfinete se precisar ajustar.'; })
     .then(x => { mapaSel = x; }).catch(er => { txt.textContent = er.message; });
   const sel = () => [...f.querySelectorAll('[data-nday].on')].map(b => b.dataset.nday).sort();
   const custo = () => {
@@ -394,11 +421,18 @@ function vNova(root, ctx) {
     if (E.length) { err.innerHTML = E.map(u.esc).join('<br>'); return; }
     err.textContent = '';
     const btn = f.querySelector('button:not([type=button])'); btn.disabled = true;
+    const dados = {
+      funcao: f.funcao.value.trim(), dias, valor_diaria: num(f.valor.value), hora_inicio: f.hi.value, hora_fim: f.hf.value,
+      endereco: f.endereco.value.trim(), bairro: f.bairro.value.trim(), lat, lng, qtd: num(f.qtd.value), pagamento: f.pagamento.value,
+      extras: [...f.querySelectorAll('[name=extras]:checked')].map(i => i.value), info: f.info.value.trim() };
     try {
-      await ctx.rpc('criar_vaga', { p: {
-        funcao: f.funcao.value.trim(), dias, valor_diaria: num(f.valor.value), hora_inicio: f.hi.value, hora_fim: f.hf.value,
-        endereco: f.endereco.value.trim(), bairro: f.bairro.value.trim(), lat, lng, qtd: num(f.qtd.value), pagamento: f.pagamento.value,
-        extras: [...f.querySelectorAll('[name=extras]:checked')].map(i => i.value), info: f.info.value.trim() } });
+      if (ed) {
+        const r = await ctx.rpc('editar_vaga', { p_vaga: ed.id, p: dados });
+        const n = num(r && r.avisados), m = (r && r.mudancas) || [];
+        u.toast(!m.length ? 'Nada mudou para os trabalhadores. Vaga salva.' : n ? `Vaga alterada. ${n} candidato(s) avisado(s): podem continuar ou desistir sem penalidade.` : 'Vaga alterada.');
+        return vVagas(root, ctx);
+      }
+      await ctx.rpc('criar_vaga', { p: dados });
       u.toast('Vaga publicada. Trabalhadores com esses dias livres já podem ver.');
       ctx.go('#c/vagas');
     } catch (er) { err.textContent = er.message; btn.disabled = false; }
