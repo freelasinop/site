@@ -1,0 +1,141 @@
+// Utilidades de interface compartilhadas (trabalhador, contratante e moderação).
+
+export const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+export const brl = n => Number(n || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+export const digits = s => String(s ?? '').replace(/\D/g, '');
+export const words = t => (String(t ?? '').trim().match(/\S+/g) || []).length;
+
+// ---------- datas (sempre em horário local, formato YYYY-MM-DD) ----------
+const toDate = s => { const p = String(s).slice(0, 10).split('-').map(Number); return new Date(p[0], p[1] - 1, p[2]); };
+const isoD = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+export const hoje = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return isoD(d); };
+export const wd = s => toDate(s).toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '');
+export const dm = s => { const d = toDate(s); return d.getDate() + '/' + (d.getMonth() + 1); };
+export const lbl = s => wd(s) + ' ' + dm(s);
+export function proximosDias(n = 14, aPartirDeAmanha = true) {
+  const b = new Date(); b.setHours(0, 0, 0, 0);
+  return Array.from({ length: n }, (_, i) => { const d = new Date(b); d.setDate(d.getDate() + i + (aPartirDeAmanha ? 1 : 0)); return isoD(d); });
+}
+export function idade(nascimento) {
+  if (!nascimento) return null;
+  const b = toDate(nascimento); if (isNaN(b)) return null;
+  const t = new Date(); let a = t.getFullYear() - b.getFullYear();
+  const m = t.getMonth() - b.getMonth();
+  if (m < 0 || (m === 0 && t.getDate() < b.getDate())) a--;
+  return a;
+}
+export const hora = t => String(t ?? '').slice(0, 5);
+export const dataHora = ts => ts ? new Date(ts).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+
+// ---------- documentos e máscaras ----------
+export function cpfOk(v) {
+  const s = digits(v); if (s.length !== 11 || /^(\d)\1+$/.test(s)) return false;
+  let t = 0; for (let i = 0; i < 9; i++) t += +s[i] * (10 - i);
+  let d = (t * 10) % 11 % 10; if (d !== +s[9]) return false;
+  t = 0; for (let i = 0; i < 10; i++) t += +s[i] * (11 - i);
+  d = (t * 10) % 11 % 10; return d === +s[10];
+}
+export function cnpjOk(v) {
+  const s = digits(v); if (s.length !== 14 || /^(\d)\1+$/.test(s)) return false;
+  const calc = n => { const w = n === 12 ? [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2] : [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]; let t = 0; for (let i = 0; i < n; i++) t += +s[i] * w[i]; const r = t % 11; return r < 2 ? 0 : 11 - r; };
+  return calc(12) === +s[12] && calc(13) === +s[13];
+}
+export const fmtCpf = s => digits(s).slice(0, 11).replace(/(\d{3})(\d)/, '$1.$2').replace(/(\d{3})(\d)/, '$1.$2').replace(/(\d{3})(\d{1,2})$/, '$1-$2');
+export const fmtCnpj = s => digits(s).slice(0, 14).replace(/^(\d{2})(\d)/, '$1.$2').replace(/^(\d{2})\.(\d{3})(\d)/, '$1.$2.$3').replace(/\.(\d{3})(\d)/, '.$1/$2').replace(/(\d{4})(\d)/, '$1-$2');
+export function fmtWa(s) {
+  s = digits(s).slice(0, 11);
+  if (s.length < 3) return s;
+  if (s.length < 8) return '(' + s.slice(0, 2) + ') ' + s.slice(2);
+  return '(' + s.slice(0, 2) + ') ' + s.slice(2, 7) + '-' + s.slice(7);
+}
+export const fmtCep = s => digits(s).slice(0, 8).replace(/(\d{5})(\d)/, '$1-$2');
+export const waLink = (numero, texto = '') => 'https://wa.me/55' + digits(numero) + (texto ? '?text=' + encodeURIComponent(texto) : '');
+
+// ---------- componentes ----------
+export const stars = n => { const r = Math.max(0, Math.min(5, Math.round(Number(n) || 0))); return '★'.repeat(r) + '☆'.repeat(5 - r); };
+const COLS = ['#FF7900', '#003F4B', '#1d7437', '#8a4baf', '#b7791f'];
+export const ini = n => String(n || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(p => p[0]).join('').toUpperCase();
+export function avatar(nome, url, tamanho = 48) {
+  const sz = Number(tamanho) || 48;
+  if (url) return `<img class="av" src="${esc(url)}" width="${sz}" height="${sz}" alt="Foto de ${esc(String(nome || '').split(' ')[0])}" style="width:${sz}px;height:${sz}px">`;
+  let h = 0; for (const c of String(nome || '')) h = (h + c.charCodeAt(0)) % 997;
+  return `<span class="av" style="width:${sz}px;height:${sz}px;background:${COLS[h % COLS.length]};font-size:${Math.round(sz / 3)}px">${esc(ini(nome))}</span>`;
+}
+export const daysChips = (dias, destacados = new Set()) =>
+  `<div class="chips">${(dias || []).map(d => `<span class="chip ${destacados && destacados.has && destacados.has(String(d).slice(0, 10)) ? 'hit' : ''}">${esc(lbl(d))}</span>`).join('')}</div>`;
+export const spinner = () => '<div class="spin" role="status" aria-label="Carregando"><i></i></div>';
+export const empty = msg => `<div class="empty">${msg}</div>`;
+
+export const LOGO_SVG = '<svg viewBox="0 0 48 48" width="34" height="34" aria-hidden="true"><rect x="4" y="8" width="35" height="33" rx="7" fill="none" stroke="currentColor" stroke-width="3.4"/><path d="M5.7 15.5a6 6 0 0 1 6-5.8h19.6a6 6 0 0 1 6 5.8v1.6H5.7z" fill="#FF7900"/><rect x="11.5" y="3" width="4.4" height="10" rx="2.2" fill="currentColor"/><rect x="27" y="3" width="4.4" height="10" rx="2.2" fill="currentColor"/><circle cx="21.5" cy="24" r="4" fill="currentColor"/><circle cx="13.5" cy="26" r="2.8" fill="currentColor"/><circle cx="29.5" cy="26" r="2.8" fill="currentColor"/><path d="M14.5 36.5a7 7 0 0 1 14 0z" fill="currentColor"/><path d="M8.5 36.5a5 5 0 0 1 7-4.4v4.4z" fill="currentColor"/><path d="M34.5 36.5a5 5 0 0 0-7-4.4v4.4z" fill="currentColor"/><circle cx="38" cy="38" r="8.2" fill="#FF7900" stroke="#fff" stroke-width="2.6"/><path d="M34.4 38.2l2.6 2.6 4.6-5" stroke="#fff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+// ---------- toast e modal ----------
+let tt;
+export function toast(msg) {
+  const t = document.getElementById('toast'); if (!t) return;
+  t.textContent = msg; t.classList.add('on'); clearTimeout(tt);
+  tt = setTimeout(() => t.classList.remove('on'), 3600);
+}
+let onClose = null;
+export function openModal(html) {
+  const m = document.getElementById('modal'), box = m.querySelector('.box');
+  if (onClose) { const f = onClose; onClose = null; f(); }
+  box.innerHTML = html; m.hidden = false;
+  box.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', closeModal));
+  const f = box.querySelector('input,textarea,select,button'); if (f) f.focus();
+  return box;
+}
+export function closeModal() {
+  const m = document.getElementById('modal'); if (!m || m.hidden) return;
+  m.hidden = true;
+  if (onClose) { const f = onClose; onClose = null; f(); }
+}
+function setOnClose(f) { onClose = f; }
+
+const R_CONTRATANTE = ['Não pagou a diária', 'Atrasou o pagamento', 'Serviço diferente do anunciado', 'Passou do horário combinado', 'Sem EPI ou condição insegura', 'Local diferente do anunciado', 'Falta de respeito'];
+const R_TRABALHADOR = ['Chegou atrasado', 'Saiu antes do horário', 'Baixa produtividade', 'Não seguiu orientação de segurança', 'Comportamento inadequado', 'Perfil não condiz com a experiência'];
+
+// Avaliação às cegas: abaixo de 5 estrelas o motivo é obrigatório. Resolve com os dados ou null (cancelou).
+export function rateModal({ alvo = 'contratante', nome = '' } = {}) {
+  return new Promise(resolve => {
+    let n = 0; const sel = new Set(); const R = alvo === 'contratante' ? R_CONTRATANTE : R_TRABALHADOR; let done = false;
+    const box = openModal(`<h3>Avaliar ${esc(nome)}</h3>
+      <div class="stars">${[1, 2, 3, 4, 5].map(i => `<button type="button" data-s="${i}" aria-label="${i} estrela(s)">★</button>`).join('')}</div>
+      <div id="rs" hidden><p class="mut">Menos de 5 estrelas: marque o que aconteceu (obrigatório).</p><div class="chips" style="margin-top:8px">${R.map(r => `<button type="button" class="chip pick" data-r="${esc(r)}">${esc(r)}</button>`).join('')}</div></div>
+      <label class="lbl">Comentário (opcional)<textarea id="rc" rows="2" maxlength="500"></textarea></label>
+      <p class="mut small">Avaliação às cegas: a outra parte só vê sua nota depois de avaliar também, ou após 7 dias.</p>
+      <p class="err" id="re"></p>
+      <div class="mact"><button class="btn ghost" data-close>Cancelar</button><button class="btn" id="rok">Enviar avaliação</button></div>`);
+    setOnClose(() => { if (!done) { done = true; resolve(null); } });
+    box.querySelectorAll('[data-s]').forEach(b => b.addEventListener('click', () => {
+      n = +b.dataset.s; box.querySelectorAll('[data-s]').forEach(x => x.classList.toggle('on', +x.dataset.s <= n));
+      box.querySelector('#rs').hidden = n === 5;
+    }));
+    box.querySelectorAll('[data-r]').forEach(b => b.addEventListener('click', () => {
+      const r = b.dataset.r; sel.has(r) ? sel.delete(r) : sel.add(r); b.classList.toggle('on');
+    }));
+    box.querySelector('#rok').addEventListener('click', () => {
+      const e = box.querySelector('#re');
+      if (!n) { e.textContent = 'Escolha de 1 a 5 estrelas.'; return; }
+      if (n < 5 && !sel.size) { e.textContent = 'Abaixo de 5 estrelas, marque pelo menos um motivo.'; return; }
+      done = true; const out = { estrelas: n, motivos: n < 5 ? [...sel] : [], comentario: box.querySelector('#rc').value.trim() };
+      closeModal(); resolve(out);
+    });
+  });
+}
+
+// Confirmação simples dentro da página (alert/confirm do navegador não são usados).
+export function confirmar(titulo, texto, ok = 'Confirmar') {
+  return new Promise(resolve => {
+    let done = false;
+    const box = openModal(`<h3>${esc(titulo)}</h3><p>${texto}</p><div class="mact"><button class="btn ghost" data-close>Voltar</button><button class="btn" id="cfok">${esc(ok)}</button></div>`);
+    setOnClose(() => { if (!done) { done = true; resolve(false); } });
+    box.querySelector('#cfok').addEventListener('click', () => { done = true; closeModal(); resolve(true); });
+  });
+}
+
+// Liga um botão a uma ação assíncrona: desabilita enquanto roda e mostra erro no toast.
+export async function busy(btn, fn) {
+  if (btn) btn.disabled = true;
+  try { return await fn(); } catch (e) { toast(e.message || 'Algo deu errado.'); }
+  finally { if (btn) btn.disabled = false; }
+}

@@ -1,0 +1,113 @@
+// Roteador da SPA: autenticação, perfil e carregamento do módulo de cada tipo de usuário.
+import { sb, rpc } from './sb.js';
+import * as ui from './ui.js';
+import * as auth from './auth.js';
+
+const $ = s => document.querySelector(s);
+const view = $('#view'), tabs = $('#tabs'), who = $('#who');
+const PREFIX = { trabalhador: 't', contratante: 'c', admin: 'a' };
+const MODULE = { trabalhador: './trabalhador.js', contratante: './contratante.js', admin: './admin.js' };
+const AUTH_ROUTES = ['entrar', 'criar', 'esqueci', 'nova-senha'];
+
+let user = null, perfil = null, mod = null, modTipo = null, rendering = 0, recovery = false;
+
+$('#brand').innerHTML = ui.LOGO_SVG + '<div>freela<span>Sinop</span></div>';
+$('#brand').addEventListener('click', e => { e.preventDefault(); go(user ? '#' : '#entrar'); });
+
+function go(hash) { if (location.hash === hash) route(); else location.hash = hash; }
+
+// "#entrar?perfil=contratante" vindo da página inicial: guarda a intenção.
+function lerHash() {
+  let h = location.hash.replace(/^#/, '');
+  const [path, q] = h.split('?');
+  if (q) { const p = new URLSearchParams(q).get('perfil'); if (p) try { localStorage.setItem('fs-perfil', p); } catch (e) {} }
+  // Link de recuperação de senha do Supabase chega como "#access_token=...&type=recovery"
+  if (/type=recovery/.test(h)) return 'nova-senha';
+  if (/access_token=/.test(h)) return '';
+  return path;
+}
+
+async function carregarPerfil() {
+  perfil = await rpc('meu_perfil');
+  if (!perfil || typeof perfil !== 'object') perfil = { tipo: null, dados: null };
+}
+
+function cabecalho() {
+  if (!user) { who.innerHTML = ''; return; }
+  const nome = perfil?.dados?.nome || (perfil?.tipo === 'admin' ? 'Moderação' : user.email || '');
+  who.innerHTML = `<b title="${ui.esc(nome)}">${ui.esc(String(nome).split(' ')[0])}</b><button class="linkbtn" id="sair" type="button">Sair</button>`;
+  $('#sair').addEventListener('click', async () => {
+    await sb.auth.signOut(); user = null; perfil = null; mod = null; modTipo = null; tabs.innerHTML = ''; go('#entrar');
+  });
+}
+
+async function onLogin() {
+  const { data } = await sb.auth.getUser(); user = data?.user || null;
+  if (!user) { go('#entrar'); return; }
+  await carregarPerfil(); cabecalho();
+  go(perfil.tipo ? '#' + PREFIX[perfil.tipo] + '/' : '#cadastro-tipo');
+}
+
+const ctx = () => ({ sb, rpc, user, perfil, ui, go, refresh });
+async function refresh() { await carregarPerfil(); cabecalho(); await route(); }
+
+async function route() {
+  const meu = ++rendering;
+  const path = lerHash();
+  ui.closeModal();
+  try {
+    if (path === 'nova-senha' || recovery) {
+      recovery = false; tabs.innerHTML = '';
+      auth.render('nova-senha', view, { sb, go, onLogin }); return;
+    }
+    if (!user) {
+      tabs.innerHTML = ''; cabecalho();
+      auth.render(AUTH_ROUTES.includes(path) ? path : 'entrar', view, { sb, go, onLogin }); return;
+    }
+    if (!perfil) { view.innerHTML = ui.spinner(); await carregarPerfil(); cabecalho(); }
+    if (!perfil.tipo) { tabs.innerHTML = ''; auth.renderTipo(view, { rpc, onLogin }); return; }
+    if (AUTH_ROUTES.includes(path) || path === 'cadastro-tipo') { go('#' + PREFIX[perfil.tipo] + '/'); return; }
+
+    const pre = PREFIX[perfil.tipo];
+    if (modTipo !== perfil.tipo) { mod = await import(MODULE[perfil.tipo]); modTipo = perfil.tipo; }
+    if (meu !== rendering) return;
+    const abas = mod.abas || [];
+    let [p, rota] = path.split('/');
+    const temAba = r => abas.some(a => a[0] === r);
+    const abaPerfil = temAba('perfil') ? 'perfil' : null;
+    if (p !== pre || !temAba(rota)) rota = (perfil.tipo !== 'admin' && !perfil.dados && abaPerfil) ? abaPerfil : abas[0]?.[0];
+    if (perfil.tipo !== 'admin' && !perfil.dados && abaPerfil && rota !== abaPerfil) {
+      ui.toast('Complete seu cadastro para continuar.'); rota = abaPerfil;
+    }
+    if (location.hash !== '#' + pre + '/' + rota) history.replaceState(null, '', '#' + pre + '/' + rota);
+    tabs.innerHTML = abas.map(([k, t]) => `<button type="button" data-tab="${ui.esc(k)}" class="${k === rota ? 'on' : ''}" ${k === rota ? 'aria-current="page"' : ''}>${ui.esc(t)}</button>`).join('');
+    tabs.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => go('#' + pre + '/' + b.dataset.tab)));
+    view.innerHTML = ui.spinner();
+    await mod.render(rota, view, ctx());
+    window.scrollTo(0, 0);
+  } catch (e) {
+    console.error(e);
+    if (meu !== rendering) return;
+    view.innerHTML = ui.empty(`<b>Não foi possível carregar.</b><span>${ui.esc(e.message || 'Erro inesperado.')}</span><button class="btn" type="button" id="retry">Tentar de novo</button>`);
+    const r = view.querySelector('#retry'); if (r) r.addEventListener('click', () => route());
+    ui.toast(e.message || 'Erro inesperado.');
+  }
+}
+
+$('#modal').addEventListener('click', e => { if (e.target.id === 'modal') ui.closeModal(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') ui.closeModal(); });
+window.addEventListener('hashchange', route);
+
+sb.auth.onAuthStateChange((evt, session) => {
+  if (evt === 'PASSWORD_RECOVERY') { recovery = true; user = session?.user || user; route(); }
+  if (evt === 'SIGNED_OUT') { user = null; perfil = null; }
+});
+
+(async () => {
+  try {
+    const { data } = await sb.auth.getSession();
+    user = data?.session?.user || null;
+    if (user) { await carregarPerfil(); cabecalho(); }
+  } catch (e) { console.error(e); ui.toast('Sem conexão com o servidor.'); }
+  route();
+})();
