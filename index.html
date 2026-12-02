@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>freelaSinop – Trabalho e oportunidades em Sinop</title>
+<meta name="description" content="Contrate freelas por diária em Sinop-MT ou encontre trabalho perto de você. Rápido, simples e com regras claras para os dois lados.">
+<meta name="theme-color" content="#003F4B">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect x='4' y='8' width='35' height='33' rx='7' fill='%23fff' stroke='%23003F4B' stroke-width='3.4'/%3E%3Cpath d='M5.7 15.5a6 6 0 0 1 6-5.8h19.6a6 6 0 0 1 6 5.8v1.6H5.7z' fill='%23FF7900'/%3E%3Ccircle cx='38' cy='38' r='8.2' fill='%23FF7900'/%3E%3Cpath d='M34.4 38.2l2.6 2.6 4.6-5' stroke='%23fff' stroke-width='2.4' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;500;600;800&family=Nunito:wght@900&display=swap" rel="stylesheet">
+<style>
+:root{--pet:#003F4B;--pet2:#0a5463;--acc:#FF7900;--cinza:#F1F5F4;--ink:#0b2f37;--mut:#4f6568;--line:#d3dedd;--ok:#1d7437}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth}
+body{margin:0;font:16px/1.55 Aptos,'Noto Sans',system-ui,sans-serif;color:var(--ink);background:#fff;overflow-x:clip}
+a{color:inherit}
+h1,h2,h3{font-family:'Aptos Display','Noto Sans',sans-serif;font-weight:800;line-height:1.08;margin:0;text-wrap:balance}
+.wrap{max-width:1120px;margin:0 auto;padding:0 max(5vw,18px)}
+.logo{display:flex;align-items:center;gap:8px;font:900 26px/1 Nunito,'Aptos Display',sans-serif;letter-spacing:-.02em;color:var(--pet);text-decoration:none}
+.logo span{color:var(--acc)}
+.logo.claro{color:#fff}
+.btn{white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 22px;border-radius:12px;font:600 16px Aptos,'Noto Sans',sans-serif;text-decoration:none;border:2px solid var(--acc);background:var(--acc);color:var(--pet);cursor:pointer;text-align:center}
+.btn.borda{background:transparent;color:#fff;border-color:rgba(255,255,255,.7)}
+.btn.borda.escuro{color:var(--pet);border-color:var(--pet)}
+.btn:focus-visible,a:focus-visible{outline:3px solid var(--acc);outline-offset:3px}
+/* topo */
+.topo{background:var(--pet);color:#fff}
+.nav{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 0}
+.nav nav{display:flex;gap:18px;align-items:center;flex-wrap:wrap}
+.nav nav a{text-decoration:none;font-weight:500;opacity:.9}
+.nav nav a:hover{opacity:1;text-decoration:underline}
+.hero{display:grid;gap:36px;padding:36px 0 64px;align-items:center}
+@media(min-width:880px){.hero{grid-template-columns:minmax(0,1.05fr) minmax(0,.95fr);padding:56px 0 88px}}
+.hero h1{font-size:clamp(36px,6vw,58px)}
+.hero p{font-size:clamp(17px,2vw,20px);max-width:34ch;opacity:.92;margin:16px 0 26px}
+.cta{display:flex;gap:12px;flex-wrap:wrap}
+.cta .btn{flex:1 1 180px}
+.selo{display:inline-block;font-weight:600;color:var(--acc);margin-bottom:12px}
+/* figura: pilha de cartões */
+.pilha{position:relative;height:380px;max-width:420px;width:100%;justify-self:center}
+.cartao{position:absolute;inset:0 6% 0 0;background:#fff;color:var(--ink);border-radius:20px;padding:22px;box-shadow:0 30px 60px -28px rgba(0,0,0,.6);display:flex;flex-direction:column;gap:10px}
+.cartao.tras{transform:rotate(-6deg) translate(-14px,10px);background:var(--pet2);box-shadow:none}
+.cartao.meio{transform:rotate(4deg) translate(22px,6px);background:#e9efee}
+.cartao .k{font-weight:800;color:var(--acc)}
+.cartao h3{font-size:30px}
+.cartao .val{font:800 38px/1 'Aptos Display','Noto Sans',sans-serif;color:var(--acc)}
+.cartao .val small{font:500 15px Aptos,'Noto Sans',sans-serif;color:var(--mut);margin-left:6px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{font-size:13px;padding:4px 10px;border-radius:99px;border:1px solid var(--line);white-space:nowrap}
+.chip.on{background:var(--acc);border-color:var(--acc);color:var(--pet);font-weight:600}
+.cartao dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:0;font-size:14px}
+.cartao dt{color:var(--mut)}.cartao dd{margin:0}
+.botoes{display:flex;gap:16px;margin-top:auto;justify-content:center}
+.bola{width:58px;height:58px;border-radius:50%;display:grid;place-items:center;border:1.5px solid var(--line);color:#b3261e}
+.bola.sim{background:var(--acc);border-color:var(--acc);color:var(--pet);width:66px;height:66px}
+/* seções */
+section{padding:64px 0}
+.sec-t{font-size:clamp(28px,4vw,40px);color:var(--pet);margin-bottom:10px}
+.lead{color:var(--mut);max-width:60ch;margin:0 0 32px;font-size:17px}
+.lados{display:grid;gap:20px}
+@media(min-width:780px){.lados{grid-template-columns:1fr 1fr}}
+.lado{background:var(--cinza);border-radius:20px;padding:26px}
+.lado h3{font-size:24px;color:var(--pet);margin-bottom:16px}
+.passos{list-style:none;margin:0 0 22px;padding:0;display:grid;gap:16px;counter-reset:p}
+.passos li{display:grid;grid-template-columns:40px 1fr;gap:12px;counter-increment:p}
+.passos li::before{content:counter(p);width:36px;height:36px;border-radius:50%;background:var(--pet);color:#fff;display:grid;place-items:center;font-weight:800}
+.passos b{display:block}
+.passos span{color:var(--mut);font-size:15px}
+/* preços */
+.precos{background:var(--cinza)}
+.planos{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
+.plano{background:#fff;border:1.5px solid var(--line);border-radius:20px;padding:24px;display:grid;gap:10px;align-content:start}
+.plano.dest{border-color:var(--acc);box-shadow:0 18px 40px -26px rgba(255,121,0,.7)}
+.plano h3{font-size:20px;color:var(--pet)}
+.preco{font:800 40px/1 'Aptos Display','Noto Sans',sans-serif;color:var(--pet);white-space:nowrap}
+.preco small{font:500 15px Aptos,'Noto Sans',sans-serif;color:var(--mut);margin-left:4px}
+.plano p{margin:0;color:var(--mut);font-size:15px}
+.tag{justify-self:start;font-size:13px;font-weight:600;background:var(--acc);color:var(--pet);padding:3px 10px;border-radius:99px}
+.nota{color:var(--mut);font-size:14px;margin-top:18px}
+/* confiança */
+.regras{display:grid;gap:18px;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));list-style:none;padding:0;margin:0}
+.regras li{border-top:3px solid var(--pet);padding-top:14px}
+.regras b{display:block;font-size:18px;color:var(--pet);margin-bottom:4px}
+.regras span{color:var(--mut);font-size:15px}
+/* faixa final */
+.faixa{background:var(--acc);color:var(--pet);padding:52px 0}
+.faixa .wrap{display:flex;flex-wrap:wrap;gap:20px;align-items:center;justify-content:space-between}
+.faixa h2{font-size:clamp(28px,4vw,40px);max-width:18ch}
+.faixa .btn{background:var(--pet);border-color:var(--pet);color:#fff}
+.faixa .btn.borda{background:transparent;color:var(--pet);border-color:var(--pet)}
+footer{background:var(--pet);color:#fff;padding:40px 0 28px;font-size:15px}
+footer .wrap{display:grid;gap:22px}
+@media(min-width:780px){footer .wrap{grid-template-columns:1.4fr 1fr 1fr}}
+footer h4{margin:0 0 8px;font-size:15px}
+footer ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+footer a{opacity:.9}
+footer .base{grid-column:1/-1;border-top:1px solid rgba(255,255,255,.2);padding-top:16px;opacity:.75;font-size:13px}
+@media(max-width:600px){.nav nav a.esconde{display:none}.pilha{height:360px}}
+@media(prefers-reduced-motion:no-preference){.cartao.frente{animation:entra .6s ease-out both}@keyframes entra{from{transform:translateY(18px);opacity:0}}}
+</style>
+</head>
+<body>
+<header class="topo">
+  <div class="wrap">
+    <div class="nav">
+      <a class="logo claro" href="/" aria-label="freelaSinop, página inicial">
+        <svg viewBox="0 0 48 48" width="38" height="38" aria-hidden="true"><rect x="4" y="8" width="35" height="33" rx="7" fill="none" stroke="currentColor" stroke-width="3.4"/><path d="M5.7 15.5a6 6 0 0 1 6-5.8h19.6a6 6 0 0 1 6 5.8v1.6H5.7z" fill="#FF7900"/><rect x="11.5" y="3" width="4.4" height="10" rx="2.2" fill="currentColor"/><rect x="27" y="3" width="4.4" height="10" rx="2.2" fill="currentColor"/><circle cx="21.5" cy="24" r="4" fill="currentColor"/><circle cx="13.5" cy="26" r="2.8" fill="currentColor"/><circle cx="29.5" cy="26" r="2.8" fill="currentColor"/><path d="M14.5 36.5a7 7 0 0 1 14 0z" fill="currentColor"/><path d="M8.5 36.5a5 5 0 0 1 7-4.4v4.4z" fill="currentColor"/><path d="M34.5 36.5a5 5 0 0 0-7-4.4v4.4z" fill="currentColor"/><circle cx="38" cy="38" r="8.2" fill="#FF7900" stroke="#003F4B" stroke-width="2.6"/><path d="M34.4 38.2l2.6 2.6 4.6-5" stroke="#fff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg><span><span style="color:#fff">freela</span><span style="color:#FF7900">Sinop</span></span>
+      </a>
+      <nav aria-label="Principal">
+        <a class="esconde" href="#como-funciona">Como funciona</a>
+        <a class="esconde" href="#precos">Preços</a>
+        <a href="/app.html#entrar">Entrar</a>
+      </nav>
+    </div>
+    <div class="hero">
+      <div>
+        <span class="selo">Diárias e freelas em Sinop-MT</span>
+        <h1>Trabalho e oportunidades em Sinop.</h1>
+        <p>Precisou de reforço? Encontre freelas para amanhã. Quer trabalhar? Escolha os dias livres e veja as vagas perto de você.</p>
+        <div class="cta">
+          <a class="btn" href="/app.html#entrar">Quero contratar</a>
+          <a class="btn borda" href="/app.html#entrar">Quero trabalhar</a>
+        </div>
+      </div>
+      <div class="pilha" aria-hidden="true">
+        <div class="cartao tras"></div>
+        <div class="cartao meio"></div>
+        <div class="cartao frente">
+          <span class="k">Vaga freela</span>
+          <h3>Servente de obra</h3>
+          <div class="val">R$ 150<small>por dia</small></div>
+          <div class="chips"><span class="chip on">qua</span><span class="chip on">qui</span><span class="chip">sex</span></div>
+          <dl><dt>Horário</dt><dd>07:00 às 17:00</dd><dt>Local</dt><dd>Setor Industrial</dd><dt>Pagamento</dt><dd>PIX no fim do dia</dd></dl>
+          <div class="botoes">
+            <span class="bola"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></span>
+            <span class="bola sim"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</header>
+
+<main>
+  <section id="como-funciona">
+    <div class="wrap">
+      <h2 class="sec-t">Como funciona</h2>
+      <p class="lead">Quem contrata publica a vaga com dias, horário e valor da diária. Quem trabalha escolhe os dias livres e se candidata em um toque.</p>
+      <div class="lados">
+        <div class="lado">
+          <h3>Para quem contrata</h3>
+          <ol class="passos">
+            <li><div><b>Cadastre sua empresa ou seu CPF</b><span>Empresas, produtores rurais e pessoas físicas podem publicar vagas.</span></div></li>
+            <li><div><b>Publique a vaga</b><span>Dias, o que a pessoa vai fazer, valor da diária, horário e local.</span></div></li>
+            <li><div><b>Escolha e libere o contato</b><span>Veja foto, idade, bairro e histórico. Pague por PIX e receba o WhatsApp.</span></div></li>
+          </ol>
+          <a class="btn" href="/app.html#entrar">Quero contratar</a>
+        </div>
+        <div class="lado">
+          <h3>Para quem trabalha</h3>
+          <ol class="passos">
+            <li><div><b>Faça seu cadastro grátis</b><span>Nome, foto, WhatsApp e uma apresentação de onde já trabalhou.</span></div></li>
+            <li><div><b>Marque os dias livres</b><span>O site mostra só as vagas desses dias.</span></div></li>
+            <li><div><b>Deslize e se candidate</b><span>Gostou da vaga? Arraste para a direita. A empresa é avisada na hora.</span></div></li>
+          </ol>
+          <a class="btn borda escuro" href="/app.html#entrar">Quero trabalhar</a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="precos" id="precos">
+    <div class="wrap">
+      <h2 class="sec-t">Preços para quem contrata</h2>
+      <p class="lead">Para quem trabalha, o freelaSinop é sempre gratuito. Quem contrata paga só pelo contato que liberar, ou assina o plano.</p>
+      <div class="planos">
+        <div class="plano">
+          <h3>Primeiro contato</h3>
+          <div class="preco">R$ 10</div>
+          <p>Para conhecer a plataforma. Vale uma única vez por CPF ou CNPJ.</p>
+        </div>
+        <div class="plano">
+          <h3>Avulso</h3>
+          <div class="preco">R$ 20<small>por contato</small></div>
+          <p>Sem mensalidade. Se a pessoa não confirmar em 12 h ou desistir, o valor volta como crédito.</p>
+        </div>
+        <div class="plano dest">
+          <span class="tag">Para quem contrata sempre</span>
+          <h3>Plano Mensal</h3>
+          <div class="preco">R$ 200<small>por mês</small></div>
+          <p>Vagas e contatos ilimitados. Se alguém desistir no mês, a próxima mensalidade tem R$ 20 de desconto.</p>
+        </div>
+      </div>
+      <p class="nota">O Plano Mensal compensa a partir de 10 contatos por mês. Pagamento por PIX.</p>
+    </div>
+  </section>
+
+  <section id="confianca">
+    <div class="wrap">
+      <h2 class="sec-t">Regras claras para os dois lados</h2>
+      <p class="lead">Ninguém sai no prejuízo por causa de quem age de má-fé.</p>
+      <ul class="regras">
+        <li><b>Check-in no local</b><span>O trabalhador registra a chegada com localização e foto. Isso vale como prova se houver discussão.</span></li>
+        <li><b>Prazo para se defender</b><span>Falta registrada pode ser contestada em até 48 horas, com provas. A moderação decide.</span></li>
+        <li><b>Punição em degraus</b><span>Falta confirmada: 7 dias fora, depois 30 dias, e na terceira o cadastro é banido. Empresa que acusa falta falsa também é punida.</span></li>
+        <li><b>Avaliação dos dois lados</b><span>Notas de 1 a 5 estrelas, às cegas, com motivo obrigatório abaixo de 5.</span></li>
+        <li><b>Dados protegidos</b><span>Quem contrata nunca vê CPF nem endereço do trabalhador.</span></li>
+        <li><b>Só maiores de 18 anos</b><span>Idade conferida no cadastro.</span></li>
+      </ul>
+    </div>
+  </section>
+
+  <div class="faixa">
+    <div class="wrap">
+      <h2>Bora fazer um freela?</h2>
+      <div class="cta">
+        <a class="btn" href="/app.html#entrar">Cadastrar agora</a>
+        <a class="btn borda" href="#" id="link-whats">Falar no WhatsApp</a>
+      </div>
+    </div>
+  </div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div>
+      <div class="logo claro" style="margin-bottom:10px;gap:0"><span style="color:#fff">freela</span><span>Sinop</span></div>
+      <div style="opacity:.85">Conectando pessoas. Criando oportunidades.</div>
+    </div>
+    <div>
+      <h4>Contato</h4>
+      <ul>
+        <li><a href="#" id="link-insta">Instagram</a></li>
+        <li><a href="#" id="link-whats2">WhatsApp</a></li>
+        <li>contato@freelasinop.com.br</li>
+      </ul>
+    </div>
+    <div>
+      <h4>Legal</h4>
+      <ul>
+        <li><a href="/legal/termos">Termos de uso</a></li>
+        <li><a href="/legal/privacidade">Política de privacidade</a></li>
+      </ul>
+    </div>
+    <div class="base">© 2026 freelaSinop · Sinop-MT. O freelaSinop aproxima quem contrata e quem trabalha; não é empresa de trabalho temporário.</div>
+  </div>
+</footer>
+</body>
+</html>
