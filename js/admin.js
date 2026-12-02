@@ -1,10 +1,11 @@
 // freelaSinop – painel de moderação (somente admin)
-export const abas = [['disputas', 'Disputas'], ['pagamentos', 'Pagamentos'], ['usuarios', 'Usuários']];
+export const abas = [['ocorrencias', 'Pedidos de crédito'], ['pagamentos', 'Pagamentos'], ['usuarios', 'Usuários']];
 
 const pen = s => s >= 3 ? 'Banido (CPF bloqueado)' : s === 2 ? 'Suspenso 30 dias' : s === 1 ? 'Suspenso 7 dias' : 'Ativo';
 const num = v => Number(v || 0);
 const dataHora = ts => { if (!ts) return ''; try { const d = new Date(ts); return d.toLocaleDateString('pt-BR') + ' ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); } catch { return ''; } };
-const ST_D = { aberta: 'Aberta', falta_confirmada: 'Falta confirmada', presenca_comprovada: 'Presença comprovada' };
+const ST_D = { aberta: 'Aberta', falta: 'Falta (crédito + penalidade)', justificada: 'Justificada (crédito, sem penalidade)', improcedente: 'Negado', presenca_comprovada: 'Presença comprovada' };
+const MOT = { sem_resposta: 'Sumiu depois de liberado o contato (situação 1)', faltou: 'Confirmou e não foi (situação 3)', desmarcou: 'Desmarcou com menos de 12 h (situação 2/3)' };
 
 export async function render(rota, root, ctx) {
   const u = ctx.ui;
@@ -14,19 +15,23 @@ export async function render(rota, root, ctx) {
   try {
     if (rota === 'pagamentos') return await vPagamentos(root, ctx, topo);
     if (rota === 'usuarios') return await vUsuarios(root, ctx, topo);
-    return await vDisputas(root, ctx, topo);
+    return await vOcorrencias(root, ctx, topo);
   } catch (e) { root.innerHTML = topo + `<p class="err">${u.esc(e.message)}</p>`; }
 }
 
-/* ---------------- Disputas ---------------- */
-async function vDisputas(root, ctx, topo) {
+/* ---------------- Pedidos de crédito (ocorrências) ---------------- */
+async function vOcorrencias(root, ctx, topo) {
   const u = ctx.ui;
-  const L = (await ctx.rpc('admin_disputas')) || [];
+  const L = (await ctx.rpc('admin_ocorrencias')) || [];
   const abertas = L.filter(d => d.status === 'aberta');
-  root.innerHTML = topo + `<p class="note" style="margin-bottom:12px">Trabalhador: 1ª falta confirmada = 7 dias fora, 2ª = 30 dias, 3ª = CPF banido. Contratante: falta falsa comprovada = advertência; 2ª = banido.</p>
-  <h2>Disputas ${abertas.length ? `(${abertas.length} aberta${abertas.length > 1 ? 's' : ''})` : ''}</h2>` +
-    (L.length ? L.map(d => disputaItem(u, d)).join('') : u.empty('Nenhuma disputa.'));
-  // links assinados das provas (bucket privado)
+  root.innerHTML = topo + `<div class="note" style="margin-bottom:12px"><b>Regras</b><br>
+  1. Sumiu depois de liberado: comprovado que não respondeu = <b>Falta</b> (crédito + penalidade).<br>
+  2. Não foi mas justificou (atestado etc.) = <b>Justificada</b> (crédito, sem penalidade).<br>
+  3. Confirmou e não foi, ou desmarcou com menos de 12 h, sem justificativa = <b>Falta</b>.<br>
+  Provas de que foi ou respondeu: <b>Negar</b> ou <b>Presença comprovada</b> (advertência ao contratante; 2ª = banimento).<br>
+  Penalidade do trabalhador: 1ª falta 7 dias fora, 2ª 30 dias, 3ª banimento. Sem resposta do trabalhador em 48 h, o sistema decide Falta sozinho.</div>
+  <h2>Pedidos ${abertas.length ? `(${abertas.length} em aberto)` : ''}</h2>` +
+    (L.length ? L.map(d => ocItem(u, d)).join('') : u.empty('Nenhum pedido de crédito.'));
   for (const el of root.querySelectorAll('[data-provas]')) {
     const paths = JSON.parse(el.dataset.provas || '[]');
     if (!paths.length) { el.textContent = 'Nenhum anexo.'; continue; }
@@ -38,18 +43,30 @@ async function vDisputas(root, ctx, topo) {
   }
 }
 
-function disputaItem(u, d) {
-  const id = d.disputa_id ?? d.id;
-  const provas = [...(d.arquivos || []), ...(d.checkin_foto ? [d.checkin_foto] : [])];
-  return `<div class="item"><div class="ih"><b>${u.esc(d.contratante_nome || 'Contratante')} × ${u.esc(d.trabalhador_nome || 'Trabalhador')}</b><span class="tag ${d.status === 'aberta' ? 't-falta' : ''}">${u.esc(ST_D[d.status] || d.status)}</span></div>
-  <div class="mut">${u.esc(d.funcao || '')}${d.dias?.length ? ' · ' + d.dias.map(x => u.esc(u.lbl(x))).join(', ') : ''} · aberta em ${u.esc(dataHora(d.created_at))}</div>
-  <p class="note"><b>Contratante:</b> registrou falta${d.falta_em ? ' em ' + u.esc(dataHora(d.falta_em)) : ''}.<br><b>Trabalhador:</b> ${u.esc(d.texto || '')}</p>
-  <dl class="kv"><dt>Check-in</dt><dd>${d.checkin_em ? u.esc(dataHora(d.checkin_em)) + (d.checkin_dist_m != null ? ` · ${num(d.checkin_dist_m)} m do local` : '') : 'Não fez'}</dd>
-  <dt>Provas</dt><dd data-provas="${u.esc(JSON.stringify(provas))}">${provas.length ? 'Carregando…' : 'Nenhum anexo.'}</dd>
-  ${d.trabalhador_faltas != null || d.trabalhador_strikes != null ? `<dt>Trabalhador</dt><dd>${num(d.trabalhador_presencas)} diárias · ${num(d.trabalhador_faltas)} falta(s) · ${num(d.trabalhador_strikes)} ocorr.</dd>` : ''}
-  ${d.contratante_strikes != null ? `<dt>Contratante</dt><dd>${d.contratante_nota != null ? 'nota ' + num(d.contratante_nota).toFixed(1) + ' · ' : ''}${num(d.contratante_strikes)} ocorr.</dd>` : ''}</dl>
-  ${d.status === 'aberta' ? `<div class="brow"><button class="btn ghost" data-act="resolver" data-id="${u.esc(id)}" data-falta="1">Falta confirmada</button><button class="btn dark" data-act="resolver" data-id="${u.esc(id)}" data-falta="0">Trabalhador compareceu</button></div>` : ''}</div>`;
+function ocItem(u, d) {
+  const id = u.esc(d.id), ab = d.status === 'aberta';
+  const provC = d.contratante_arquivos || [], provT = [...(d.trabalhador_arquivos || []), ...(d.checkin_foto ? [d.checkin_foto] : [])];
+  const resp = d.trabalhador_resposta === 'justificou' ? 'Justificou' : d.trabalhador_resposta === 'contestou' ? 'Contestou (diz que foi/respondeu)' : null;
+  return `<div class="item"><div class="ih"><b>${u.esc(d.contratante_nome || 'Contratante')} × ${u.esc(d.trabalhador_nome || 'Trabalhador')}</b><span class="tag ${ab ? 't-falta' : ''}">${u.esc(ST_D[d.status] || d.status)}</span></div>
+  <div class="mut">${u.esc(d.funcao || '')}${d.dias?.length ? ' · ' + d.dias.map(x => u.esc(u.lbl(x))).join(', ') : ''} · início ${u.esc(dataHora(d.inicio))} · ${u.brl(d.valor_pago)}${d.contratante_plano ? ' · Plano' : ''}</div>
+  <p class="note"><b>${u.esc(MOT[d.motivo] || d.motivo)}</b> · aberto por ${d.aberta_por === 'trabalhador' ? 'trabalhador' : 'contratante'} em ${u.esc(dataHora(d.created_at))}</p>
+  <dl class="kv">
+   <dt>Liberado</dt><dd>${u.esc(dataHora(d.liberada_em)) || '–'}${d.confirmada_em ? ' · confirmou ' + u.esc(dataHora(d.confirmada_em)) : ' · não confirmou no app'}</dd>
+   <dt>Check-in</dt><dd>${d.checkin_em ? u.esc(dataHora(d.checkin_em)) + (d.checkin_dist_m != null ? ` · ${num(d.checkin_dist_m)} m do local` : '') : 'Não fez'}</dd>
+   <dt>Contratante</dt><dd>${u.esc(d.contratante_texto || '–')}<br><span class="small" data-provas="${u.esc(JSON.stringify(provC))}">${provC.length ? 'Carregando…' : 'Nenhum anexo.'}</span><br><span class="mut small">${u.esc(u.fmtWa(d.contratante_whatsapp || ''))} · nota ${num(d.contratante_nota || 5).toFixed(1)} · ${num(d.contratante_strikes)} ocorr.</span></dd>
+   <dt>Trabalhador</dt><dd>${resp ? `<b>${resp}</b> em ${u.esc(dataHora(d.respondida_em))}: ${u.esc(d.trabalhador_texto || '')}` : ab ? `Ainda não respondeu (prazo ${u.esc(dataHora(d.prazo_resposta))})` : 'Não respondeu'}<br><span class="small" data-provas="${u.esc(JSON.stringify(provT))}">${provT.length ? 'Carregando…' : 'Nenhum anexo.'}</span><br><span class="mut small">${u.esc(u.fmtWa(d.trabalhador_whatsapp || ''))} · ${num(d.trabalhador_presencas)} diárias · ${num(d.trabalhador_faltas)} falta(s) · ${num(d.trabalhador_strikes)} ocorr.</span></dd>
+   ${d.decisao_obs ? `<dt>Decisão</dt><dd>${u.esc(d.decisao_obs)}${d.automatica ? ' (automática)' : ''}</dd>` : ''}
+  </dl>
+  ${ab ? `<div class="brow"><button class="btn" data-act="decidir" data-dec="falta" data-id="${id}">Falta</button><button class="btn dark" data-act="decidir" data-dec="justificada" data-id="${id}">Justificada</button></div>
+  <div class="brow"><button class="btn ghost" data-act="decidir" data-dec="improcedente" data-id="${id}">Negar pedido</button><button class="btn ghost" data-act="decidir" data-dec="presenca_comprovada" data-id="${id}">Presença comprovada</button></div>` : ''}</div>`;
 }
+
+const DEC = {
+  falta: ['Confirmar falta?', 'O contratante recebe o crédito (avulso: valor pago; plano: R$ 20 de desconto). O trabalhador leva falta: 7 dias fora na 1ª, 30 dias na 2ª, banimento na 3ª.'],
+  justificada: ['Aceitar a justificativa?', 'O contratante recebe o crédito e o trabalhador NÃO é negativado.'],
+  improcedente: ['Negar o pedido?', 'Sem crédito para o contratante e sem penalidade para o trabalhador.'],
+  presenca_comprovada: ['Presença comprovada?', 'Sem crédito. A diária conta como trabalhada e o contratante recebe uma ocorrência (advertência na 1ª, banimento na 2ª).']
+};
 
 /* ---------------- Pagamentos pendentes ---------------- */
 async function vPagamentos(root, ctx, topo) {
@@ -88,13 +105,13 @@ async function acao(e, root, ctx, rota) {
     catch (er) { u.toast(er.message); t.disabled = false; }
     return;
   }
-  if (t.dataset.act === 'resolver') {
-    const falta = t.dataset.falta === '1';
-    const box = u.openModal(`<h3>${falta ? 'Confirmar a falta?' : 'Confirmar que o trabalhador compareceu?'}</h3>
-    <p>${falta ? 'O trabalhador recebe uma ocorrência (7 dias fora na 1ª, 30 dias na 2ª, banimento na 3ª).' : 'A falta é desfeita e o contratante recebe uma ocorrência (advertência na 1ª, banimento na 2ª).'}</p>
+  if (t.dataset.act === 'decidir') {
+    const [tit, txt] = DEC[t.dataset.dec];
+    const box = u.openModal(`<h3>${u.esc(tit)}</h3><p>${u.esc(txt)}</p>
+    <label class="lbl">Observação (aparece para as partes)<textarea data-obs rows="2" maxlength="500"></textarea></label>
     <div class="brow"><button class="btn ghost" data-x>Voltar</button><button class="btn" data-ok>Confirmar decisão</button></div>`);
     box.querySelector('[data-x]').onclick = () => u.closeModal();
-    box.querySelector('[data-ok]').onclick = async () => { try { await ctx.rpc('resolver_disputa', { p_disputa: t.dataset.id, p_falta_confirmada: falta }); u.closeModal(); u.toast('Disputa resolvida.'); again(); } catch (er) { u.toast(er.message); } };
+    box.querySelector('[data-ok]').onclick = async () => { try { await ctx.rpc('resolver_ocorrencia', { p_oc: t.dataset.id, p_decisao: t.dataset.dec, p_obs: box.querySelector('[data-obs]').value.trim() }); u.closeModal(); u.toast('Decisão registrada.'); again(); } catch (er) { u.toast(er.message); } };
     return;
   }
   if (t.dataset.act === 'confirmar') {

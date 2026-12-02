@@ -1,15 +1,15 @@
-// Telas do trabalhador: vagas (cartões que deslizam), minhas diárias e cadastro.
+// Telas do trabalhador: lista de vagas (com raio de distância), minhas diárias e cadastro.
 import { fotoUrl, upload } from './sb.js';
+import { minhaPosicao } from './mapa.js';
 
 export const abas = [['vagas', 'Vagas'], ['minhas', 'Minhas diárias'], ['perfil', 'Meu cadastro']];
 
-const IX = '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
-const IOK = '<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
-const ST = { enviada: 'Aguardando contratante', liberada: 'Confirme presença', confirmada: 'Confirmada', concluida: 'Concluída', falta: 'Falta registrada', contestada: 'Em análise', recusada: 'Você desistiu', dispensada: 'Não selecionado', cancelada: 'Cancelada' };
-const ORD = { liberada: 0, falta: 1, confirmada: 2, concluida: 3, enviada: 4, contestada: 5, recusada: 6, dispensada: 7, cancelada: 8 };
+const ST = { enviada: 'Aguardando contratante', liberada: 'Confirme presença', confirmada: 'Confirmada', concluida: 'Concluída', falta: 'Falta', contestada: 'Em análise', recusada: 'Você desistiu', dispensada: 'Não selecionado', cancelada: 'Cancelada', sem_resposta: 'Sem confirmação', ocorrencia: 'Pedido de crédito', justificada: 'Falta justificada', encerrada: 'Encerrada' };
+const ORD = { liberada: 0, ocorrencia: 1, confirmada: 2, sem_resposta: 3, enviada: 4, concluida: 5, falta: 6, justificada: 7, contestada: 8, encerrada: 9, recusada: 10, dispensada: 11, cancelada: 12 };
+const RAIOS = [[5, '5 km'], [10, '10 km'], [20, '20 km'], [0, 'Toda Sinop']];
 
 // estado que sobrevive entre trocas de aba
-const S = { sel: null, skip: new Set(), keyBound: false, decide: null };
+const S = { sel: null, raio: 10, pos: null, posErr: '', ord: 'perto', posTentou: false };
 
 export async function render(rota, root, ctx) {
   if (rota === 'minhas') return minhas(root, ctx);
@@ -24,6 +24,15 @@ function situacao(d) {
   return { ok: true, txt: 'Ativo' };
 }
 
+const dia = d => String(d).slice(0, 10);
+const km = n => n == null ? '' : (Number(n) < 1 ? Math.round(Number(n) * 1000) + ' m' : String(Number(n).toFixed(1)).replace('.', ',') + ' km');
+
+async function pegarPosicao() {
+  S.posTentou = true;
+  try { S.pos = await minhaPosicao(); S.posErr = ''; }
+  catch (e) { S.pos = null; S.posErr = e.message; }
+}
+
 // ---------------- VAGAS ----------------
 async function vagas(root, ctx) {
   const { ui, rpc, perfil } = ctx;
@@ -32,131 +41,117 @@ async function vagas(root, ctx) {
     root.innerHTML = ui.empty(`<h3>Conta ${ui.esc(sit.txt.toLowerCase())}</h3><span>Uma falta foi confirmada. Durante a suspensão você não vê vagas nem se candidata. Dúvidas: fale com o freelaSinop pelo WhatsApp.</span>`);
     return;
   }
+  if (!S.posTentou) { root.innerHTML = ui.spinner() + '<p class="mut center">Buscando vagas perto de você…</p>'; await pegarPosicao(); }
   const dias = ui.proximosDias(14);
-  const ocup = new Set((await rpc('dias_ocupados') || []).map(d => String(d).slice(0, 10)));
-  if (!S.sel) S.sel = new Set(dias.slice(0, 3));
+  const ocup = new Set((await rpc('dias_ocupados') || []).map(dia));
+  if (!S.sel) S.sel = new Set(dias.filter(d => !ocup.has(d)));
   for (const d of [...S.sel]) if (!dias.includes(d) || ocup.has(d)) S.sel.delete(d);
-  const livres = [...S.sel];
-  let lista = livres.length ? (await rpc('vagas_disponiveis', { p_dias: livres }) || []) : [];
-  lista = lista.filter(v => !S.skip.has(v.id))
-    .sort((a, b) => cnt(b) - cnt(a) || Number(b.valor_diaria) - Number(a.valor_diaria));
-  function cnt(v) { return (v.dias || []).filter(d => S.sel.has(String(d).slice(0, 10))).length; }
+  const usarRaio = S.pos && S.raio > 0;
+  let lista = S.sel.size ? (await rpc('vagas_disponiveis', {
+    p_dias: [...S.sel], p_lat: S.pos?.lat ?? null, p_lng: S.pos?.lng ?? null, p_raio_km: usarRaio ? S.raio : null
+  }) || []) : [];
+  if (S.ord === 'valor') lista.sort((a, b) => Number(b.valor_diaria) - Number(a.valor_diaria));
+  else lista.sort((a, b) => (a.dist_km ?? 9e9) - (b.dist_km ?? 9e9) || Number(b.valor_diaria) - Number(a.valor_diaria));
 
-  const diasHtml = `<h2>Quais dias você pode trabalhar?</h2><div class="days" role="group" aria-label="Dias disponíveis">${dias.map(d => {
+  const filtroLocal = S.pos
+    ? `<div class="chips" role="group" aria-label="Distância">${RAIOS.map(([r, t]) => `<button type="button" class="chip pick ${S.raio === r ? 'on' : ''}" data-raio="${r}" aria-pressed="${S.raio === r}">${t}</button>`).join('')}</div>`
+    : `<div class="note warn"><b>Mostrando todas as vagas de Sinop.</b> ${ui.esc(S.posErr || '')} Para ver só as perto de você, permita a localização.<br><button type="button" class="btn ghost" id="geo" style="margin-top:8px">Usar minha localização</button></div>`;
+  const diasHtml = `<div class="days" role="group" aria-label="Dias disponíveis">${dias.map(d => {
     const o = ocup.has(d), on = S.sel.has(d);
     return `<button type="button" class="day ${on ? 'on' : ''}" data-day="${d}" ${o ? 'disabled' : ''} aria-pressed="${on}"><small>${ui.esc(ui.wd(d))}</small><b>${ui.esc(ui.dm(d))}</b>${o ? '<i>ocupado</i>' : ''}</button>`;
-  }).join('')}</div>`;
+  }).join('')}</div>
+  <div class="brow sm"><button type="button" class="linkbtn" id="dTodos">Todos os dias</button><button type="button" class="linkbtn" id="dLimpar">Limpar dias</button></div>`;
 
   let corpo;
   if (!S.sel.size) corpo = ui.empty('<b>Marque os dias em que você está livre</b><span>As vagas desses dias aparecem aqui.</span>');
-  else if (!lista.length) corpo = ui.empty(`<b>Nenhuma vaga para os dias marcados</b><span>Marque outros dias${S.skip.size ? ' ou reveja as que você pulou' : ''}. Novas vagas entram todo dia.</span>${S.skip.size ? '<button class="btn ghost" type="button" id="unskip">Rever vagas puladas</button>' : ''}`);
-  else corpo = `<p class="mut" style="margin:10px 0 0">${lista.length} vaga(s) · arraste para a direita para se candidatar</p>
-    <div class="deck" id="deck">${lista.slice(0, 2).reverse().map((v, i, arr) => card(v, i === arr.length - 1 ? 'top' : 'back', ui)).join('')}</div>
-    <div class="acts"><button class="ra" type="button" id="bNo" aria-label="Pular vaga">${IX}</button><button class="ra yes" type="button" id="bYes" aria-label="Quero essa vaga">${IOK}</button></div>`;
-  root.innerHTML = diasHtml + corpo;
+  else if (!lista.length) corpo = ui.empty(`<b>Nenhuma vaga ${usarRaio ? `num raio de ${S.raio} km` : 'nesses dias'}</b><span>${usarRaio ? 'Aumente a distância ou marque outros dias.' : 'Marque outros dias.'} Novas vagas entram todo dia.</span>`);
+  else corpo = `<div class="lhead"><span class="mut">${lista.length} vaga(s)</span><label class="mut small">Ordenar <select id="ord"><option value="perto"${S.ord === 'perto' ? ' selected' : ''}>Mais perto</option><option value="valor"${S.ord === 'valor' ? ' selected' : ''}>Maior diária</option></select></label></div>
+    <p class="note" style="margin-bottom:10px">Veja todas e escolha com calma. Só se candidate se puder ir: quando o contratante liberar seu contato, você tem 12 h para confirmar.</p>
+    ${lista.map(v => card(v, ui, ocup)).join('')}`;
 
-  root.querySelectorAll('[data-day]').forEach(b => b.addEventListener('click', () => {
-    const d = b.dataset.day; S.sel.has(d) ? S.sel.delete(d) : S.sel.add(d); vagas(root, ctx).catch(e => ui.toast(e.message));
-  }));
-  const un = root.querySelector('#unskip'); if (un) un.addEventListener('click', () => { S.skip.clear(); vagas(root, ctx); });
-  if (!lista.length) { S.decide = null; return; }
+  root.innerHTML = `<h2>Vagas perto de você</h2>${filtroLocal}<h3 class="sub">Quais dias você pode trabalhar?</h3>${diasHtml}${corpo}`;
 
-  const decide = async yes => {
-    const top = root.querySelector('.vc.top'); if (!top || top.dataset.busy) return;
-    const v = lista.find(x => x.id === top.dataset.id); if (!v) return;
-    top.dataset.busy = '1';
-    if (yes) {
-      const escolhidos = (v.dias || []).map(d => String(d).slice(0, 10)).filter(d => S.sel.has(d) && !ocup.has(d));
-      try { await rpc('candidatar', { p_vaga: v.id, p_dias: escolhidos }); }
-      catch (e) { delete top.dataset.busy; top.style.transform = ''; ui.toast(e.message); return; }
-    }
-    top.style.transform = `translateX(${yes ? 640 : -640}px) rotate(${yes ? 28 : -28}deg)`;
-    top.style.setProperty(yes ? '--y' : '--n', 1);
-    if (!yes) S.skip.add(v.id);
-    if (yes) ui.toast(`Candidatura enviada. ${v.contratante_nome} foi avisado(a).`);
-    setTimeout(() => vagas(root, ctx).catch(e => ui.toast(e.message)), 240);
-  };
-  S.decide = decide;
-  root.querySelector('#bYes').addEventListener('click', () => decide(true));
-  root.querySelector('#bNo').addEventListener('click', () => decide(false));
-  bindSwipe(root.querySelector('.vc.top'), decide);
-  if (!S.keyBound) {
-    S.keyBound = true;
-    document.addEventListener('keydown', e => {
-      if (!S.decide || !location.hash.startsWith('#t/vagas') || !document.getElementById('modal').hidden) return;
-      if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '')) return;
-      if (e.key === 'ArrowRight') S.decide(true);
-      if (e.key === 'ArrowLeft') S.decide(false);
+  const again = () => vagas(root, ctx).catch(e => ui.toast(e.message));
+  root.querySelectorAll('[data-day]').forEach(b => b.addEventListener('click', () => { const d = b.dataset.day; S.sel.has(d) ? S.sel.delete(d) : S.sel.add(d); again(); }));
+  root.querySelector('#dTodos').addEventListener('click', () => { S.sel = new Set(dias.filter(d => !ocup.has(d))); again(); });
+  root.querySelector('#dLimpar').addEventListener('click', () => { S.sel = new Set(); again(); });
+  root.querySelectorAll('[data-raio]').forEach(b => b.addEventListener('click', () => { S.raio = Number(b.dataset.raio); again(); }));
+  const geo = root.querySelector('#geo'); if (geo) geo.addEventListener('click', () => ui.busy(geo, async () => { await pegarPosicao(); if (S.posErr) ui.toast(S.posErr); await vagas(root, ctx); }));
+  const ord = root.querySelector('#ord'); if (ord) ord.addEventListener('change', () => { S.ord = ord.value; again(); });
+  root.querySelectorAll('[data-vd]').forEach(b => b.addEventListener('click', () => { b.classList.toggle('on'); b.setAttribute('aria-pressed', b.classList.contains('on')); }));
+  root.querySelectorAll('[data-quero]').forEach(b => b.addEventListener('click', async () => {
+    const v = lista.find(x => x.id === b.dataset.quero); if (!v) return;
+    const escolhidos = [...root.querySelectorAll(`[data-vd="${CSS.escape(v.id)}"].on`)].map(x => x.dataset.d);
+    if (!escolhidos.length) { ui.toast('Marque pelo menos um dia nesta vaga.'); return; }
+    const ok = await ui.confirmar(`Quero a vaga de ${v.funcao}`,
+      `${ui.esc(v.contratante_nome)} vai ver seu perfil (sem CPF e sem endereço) para ${escolhidos.length} dia(s): ${ui.esc(escolhidos.map(ui.lbl).join(', '))}.<br><br>Se ele liberar seu contato, confirme em até 12 h. Sumir depois de liberado conta como falta.`, 'Enviar candidatura');
+    if (!ok) return;
+    await ui.busy(b, async () => {
+      await rpc('candidatar', { p_vaga: v.id, p_dias: escolhidos });
+      ui.toast(`Candidatura enviada. ${v.contratante_nome} foi avisado(a).`);
+      await vagas(root, ctx);
     });
-  }
+  }));
 }
 
-function card(v, cls, ui) {
+function card(v, ui, ocup) {
   const conf = Number(v.confirmados || 0), qtd = Number(v.qtd || 1);
-  return `<article class="vc ${cls}" data-id="${ui.esc(v.id)}" aria-label="${ui.esc(v.funcao)}">
-    <span class="kick">Vaga freela</span>
-    <div class="vtop"><div class="logo">${ui.esc(ui.ini(v.contratante_nome))}</div><div><b>${ui.esc(v.contratante_nome)}</b>
-      ${v.contratante_pf ? '<span class="pf">Pessoa física · CPF verificado</span>' : ''}
-      ${v.contratante_plano ? '<span class="selo">Contratante Plano · contrata com frequência</span>' : ''}
-      <span class="mut">${ui.stars(v.contratante_nota)} ${Number(v.contratante_nota || 5).toFixed(1)} · ${Number(v.contratante_n || 0)} avaliação(ões)</span></div></div>
-    <h3>${ui.esc(v.funcao)}</h3>
-    <div class="price">${ui.brl(v.valor_diaria)}<small>por dia</small></div>
-    ${ui.daysChips(v.dias, S.sel)}
-    <dl class="kv"><dt>Horário</dt><dd>${ui.esc(ui.hora(v.hora_inicio))} às ${ui.esc(ui.hora(v.hora_fim))}</dd><dt>Local</dt><dd>${ui.esc(v.bairro || '')}</dd>
-      <dt>Pagamento</dt><dd>${ui.esc(v.pagamento || 'A combinar')}</dd><dt>Vagas</dt><dd>${qtd} pessoa(s)${conf ? ` · ${conf} confirmada(s)` : ''}</dd></dl>
+  const logo = v.contratante_logo ? `<img class="logo" src="${ui.esc(fotoUrl(v.contratante_logo))}" alt="Logo de ${ui.esc(v.contratante_nome)}" width="48" height="48">` : `<div class="logo">${ui.esc(ui.ini(v.contratante_nome))}</div>`;
+  const vd = (v.dias || []).map(dia).filter(d => !ocup.has(d) && d >= ui.hoje());
+  return `<article class="vcard" aria-label="${ui.esc(v.funcao)}">
+    <div class="vtop">${logo}<div><b>${ui.esc(v.contratante_nome)}</b>
+      <span class="mut small">${ui.stars(v.contratante_nota)} ${Number(v.contratante_nota || 5).toFixed(1)} · ${Number(v.contratante_n || 0)} avaliação(ões)${v.contratante_pf ? ' · Pessoa física' : ''}</span>
+      ${v.contratante_plano ? '<span class="selo">Contratante Plano · contrata com frequência</span>' : ''}</div></div>
+    <div class="ih"><h3>${ui.esc(v.funcao)}</h3><div class="price sm">${ui.brl(v.valor_diaria)}<small>/dia</small></div></div>
+    <div class="mut">${v.dist_km != null ? `<b class="dist">${km(v.dist_km)}</b> · ` : ''}${ui.esc(v.bairro || '')} · ${ui.esc(ui.hora(v.hora_inicio))} às ${ui.esc(ui.hora(v.hora_fim))}</div>
+    <div class="chips" role="group" aria-label="Dias que você quer">${vd.map(d => { const on = S.sel.has(d); return `<button type="button" class="chip pick ${on ? 'on' : ''}" data-vd="${ui.esc(v.id)}" data-d="${d}" aria-pressed="${on}">${ui.esc(ui.lbl(d))}</button>`; }).join('')}</div>
+    <dl class="kv"><dt>Pagamento</dt><dd>${ui.esc(v.pagamento || 'A combinar')}</dd><dt>Vagas</dt><dd>${qtd} pessoa(s)${conf ? ` · ${conf} já fechada(s)` : ''}</dd></dl>
     ${(v.extras || []).length ? `<div class="chips">${v.extras.map(e => `<span class="chip soft">${ui.esc(e)}</span>`).join('')}</div>` : ''}
-    <p class="info">${ui.esc(v.info || '')}</p>
-    <span class="stamp s-yes">QUERO</span><span class="stamp s-no">PULAR</span></article>`;
-}
-
-function bindSwipe(top, decide) {
-  if (!top) return; let x0 = null, dx = 0;
-  top.addEventListener('pointerdown', e => { if (e.button > 0) return; x0 = e.clientX; dx = 0; top.setPointerCapture(e.pointerId); top.style.transition = 'none'; });
-  top.addEventListener('pointermove', e => {
-    if (x0 === null) return; dx = e.clientX - x0;
-    top.style.transform = `translateX(${dx}px) rotate(${dx / 18}deg)`;
-    top.style.setProperty('--y', Math.max(0, Math.min(1, dx / 110)));
-    top.style.setProperty('--n', Math.max(0, Math.min(1, -dx / 110)));
-  });
-  const end = () => {
-    if (x0 === null) return; x0 = null; top.style.transition = '';
-    if (dx > 110) decide(true); else if (dx < -110) decide(false);
-    else { top.style.transform = ''; top.style.setProperty('--y', 0); top.style.setProperty('--n', 0); }
-  };
-  top.addEventListener('pointerup', end); top.addEventListener('pointercancel', end);
+    ${v.info ? `<p class="info">${ui.esc(v.info)}</p>` : ''}
+    <button class="btn full" type="button" data-quero="${ui.esc(v.id)}">Quero essa vaga</button></article>`;
 }
 
 // ---------------- MINHAS DIÁRIAS ----------------
-const precisaAcao = a => a.status === 'liberada' || (a.status === 'falta' && !a.disputa_status) || (a.status === 'concluida' && !a.aval_trab) || (a.status === 'confirmada' && !a.checkin_em);
+const ocAguardaMim = a => a.status === 'ocorrencia' && a.ocorrencia && a.ocorrencia.status === 'aberta' && a.ocorrencia.aberta_por === 'contratante' && !a.ocorrencia.respondida_em;
+const precisaAcao = a => a.status === 'liberada' || ocAguardaMim(a) || (a.status === 'concluida' && !a.aval_trab) || (a.status === 'confirmada' && !a.checkin_em);
 
 async function minhas(root, ctx) {
   const { ui, rpc } = ctx;
   const L = (await rpc('minhas_candidaturas') || []).slice()
-    .sort((x, y) => (precisaAcao(y) - precisaAcao(x)) || ((ORD[x.status] ?? 9) - (ORD[y.status] ?? 9)) || String((y.dias || [])[0]).localeCompare(String((x.dias || [])[0])));
-  if (!L.length) { root.innerHTML = ui.empty('<b>Você ainda não se candidatou</b><span>Vá em Vagas, marque seus dias livres e deslize para a direita.</span><a class="btn" href="#t/vagas">Ver vagas</a>'); return; }
+    .sort((x, y) => (precisaAcao(y) - precisaAcao(x)) || ((ORD[x.status] ?? 20) - (ORD[y.status] ?? 20)) || String((y.dias || [])[0]).localeCompare(String((x.dias || [])[0])));
+  if (!L.length) { root.innerHTML = ui.empty('<b>Você ainda não se candidatou</b><span>Vá em Vagas, veja as oportunidades perto de você e toque em "Quero essa vaga".</span><a class="btn" href="#t/vagas">Ver vagas</a>'); return; }
   root.innerHTML = '<h2>Minhas diárias</h2>' + L.map(a => item(a, ui)).join('');
   root.querySelectorAll('[data-act]').forEach(b => b.addEventListener('click', () => {
     const a = L.find(x => x.id === b.dataset.id); if (a) ACT[b.dataset.act](a, b, root, ctx);
   }));
 }
 
+const MOTIVO_TXT = { sem_resposta: 'informou que você não respondeu depois que ele liberou seu contato', faltou: 'informou que você confirmou e não foi', desmarcou: 'recebeu seu aviso de que não ia' };
+
 function item(a, ui) {
-  const v = a.vaga || {}, st = a.status; let act = '';
+  const v = a.vaga || {}, st = a.status, oc = a.ocorrencia; let act = '';
   const wa = a.contratante_whatsapp ? `<a class="btn wa" href="${ui.esc(ui.waLink(a.contratante_whatsapp, `Olá! Sou do freelaSinop, sobre a vaga de ${v.funcao || ''}.`))}" target="_blank" rel="noopener">Chamar no WhatsApp</a>` : '';
   if (st === 'enviada') act = `<p class="note">O contratante recebeu seu perfil (sem CPF e sem endereço). Se ele liberar seu contato, a diária aparece aqui para você confirmar.</p><button class="btn ghost" type="button" data-act="cancelar" data-id="${ui.esc(a.id)}">Cancelar candidatura</button>`;
-  if (st === 'liberada') act = `<p class="note">O contratante quer você e vai chamar no WhatsApp. Confirme em até 12 h.${a.contratante_whatsapp ? ` WhatsApp: <b>${ui.esc(ui.fmtWa(a.contratante_whatsapp))}</b>` : ''}</p><div class="brow"><button class="btn" type="button" data-act="confirmar" data-id="${ui.esc(a.id)}">Confirmo presença</button><button class="btn ghost" type="button" data-act="desistir" data-id="${ui.esc(a.id)}">Não posso mais</button></div>${wa}`;
+  if (st === 'liberada') act = `<p class="note">O contratante quer você e vai chamar no WhatsApp. <b>Confirme em até 12 h.</b> Se não confirmar nem responder, ele pode pedir crédito e isso pode contar como falta.${a.contratante_whatsapp ? ` WhatsApp: <b>${ui.esc(ui.fmtWa(a.contratante_whatsapp))}</b>` : ''}</p><div class="brow"><button class="btn" type="button" data-act="confirmar" data-id="${ui.esc(a.id)}">Confirmo presença</button><button class="btn ghost" type="button" data-act="desistir" data-id="${ui.esc(a.id)}">Não posso</button></div>${wa}`;
   if (st === 'confirmada') act = (a.checkin_em
     ? `<p class="note">Check-in feito em <b>${ui.esc(ui.dataHora(a.checkin_em))}</b>${a.checkin_dist_m != null ? `, a ${Number(a.checkin_dist_m)} m do local` : ''}. Aguardando o contratante registrar a presença.</p>`
-    : `<p class="note">Local: ${ui.esc(v.endereco || '')}${v.bairro ? ' – ' + ui.esc(v.bairro) : ''}. No dia, faça o check-in ao chegar: é a sua prova de presença.</p><button class="btn dark" type="button" data-act="checkin" data-id="${ui.esc(a.id)}">Fazer check-in no local</button>`) + wa;
+    : `<p class="note">Local: ${ui.esc(v.endereco || '')}${v.bairro ? ' – ' + ui.esc(v.bairro) : ''}. No dia, faça o check-in ao chegar: é a sua prova de presença.</p><div class="brow"><button class="btn dark" type="button" data-act="checkin" data-id="${ui.esc(a.id)}">Fazer check-in no local</button><button class="btn ghost" type="button" data-act="desistir" data-id="${ui.esc(a.id)}">Não vou poder ir</button></div>`) + wa;
+  if (st === 'sem_resposta') act = `<p class="note warn">Você não confirmou em 12 h. O contratante pode pedir o crédito com provas. Se ficar comprovado que você não respondeu, conta como falta.</p>${wa}`;
+  if (st === 'ocorrencia' && oc) {
+    if (ocAguardaMim(a)) act = `<p class="note warn">O contratante ${ui.esc(MOTIVO_TXT[oc.motivo] || 'abriu um pedido de crédito')}. <b>Responda até ${ui.esc(ui.dataHora(oc.prazo_resposta))}</b>: sem resposta, conta como falta. Se teve um motivo (atestado, emergência), envie a prova: falta justificada não negativa você.</p><button class="btn" type="button" data-act="responder" data-id="${ui.esc(a.id)}">Responder</button>`;
+    else act = '<p class="note">Em análise pela moderação (até 72 h). Nenhuma punição até a decisão.</p>';
+  }
+  if (st === 'falta') act = `<p class="note warn">Falta confirmada${oc && oc.automatica ? ' (sem resposta no prazo ou desmarcou em cima da hora sem justificativa)' : ''}. Ela conta para suspensão: 1ª falta 7 dias, 2ª 30 dias, 3ª banimento.</p>`;
+  if (st === 'justificada') act = '<p class="note">Falta justificada aceita: o contratante recebeu o crédito e você não foi negativado.</p>';
+  if (st === 'encerrada') act = '<p class="note">O pedido de crédito do contratante foi negado. Sem penalidade para você.</p>';
   if (st === 'concluida') act = a.aval_trab ? '<p class="mut">Você já avaliou este contratante.</p>' : `<button class="btn" type="button" data-act="avaliar" data-id="${ui.esc(a.id)}">Avaliar contratante</button>`;
-  if (st === 'falta') act = a.disputa_status
-    ? '<p class="note">Sua contestação está em análise pela moderação.</p>'
-    : `<p class="note warn">O contratante registrou falta. Se você foi, conteste em até 48 h com provas. Sem contestação, vira ocorrência na sua conta.</p><button class="btn" type="button" data-act="contestar" data-id="${ui.esc(a.id)}">Contestar falta</button>`;
   if (st === 'contestada') act = '<p class="note">A moderação analisa em até 72 h. Nenhuma punição até a decisão.</p>';
   return `<div class="item"><div class="ih"><b>${ui.esc(v.funcao || 'Vaga')}</b><span class="tag t-${ui.esc(st)}">${ui.esc(ST[st] || st)}</span></div>
     <div class="mut">${ui.esc(a.contratante_nome || '')} · ${ui.brl(v.valor_diaria)}/dia · ${ui.esc(ui.hora(v.hora_inicio))}–${ui.esc(ui.hora(v.hora_fim))}</div>
     ${ui.daysChips(a.dias)}${act}</div>`;
 }
+
+async function enviarArquivos(fs) { const paths = []; for (const f of fs) paths.push(await upload('provas', f)); return paths; }
 
 const ACT = {
   cancelar: (a, b, root, ctx) => ctx.ui.busy(b, async () => {
@@ -164,12 +159,65 @@ const ACT = {
     await ctx.rpc('cancelar_candidatura', { p_cand: a.id }); ctx.ui.toast('Candidatura cancelada.'); await minhas(root, ctx);
   }),
   confirmar: (a, b, root, ctx) => ctx.ui.busy(b, async () => {
-    await ctx.rpc('confirmar_presenca', { p_cand: a.id }); ctx.ui.toast('Presença confirmada. O contratante foi avisado.'); await minhas(root, ctx);
+    await ctx.rpc('confirmar_presenca', { p_cand: a.id }); ctx.ui.toast('Presença confirmada. Suas outras candidaturas nesses dias foram retiradas.'); await minhas(root, ctx);
   }),
-  desistir: (a, b, root, ctx) => ctx.ui.busy(b, async () => {
-    if (!await ctx.ui.confirmar('Não vai poder ir?', 'Tudo bem avisar agora: o contratante é avisado para chamar outra pessoa. Desistir depois de confirmar pode gerar falta.', 'Não posso mais')) return;
-    await ctx.rpc('desistir', { p_cand: a.id }); ctx.ui.toast('Pronto. O contratante foi avisado.'); await minhas(root, ctx);
-  }),
+  desistir: (a, b, root, ctx) => {
+    const { ui } = ctx;
+    const horas = a.inicio ? (new Date(a.inicio) - new Date()) / 36e5 : 99;
+    if (a.status === 'liberada' || horas >= 12) {
+      return ui.busy(b, async () => {
+        if (!await ui.confirmar('Não vai poder ir?', 'Avisando agora não há penalidade: o contratante recebe o valor de volta e chama outra pessoa.', 'Não vou poder ir')) return;
+        await ctx.rpc('desistir', { p_cand: a.id }); ui.toast('Pronto. O contratante foi avisado.'); await minhas(root, ctx);
+      });
+    }
+    const box = ui.openModal(`<h3>Faltam menos de 12 h</h3>
+      <p class="note warn">Desmarcar agora <b>sem justificativa</b> conta como falta (1ª: 7 dias fora; 2ª: 30 dias; 3ª: banimento).</p>
+      <p>Se você tem um motivo válido (atestado médico, emergência familiar, acidente), conte o que houve e anexe a prova. A moderação analisa e, se aceitar, você não é negativado.</p>
+      <label class="lbl">O que aconteceu<textarea id="dt" rows="3" maxlength="1500"></textarea></label>
+      <label class="lbl">Prova (atestado, declaração, foto)<input type="file" id="df" multiple accept="image/*,.pdf"></label>
+      <p class="err" id="de"></p>
+      <div class="mact"><button class="btn ghost" data-close>Voltar</button><button class="btn ghost" id="dsem">Desmarcar sem justificativa</button><button class="btn" id="dok">Enviar justificativa</button></div>`);
+    const err = box.querySelector('#de');
+    box.querySelector('#dsem').addEventListener('click', e => ui.busy(e.currentTarget, async () => {
+      await ctx.rpc('desistir', { p_cand: a.id }); ui.closeModal(); ui.toast('Desmarcado. A falta foi registrada.'); await minhas(root, ctx);
+    }));
+    box.querySelector('#dok').addEventListener('click', e => {
+      const t = box.querySelector('#dt').value.trim(), fs = [...box.querySelector('#df').files];
+      if (t.length < 10) { err.textContent = 'Conte o que aconteceu (mínimo 10 caracteres).'; return; }
+      if (!fs.length) { err.textContent = 'Anexe pelo menos uma prova.'; return; }
+      if (fs.length > 5) { err.textContent = 'Envie no máximo 5 arquivos.'; return; }
+      ui.busy(e.currentTarget, async () => {
+        const paths = await enviarArquivos(fs);
+        await ctx.rpc('desistir', { p_cand: a.id, p_texto: t, p_arquivos: paths });
+        ui.closeModal(); ui.toast('Justificativa enviada para análise. O contratante foi avisado.'); await minhas(root, ctx);
+      });
+    });
+  },
+  responder: (a, b, root, ctx) => {
+    const { ui } = ctx;
+    const box = ui.openModal(`<h3>Responder ao pedido</h3>
+      <fieldset><legend>O que aconteceu?</legend>
+        <label class="ck"><input type="radio" name="rt" value="justificou"> <span>Tive um motivo para não ir ou não responder (atestado, emergência)</span></label>
+        <label class="ck"><input type="radio" name="rt" value="contestou"> <span>Não é verdade: eu fui trabalhar / eu respondi o contratante</span></label></fieldset>
+      ${a.checkin_em ? `<p class="note">Seu check-in vai anexado: ${ui.esc(ui.dataHora(a.checkin_em))}${a.checkin_dist_m != null ? `, a ${Number(a.checkin_dist_m)} m do local` : ''}.</p>` : ''}
+      <label class="lbl">Explique<textarea id="rx" rows="3" maxlength="1500"></textarea></label>
+      <label class="lbl">Provas (atestado, prints do WhatsApp, fotos)<input type="file" id="rf" multiple accept="image/*,.pdf"></label>
+      <p class="err" id="re2"></p>
+      <div class="mact"><button class="btn ghost" data-close>Cancelar</button><button class="btn" id="rok2">Enviar resposta</button></div>`);
+    const ok = box.querySelector('#rok2'), err = box.querySelector('#re2');
+    ok.addEventListener('click', () => {
+      const tipo = box.querySelector('[name=rt]:checked')?.value, t = box.querySelector('#rx').value.trim(), fs = [...box.querySelector('#rf').files];
+      if (!tipo) { err.textContent = 'Escolha uma das opções.'; return; }
+      if (t.length < 10) { err.textContent = 'Explique o que aconteceu (mínimo 10 caracteres).'; return; }
+      if (!fs.length && (tipo === 'justificou' || !a.checkin_em)) { err.textContent = 'Anexe pelo menos uma prova.'; return; }
+      if (fs.length > 5) { err.textContent = 'Envie no máximo 5 arquivos.'; return; }
+      ui.busy(ok, async () => {
+        const paths = await enviarArquivos(fs);
+        await ctx.rpc('responder_ocorrencia', { p_cand: a.id, p_tipo: tipo, p_texto: t, p_arquivos: paths });
+        ui.closeModal(); ui.toast('Resposta enviada. A moderação decide em até 72 h.'); await minhas(root, ctx);
+      });
+    });
+  },
   avaliar: async (a, b, root, ctx) => {
     const r = await ctx.ui.rateModal({ alvo: 'contratante', nome: a.contratante_nome });
     if (!r) return;
@@ -208,27 +256,6 @@ const ACT = {
         box.querySelector('.mact').prepend(s);
       }
     }
-  },
-  contestar: (a, b, root, ctx) => {
-    const { ui } = ctx;
-    const box = ui.openModal(`<h3>Contestar falta</h3><p>${ui.esc(a.contratante_nome || 'O contratante')} registrou que você faltou em ${ui.esc((a.dias || []).map(ui.lbl).join(', '))}.</p>
-      ${a.checkin_em ? `<p class="note">Seu check-in vai anexado: ${ui.esc(ui.dataHora(a.checkin_em))}${a.checkin_dist_m != null ? `, a ${Number(a.checkin_dist_m)} m do local` : ''}.</p>` : '<p class="note">Você não fez check-in. Envie outras provas: foto no local, conversa no WhatsApp, comprovante do PIX, testemunha.</p>'}
-      <label class="lbl">O que aconteceu<textarea id="ctx" rows="3" maxlength="1500"></textarea></label>
-      <label class="lbl">Provas (fotos, prints)<input type="file" id="ctf" multiple accept="image/*,.pdf"></label>
-      <p class="err" id="cte"></p>
-      <div class="mact"><button class="btn ghost" data-close>Cancelar</button><button class="btn" id="ctok">Enviar para análise</button></div>`);
-    const ok = box.querySelector('#ctok');
-    ok.addEventListener('click', () => {
-      const t = box.querySelector('#ctx').value.trim(), fs = [...box.querySelector('#ctf').files], e = box.querySelector('#cte');
-      if (t.length < 10) { e.textContent = 'Conte o que aconteceu (mínimo 10 caracteres).'; return; }
-      if (!a.checkin_em && !fs.length) { e.textContent = 'Sem check-in, anexe pelo menos uma prova.'; return; }
-      if (fs.length > 5) { e.textContent = 'Envie no máximo 5 arquivos.'; return; }
-      ui.busy(ok, async () => {
-        const paths = []; for (const f of fs) paths.push(await upload('provas', f));
-        await ctx.rpc('contestar_falta', { p_cand: a.id, p_texto: t, p_arquivos: paths });
-        ui.closeModal(); ui.toast('Contestação enviada. A moderação responde em até 72 h.'); await minhas(root, ctx);
-      });
-    });
   }
 };
 

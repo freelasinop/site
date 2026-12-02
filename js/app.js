@@ -35,10 +35,20 @@ async function carregarPerfil() {
 function cabecalho() {
   if (!user) { who.innerHTML = ''; return; }
   const nome = perfil?.dados?.nome || (perfil?.tipo === 'admin' ? 'Moderação' : user.email || '');
-  who.innerHTML = `<b title="${ui.esc(nome)}">${ui.esc(String(nome).split(' ')[0])}</b><button class="linkbtn" id="sair" type="button">Sair</button>`;
+  const outro = perfil?.tipo === 'trabalhador' ? 'contratante' : perfil?.tipo === 'contratante' ? 'trabalhador' : null;
+  who.innerHTML = `<b title="${ui.esc(nome)}">${ui.esc(String(nome).split(' ')[0])}</b>` +
+    (outro ? `<button class="btn ghost sm" id="trocar" type="button" title="Trocar de perfil">${outro === 'contratante' ? 'Quero contratar' : 'Quero trabalhar'}</button>` : '') +
+    `<button class="linkbtn" id="sair" type="button">Sair</button>`;
   $('#sair').addEventListener('click', async () => {
     await sb.auth.signOut(); user = null; perfil = null; mod = null; modTipo = null; tabs.innerHTML = ''; go('#entrar');
   });
+  const tr = $('#trocar');
+  if (tr) tr.addEventListener('click', () => ui.busy(tr, async () => {
+    await rpc('definir_tipo', { p_tipo: outro });
+    await carregarPerfil(); cabecalho();
+    ui.toast(outro === 'contratante' ? 'Modo contratar: publique vagas e libere contatos.' : 'Modo trabalhar: veja as vagas perto de você.');
+    go('#' + PREFIX[outro] + '/');
+  }));
 }
 
 async function onLogin() {

@@ -1,12 +1,13 @@
 // freelaSinop – telas do contratante (empresa CNPJ ou pessoa física CPF)
-import { fotoUrl } from './sb.js';
+import { fotoUrl, upload } from './sb.js';
+import { seletorDeLocal, buscarEndereco, minhaPosicao } from './mapa.js';
 
 export const abas = [['vagas', 'Minhas vagas'], ['nova', 'Nova vaga'], ['perfil', 'Cadastro e plano']];
 
 const PLANO = 200, LIM = { avulso: 5, mensal: 20 }, HAB_30 = 8, HAB_SEMANA_PF = 2;
 const FUNCOES = ['Servente de obra', 'Pedreiro', 'Carpinteiro', 'Armador', 'Ajudante geral', 'Carga e descarga', 'Ajudante de mudança', 'Limpeza pós-obra', 'Faxina residencial', 'Garçom', 'Repositor', 'Ajudante de colheita'];
-const STE = { enviada: 'Novo', liberada: 'Aguardando confirmação', confirmada: 'Confirmado', concluida: 'Compareceu', falta: 'Faltou', contestada: 'Falta contestada', recusada: 'Desistiu', dispensada: 'Dispensado', cancelada: 'Cancelou' };
-const LIBERADO = ['liberada', 'confirmada', 'concluida', 'falta', 'contestada'];
+const STE = { enviada: 'Novo', liberada: 'Aguardando confirmação', confirmada: 'Confirmado', concluida: 'Compareceu', falta: 'Faltou', contestada: 'Falta contestada', recusada: 'Desistiu', dispensada: 'Dispensado', cancelada: 'Cancelou', sem_resposta: 'Não confirmou', ocorrencia: 'Pedido de crédito', justificada: 'Falta justificada', encerrada: 'Pedido negado' };
+const LIBERADO = ['liberada', 'confirmada', 'concluida', 'falta', 'contestada', 'sem_resposta', 'ocorrencia', 'justificada', 'encerrada'];
 const IX_PAG = { contato: 'Contato liberado', plano: 'Plano Mensal' };
 
 let aberta = null; // vaga com candidatos abertos
@@ -88,14 +89,31 @@ function candCard(u, ctx, a, preco) {
     act += `<p class="note warn">Mais de ${HAB_SEMANA_PF} diárias na mesma semana com a mesma pessoa física pode caracterizar empregado doméstico (LC 150/2015, art. 1º).</p>`;
   if (a.status === 'enviada')
     act += `<div class="brow"><button class="btn" data-act="liberar" data-id="${id}">Liberar contato · ${preco ? u.brl(preco) : 'incluso no plano'}</button><button class="btn ghost" data-act="dispensar" data-id="${id}">Dispensar</button></div>`;
+  const credTxt = isPlano(c) ? 'R$ 20 de desconto na próxima mensalidade' : 'o valor pago de volta como crédito';
+  const oc = a.ocorrencia, ini = a.inicio ? new Date(a.inicio) : null, comecou = ini && ini <= new Date();
+  const wTxt = waLink ? `WhatsApp: ${waLink}. ` : '';
   if (a.status === 'liberada')
-    act += `<p class="note">WhatsApp: ${waLink}. Aguardando o trabalhador confirmar presença (até 12 h). Se ele não confirmar ou desistir, ${isPlano(c) ? 'você ganha R$ 20 de desconto na próxima mensalidade' : 'o valor pago volta como crédito'}.</p>`;
+    act += `<p class="note">${wTxt}Aguardando a pessoa confirmar presença (até 12 h${a.liberada_em ? `, ${u.esc(u.dataHora(new Date(new Date(a.liberada_em).getTime() + 12 * 36e5)))}` : ''}). Se ela desistir, você recebe ${credTxt}.</p>
+    ${comecou ? `<div class="brow"><button class="btn dark" data-act="presenca" data-id="${id}">Compareceu</button><button class="btn ghost" data-act="credito" data-motivo="sem_resposta" data-id="${id}" data-nome="${u.esc(a.nome)}">Não respondeu: pedir crédito</button></div>` : ''}`;
+  if (a.status === 'sem_resposta')
+    act += `<p class="note warn">${wTxt}Não confirmou em 12 h. Se a pessoa não respondeu suas mensagens e ligações, peça o crédito anexando os prints. Ela tem 48 h para se explicar; comprovado, conta como falta para ela.</p>
+    <div class="brow"><button class="btn" data-act="credito" data-motivo="sem_resposta" data-id="${id}" data-nome="${u.esc(a.nome)}">Pedir crédito</button><button class="btn ghost" data-act="presenca" data-id="${id}">Ela foi trabalhar</button></div>`;
   if (a.status === 'confirmada')
-    act += `<p class="note">WhatsApp: ${waLink} · ${a.checkin_em ? `Check-in às <b>${u.esc(hora(a.checkin_em))}</b>${a.checkin_dist_m != null ? `, a ${num(a.checkin_dist_m)} m do local` : ''}` : 'Sem check-in ainda'}</p>
-    <div class="brow"><button class="btn dark" data-act="presenca" data-id="${id}">Compareceu</button><button class="btn ghost" data-act="falta" data-id="${id}" data-ck="${a.checkin_em ? u.esc(hora(a.checkin_em)) : ''}" data-dist="${a.checkin_dist_m ?? ''}" data-nome="${u.esc(a.nome)}">Faltou</button></div>`;
+    act += `<p class="note">${wTxt}${a.checkin_em ? `Check-in às <b>${u.esc(hora(a.checkin_em))}</b>${a.checkin_dist_m != null ? `, a ${num(a.checkin_dist_m)} m do local` : ''}` : 'Sem check-in ainda'}</p>
+    <div class="brow"><button class="btn dark" data-act="presenca" data-id="${id}">Compareceu</button>${comecou ? `<button class="btn ghost" data-act="credito" data-motivo="faltou" data-id="${id}" data-nome="${u.esc(a.nome)}" data-ck="${a.checkin_em ? u.esc(hora(a.checkin_em)) : ''}">Faltou: pedir crédito</button>` : ''}</div>
+    ${comecou ? '' : `<p class="mut small">Se a pessoa faltar, o pedido de crédito fica disponível a partir do horário de início.</p>`}`;
+  if (a.status === 'ocorrencia' && oc) {
+    const quem = oc.aberta_por === 'trabalhador'
+      ? 'A pessoa desmarcou com menos de 12 h e enviou uma justificativa. A moderação analisa: aceita, você recebe o crédito e ela não é negativada; recusada, conta como falta e você também recebe o crédito.'
+      : oc.respondida_em ? 'A pessoa respondeu ao seu pedido. A moderação decide em até 72 h.'
+        : `A pessoa tem até ${u.esc(u.dataHora(oc.prazo_resposta))} para responder. Sem resposta, o crédito sai automaticamente e conta falta para ela.`;
+    act += `<p class="note">${wTxt}<b>Pedido de crédito em análise.</b> ${quem}</p><button class="btn ghost" data-act="complementar" data-id="${id}">Enviar mais provas</button>`;
+  }
+  if (a.status === 'falta') act += `<p class="note">Falta confirmada: você recebeu ${credTxt}.</p>`;
+  if (a.status === 'justificada') act += `<p class="note">Falta justificada: você recebeu ${credTxt}. A pessoa não foi negativada.</p>`;
+  if (a.status === 'encerrada') act += `<p class="note">Pedido de crédito negado pela moderação${oc && oc.decisao_obs ? ': ' + u.esc(oc.decisao_obs) : '.'}</p>`;
   if (a.status === 'concluida')
     act += a.aval_contr ? `<p class="mut">Você já avaliou.</p>` : `<button class="btn" data-act="avaliar" data-id="${id}" data-nome="${u.esc(a.nome)}">Avaliar trabalhador</button>`;
-  if (a.status === 'falta') act += `<p class="mut">Falta registrada. O trabalhador tem 48 h para contestar.</p>`;
   if (a.status === 'contestada') act += `<p class="mut">Falta contestada: a moderação está analisando.</p>`;
   const tag = a.status === 'enviada' ? 't-enviada-e' : 't-' + a.status;
   return `<div class="cand">${u.avatar(a.nome || '?', fotoUrl(a.foto_path), 52)}<div class="cb">
@@ -132,17 +150,57 @@ async function acaoVagas(e, root, ctx, preco) {
       return reload();
     }
     if (act === 'avaliar') { await avaliar(ctx, id, t.dataset.nome || 'o trabalhador'); return reload(); }
-    if (act === 'falta') {
-      const ck = t.dataset.ck, dist = t.dataset.dist;
-      const box = u.openModal(`<h3>Registrar falta de ${u.esc(t.dataset.nome || 'trabalhador')}?</h3>
-      ${ck ? `<p class="note warn">Atenção: há check-in às ${u.esc(ck)}${dist !== '' ? `, a ${u.esc(dist)} m do local` : ''}. Se a falta for contestada e a presença comprovada, sua conta leva advertência; na reincidência, é banida.</p>` : `<p class="note">Sem check-in registrado.</p>`}
-      <p>O trabalhador tem 48 h para contestar. Sem contestação, vira ocorrência na conta dele.</p>
-      <div class="brow"><button class="btn ghost" data-x>Voltar</button><button class="btn" data-ok>Registrar falta</button></div>`);
-      box.querySelector('[data-x]').onclick = () => u.closeModal();
-      box.querySelector('[data-ok]').onclick = async () => { try { await ctx.rpc('registrar_falta', { p_cand: id }); u.closeModal(); u.toast('Falta registrada.'); reload(); } catch (er) { u.toast(er.message); } };
-      return;
-    }
+    if (act === 'credito') return pedirCredito(ctx, id, t.dataset.motivo, t.dataset.nome, t.dataset.ck, reload);
+    if (act === 'complementar') return complementar(ctx, id, reload);
   } catch (er) { u.toast(er.message); }
+}
+
+async function enviarProvas(fs) { const p = []; for (const f of fs) p.push(await upload('provas', f)); return p; }
+
+// Situações 1 e 3: pedido de crédito com provas. A pessoa tem 48 h para responder.
+function pedirCredito(ctx, cand, motivo, nome, ck, reload) {
+  const u = ctx.ui, sr = motivo === 'sem_resposta';
+  const box = u.openModal(`<h3>Pedir crédito${nome ? ' – ' + u.esc(nome) : ''}</h3>
+  <p>${sr ? 'A pessoa não confirmou nem respondeu depois que você liberou o contato.' : 'A pessoa confirmou e não foi, ou desmarcou em cima da hora.'}</p>
+  ${ck ? `<p class="note warn">Atenção: há check-in às ${u.esc(ck)}. Se ficar comprovado que ela foi, sua conta leva advertência; na reincidência, é banida.</p>` : ''}
+  <ul class="mut small" style="margin:0;padding-left:18px"><li>A pessoa tem 48 h para responder. Sem resposta, você recebe o crédito e conta falta para ela.</li>
+  <li>Se ela justificar (atestado, emergência), você recebe o crédito e ela não é negativada.</li><li>Se ela provar que respondeu ou que foi, o pedido é negado.</li></ul>
+  <label class="lbl">O que aconteceu<textarea data-t rows="3" maxlength="1500" placeholder="${sr ? 'Ex.: mandei 3 mensagens e liguei 2 vezes, sem resposta.' : 'Ex.: não apareceu e não avisou.'}"></textarea></label>
+  <label class="lbl">Provas ${sr ? '(obrigatório: prints das mensagens e ligações)' : '(prints, se tiver)'}<input type="file" data-f multiple accept="image/*,.pdf"></label>
+  <p class="err" data-e></p>
+  <div class="brow"><button class="btn ghost" data-x>Voltar</button><button class="btn" data-ok>Enviar pedido</button></div>`);
+  box.querySelector('[data-x]').onclick = () => u.closeModal();
+  const ok = box.querySelector('[data-ok]'), err = box.querySelector('[data-e]');
+  ok.onclick = () => {
+    const tx = box.querySelector('[data-t]').value.trim(), fs = [...box.querySelector('[data-f]').files];
+    if (tx.length < 10) { err.textContent = 'Conte o que aconteceu (mínimo 10 caracteres).'; return; }
+    if (sr && !fs.length) { err.textContent = 'Anexe os prints das mensagens e ligações.'; return; }
+    if (fs.length > 5) { err.textContent = 'Envie no máximo 5 arquivos.'; return; }
+    u.busy(ok, async () => {
+      const paths = await enviarProvas(fs);
+      await ctx.rpc('pedir_credito', { p_cand: cand, p_motivo: motivo, p_texto: tx, p_arquivos: paths });
+      u.closeModal(); u.toast('Pedido enviado. A pessoa tem 48 h para responder.'); reload();
+    });
+  };
+}
+
+function complementar(ctx, cand, reload) {
+  const u = ctx.ui;
+  const box = u.openModal(`<h3>Enviar mais provas</h3><p class="mut">Ex.: prints da conversa em que a pessoa justificou a falta.</p>
+  <label class="lbl">Comentário<textarea data-t rows="2" maxlength="1000"></textarea></label>
+  <label class="lbl">Arquivos<input type="file" data-f multiple accept="image/*,.pdf"></label><p class="err" data-e></p>
+  <div class="brow"><button class="btn ghost" data-x>Voltar</button><button class="btn" data-ok>Enviar</button></div>`);
+  box.querySelector('[data-x]').onclick = () => u.closeModal();
+  const ok = box.querySelector('[data-ok]');
+  ok.onclick = () => {
+    const tx = box.querySelector('[data-t]').value.trim(), fs = [...box.querySelector('[data-f]').files];
+    if (!tx && !fs.length) { box.querySelector('[data-e]').textContent = 'Escreva algo ou anexe um arquivo.'; return; }
+    u.busy(ok, async () => {
+      const paths = await enviarProvas(fs);
+      await ctx.rpc('complementar_ocorrencia', { p_cand: cand, p_texto: tx, p_arquivos: paths });
+      u.closeModal(); u.toast('Enviado para a moderação.'); reload();
+    });
+  };
 }
 
 async function avaliar(ctx, cand, nome) {
@@ -166,7 +224,7 @@ function liberar(ctx, cand, preco, reload) {
   };
   if (!preco) return go(false);
   const temCredito = num(c.credito) >= preco;
-  const box = u.openModal(`<h3>Liberar contato</h3><p>Você paga <b>${u.brl(preco)}</b>${preco === 10 ? ' (1º contato, uma vez por CPF/CNPJ)' : ''} e recebe nome completo e WhatsApp. Se o trabalhador não confirmar em 12 h ou desistir, o valor volta como crédito.</p>
+  const box = u.openModal(`<h3>Liberar contato</h3><p>Você paga <b>${u.brl(preco)}</b>${preco === 10 ? ' (1º contato, uma vez por CPF/CNPJ)' : ''} e recebe nome completo e WhatsApp. Se a pessoa desistir antes, o valor volta como crédito na hora. Se ela sumir ou faltar, você pede o crédito com provas.</p>
   <div class="brow"><button class="btn ghost" data-x>Cancelar</button>${temCredito ? `<button class="btn ghost" data-cr>Usar crédito (${u.brl(c.credito)})</button>` : ''}<button class="btn" data-pix>Pagar com PIX</button></div>`);
   box.querySelector('[data-x]').onclick = () => u.closeModal();
   box.querySelector('[data-pix]').onclick = () => go(false);
@@ -185,6 +243,16 @@ async function assinarPlano(ctx, depois) {
 }
 
 /* ---------------- Modal de pagamento PIX ---------------- */
+async function desenharQr(el, texto) {
+  try {
+    const m = await import('https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/+esm');
+    const qrcode = m.default || m, q = qrcode(0, 'M');
+    q.addData(texto); q.make();
+    el.innerHTML = q.createSvgTag({ cellSize: 5, margin: 2, scalable: true, alt: 'QR Code PIX' });
+    const svg = el.querySelector('svg'); if (svg) { svg.setAttribute('width', '220'); svg.setAttribute('height', '220'); }
+  } catch (e) { el.innerHTML = '<p class="mut small">Não foi possível desenhar o QR Code. Use o PIX copia e cola abaixo.</p>'; }
+}
+
 export async function pagar(ctx, pagamentoId, valor, aoPagar) {
   const u = ctx.ui;
   const box = u.openModal(`<h3>Pagamento PIX</h3><div data-area>${u.spinner()}</div><div class="brow"><button class="btn ghost" data-x>Fechar</button></div>`);
@@ -201,20 +269,14 @@ export async function pagar(ctx, pagamentoId, valor, aoPagar) {
     if (!r.ok) throw new Error(d.erro || d.error || 'Não foi possível gerar o PIX. Tente de novo.');
   } catch (e) { area.innerHTML = `<p class="err">${u.esc(e.message)}</p>`; return; }
   const v = d.valor ?? valor;
-  if (d.modo === 'asaas') {
-    const qr = /^[A-Za-z0-9+/=]+$/.test(d.qr_base64 || '') ? d.qr_base64 : '';
-    area.innerHTML = `<p>Valor: <b>${u.brl(v)}</b>. Pague pelo app do seu banco lendo o QR Code ou com o PIX copia e cola.</p>
-    ${qr ? `<div style="display:grid;place-items:center;background:#fff;border-radius:12px;padding:12px"><img src="data:image/png;base64,${qr}" width="200" height="200" alt="QR Code PIX"></div>` : ''}
-    <label class="small" style="display:grid;gap:4px">PIX copia e cola<textarea readonly rows="3" data-cc>${u.esc(d.copia_cola || '')}</textarea></label>
-    <button class="btn full" data-copy>Copiar código PIX</button>
-    <p class="mut small" data-st>Aguardando o pagamento… a tela atualiza sozinha.</p>`;
-  } else {
-    area.innerHTML = `<p>Valor: <b>${u.brl(v)}</b>.</p>
-    <p class="note">Faça um PIX para a chave abaixo. Após pagar, aguarde a confirmação (até algumas horas). Você não precisa fazer mais nada.</p>
-    <label class="small" style="display:grid;gap:4px">Chave PIX<textarea readonly rows="2" data-cc>${u.esc(d.chave || '')}</textarea></label>
-    <button class="btn full" data-copy>Copiar chave PIX</button>
-    <p class="mut small" data-st>Código do pagamento: ${u.esc(String(pagamentoId).slice(0, 8))}. Esta tela atualiza sozinha quando confirmarmos.</p>`;
-  }
+  const img = /^[A-Za-z0-9+/=]+$/.test(d.qr_base64 || '') ? `<img src="data:image/png;base64,${d.qr_base64}" width="220" height="220" alt="QR Code PIX">` : '';
+  area.innerHTML = `<p>Valor: <b>${u.brl(v)}</b>. Abra o app do seu banco, escolha <b>PIX › Ler QR Code</b> e aponte para o código. Ou use o <b>PIX copia e cola</b>.</p>
+    ${d.copia_cola ? `<div class="pix" data-qr>${img || u.spinner()}</div>
+    <label class="small" style="display:grid;gap:4px">PIX copia e cola<textarea readonly rows="3" data-cc>${u.esc(d.copia_cola)}</textarea></label>
+    <button class="btn full" data-copy>Copiar código PIX</button>` : ''}
+    ${d.modo !== 'asaas' && d.chave ? `<p class="mut small" style="margin:0">Chave PIX: <b>${u.esc(d.chave)}</b>${d.recebedor ? ` · ${u.esc(d.recebedor)}` : ''}</p>` : ''}
+    <p class="mut small" data-st>${d.modo === 'asaas' ? 'Aguardando o pagamento… a tela atualiza sozinha.' : `Código do pagamento: ${u.esc(String(pagamentoId).slice(0, 8))}. Depois de pagar, aguarde a confirmação (normalmente em minutos). Esta tela atualiza sozinha.`}</p>`;
+  if (d.copia_cola && !img) desenharQr(area.querySelector('[data-qr]'), d.copia_cola);
   const cp = area.querySelector('[data-copy]');
   if (cp) cp.onclick = async () => { const txt = area.querySelector('[data-cc]').value; try { await navigator.clipboard.writeText(txt); u.toast('Copiado.'); } catch { area.querySelector('[data-cc]').select(); u.toast('Selecione e copie o código.'); } };
   timer = setInterval(async () => {
@@ -233,18 +295,25 @@ function vNova(root, ctx) {
   <label>O que a pessoa vai fazer<input name="funcao" list="dl-funcoes" placeholder="Ex.: Servente de obra" autocomplete="off"></label>
   <datalist id="dl-funcoes">${FUNCOES.map(f => `<option value="${u.esc(f)}">`).join('')}</datalist>
   <fieldset style="border:0;padding:0;margin:0"><legend style="font-weight:600;margin-bottom:6px">Dias que precisa</legend><div class="days">${dias.map(d => `<button type="button" class="day" data-nday="${d}" aria-pressed="false"><small>${u.esc(u.wd(d))}</small><b>${u.esc(u.dm(d))}</b></button>`).join('')}</div></fieldset>
-  <div class="row2"><label>Quantas pessoas<input name="qtd" type="number" min="1" value="1" inputmode="numeric"></label><label>Valor da diária (R$)<input name="valor" type="number" min="1" step="5" inputmode="decimal" placeholder="150"></label></div>
+  <div class="row2"><label>Quantas pessoas<input name="qtd" type="number" min="1" value="1" inputmode="numeric"></label><label>Valor da diária (R$)<input name="valor" type="number" min="1" step="any" inputmode="decimal"></label></div>
   <div class="row2"><label>Início<input name="hi" type="time" value="07:00"></label><label>Fim<input name="hf" type="time" value="17:00"></label></div>
   <label>Endereço do local<input name="endereco" placeholder="Rua, número ou quadra/lote"></label>
   <label>Bairro / loteamento<input name="bairro"></label>
-  <div><button type="button" class="btn ghost" data-geo>Usar minha localização atual (para o check-in)</button><p class="mut small" data-geotxt style="margin:6px 0 0">Opcional: se você estiver no local, isso permite conferir a distância no check-in.</p></div>
+  <fieldset><legend>Local do serviço no mapa (obrigatório)</legend>
+   <p class="mut small" style="margin:0 0 6px">Toque no mapa para marcar o ponto ou arraste o alfinete. Serve para mostrar a vaga a quem mora perto e para conferir o check-in.</p>
+   <div class="brow" style="margin-bottom:8px"><button type="button" class="btn ghost" data-busca>Buscar o endereço no mapa</button><button type="button" class="btn ghost" data-geo>Estou no local agora</button></div>
+   <div class="mapa" data-mapa role="application" aria-label="Mapa para marcar o local do serviço"></div>
+   <p class="mut small" data-geotxt style="margin:6px 0 0">Nenhum ponto marcado ainda.</p></fieldset>
   <label>Forma de pagamento da diária<select name="pagamento"><option>PIX no fim do dia</option><option>Dinheiro no fim do dia</option><option>PIX no fim da semana</option></select></label>
   <fieldset style="border:0;padding:0;margin:0"><legend style="font-weight:600;margin-bottom:6px">Você oferece</legend><div class="chips">${['EPI fornecido', 'Almoço incluso', 'Transporte', 'Água e café'].map(x => `<label class="chip" style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" name="extras" value="${x}">${x}</label>`).join('')}</div></fieldset>
   <label>Informações complementares<textarea name="info" rows="3" placeholder="O que levar, roupa, ponto de encontro…"></textarea></label>
   <div class="note" data-cost></div><p class="err" data-err></p>
   <button class="btn full">Publicar vaga</button></form>`;
   const f = root.querySelector('[data-f]');
-  let lat = null, lng = null;
+  let lat = null, lng = null, mapaSel = null;
+  const txt = f.querySelector('[data-geotxt]');
+  seletorDeLocal(f.querySelector('[data-mapa]'), null, p => { lat = p.lat; lng = p.lng; if (!/encontrado|onde você está/.test(txt.textContent)) txt.textContent = 'Ponto marcado. Arraste o alfinete se precisar ajustar.'; })
+    .then(x => { mapaSel = x; }).catch(er => { txt.textContent = er.message; });
   const sel = () => [...f.querySelectorAll('[data-nday].on')].map(b => b.dataset.nday).sort();
   const custo = () => {
     const q = num(f.qtd.value), v = num(f.valor.value), d = sel().length;
@@ -258,11 +327,18 @@ function vNova(root, ctx) {
     const b = e.target.closest('[data-nday]');
     if (b) { b.classList.toggle('on'); b.setAttribute('aria-pressed', b.classList.contains('on')); custo(); return; }
     if (e.target.closest('[data-geo]')) {
-      const txt = f.querySelector('[data-geotxt]');
-      if (!navigator.geolocation) { txt.textContent = 'Seu navegador não permite localização.'; return; }
-      txt.textContent = 'Buscando localização…';
-      navigator.geolocation.getCurrentPosition(p => { lat = p.coords.latitude; lng = p.coords.longitude; txt.textContent = `Localização salva (precisão de ${Math.round(p.coords.accuracy)} m).`; },
-        () => { txt.textContent = 'Não foi possível pegar a localização. A vaga pode ser publicada sem ela.'; }, { enableHighAccuracy: true, timeout: 15000 });
+      txt.textContent = 'Buscando sua localização…';
+      minhaPosicao().then(p => { if (mapaSel) mapaSel.marcar(p.lat, p.lng, 17); txt.textContent = `Ponto marcado onde você está (precisão de ${p.precisao} m). Confira no mapa.`; })
+        .catch(er => { txt.textContent = er.message; });
+    }
+    if (e.target.closest('[data-busca]')) {
+      const end = [f.endereco.value.trim(), f.bairro.value.trim()].filter(Boolean).join(', ');
+      if (!end) { txt.textContent = 'Preencha o endereço e o bairro primeiro.'; return; }
+      txt.textContent = 'Procurando o endereço…';
+      buscarEndereco(end).then(p => {
+        if (p && mapaSel) { mapaSel.marcar(p.lat, p.lng, 17); txt.textContent = 'Endereço encontrado. Confira e, se precisar, arraste o alfinete para o ponto certo.'; }
+        else txt.textContent = 'Não achamos esse endereço. Toque no mapa para marcar o ponto.';
+      }).catch(() => { txt.textContent = 'A busca falhou. Toque no mapa para marcar o ponto.'; });
     }
   };
   f.oninput = custo;
@@ -276,6 +352,7 @@ function vNova(root, ctx) {
     if (!(num(f.valor.value) > 0)) E.push('Informe o valor da diária.');
     if (!f.hi.value || !f.hf.value) E.push('Informe o horário.');
     if (!f.endereco.value.trim() || !f.bairro.value.trim()) E.push('Informe endereço e bairro.');
+    if (lat == null || lng == null) E.push('Marque no mapa o local do serviço.');
     const err = f.querySelector('[data-err]');
     if (E.length) { err.innerHTML = E.map(u.esc).join('<br>'); return; }
     err.textContent = '';
@@ -311,6 +388,9 @@ async function vPerfil(root, ctx, novo) {
   </div>`}
   <h2>Dados do contratante</h2>
   <form class="form" novalidate data-f>
+   <div class="phead"><span data-lprev>${c.logo_path ? `<img class="logo lg" src="${u.esc(fotoUrl(c.logo_path))}" alt="Logo atual" width="72" height="72">` : `<span class="logo lg">${u.esc(u.ini(c.nome || 'Logo'))}</span>`}</span>
+    <label style="flex:1"><span data-llogo>${pf ? 'Foto ou logo (opcional)' : 'Logo da empresa (opcional)'}</span><input type="file" name="logo" accept="image/png,image/jpeg,image/webp"><span class="mut small" style="font-weight:400">Aparece nas suas vagas. PNG ou JPG, até 4 MB.</span></label></div>
+   ${c.logo_path ? '<button type="button" class="linkbtn" data-rmlogo style="justify-self:start">Remover logo</button>' : ''}
    <label>Tipo de cadastro<select name="tipo"><option value="pj"${pf ? '' : ' selected'}>Empresa (CNPJ)</option><option value="pf"${pf ? ' selected' : ''}>Pessoa física (CPF): casa, produtor rural, autônomo</option></select></label>
    <label><span data-lnome>${pf ? 'Nome completo' : 'Razão social'}</span><input name="nome" value="${u.esc(c.nome || '')}"></label>
    <label><span data-ldoc>${pf ? 'CPF' : 'CNPJ'}</span><input name="documento" value="${u.esc(c.documento ? (pf ? u.fmtCpf(c.documento) : fmtCnpj(c.documento)) : '')}" inputmode="numeric"></label>
@@ -321,7 +401,17 @@ async function vPerfil(root, ctx, novo) {
   ${novo ? '' : `<h2 style="margin-top:20px">Extrato</h2>${pags.length ? `<table class="stack"><thead><tr><th>Data</th><th>Descrição</th><th>Situação</th><th style="text-align:right">Valor</th></tr></thead><tbody>${pags.map(p => `<tr><td>${u.esc(dataBR(p.created_at))}</td><td>${u.esc(IX_PAG[p.tipo] || p.tipo)}</td><td>${u.esc(p.status === 'pago' ? 'Pago' : p.status === 'pendente' ? 'Aguardando PIX' : 'Cancelado')}</td><td style="text-align:right">${u.brl(p.valor)}</td></tr>`).join('')}<tr><td></td><td><b>Total pago</b></td><td></td><td style="text-align:right"><b>${u.brl(total)}</b></td></tr></tbody></table>` : `<p class="mut">Nenhum pagamento ainda.</p>`}`}`;
 
   const f = root.querySelector('[data-f]');
-  f.tipo.onchange = () => { const p = f.tipo.value === 'pf'; f.querySelector('[data-lnome]').textContent = p ? 'Nome completo' : 'Razão social'; f.querySelector('[data-ldoc]').textContent = p ? 'CPF' : 'CNPJ'; };
+  let logoNovo = null, logoRemover = false;
+  f.tipo.onchange = () => { const p = f.tipo.value === 'pf'; f.querySelector('[data-lnome]').textContent = p ? 'Nome completo' : 'Razão social'; f.querySelector('[data-ldoc]').textContent = p ? 'CPF' : 'CNPJ'; f.querySelector('[data-llogo]').textContent = p ? 'Foto ou logo (opcional)' : 'Logo da empresa (opcional)'; };
+  f.logo.onchange = () => {
+    const x = f.logo.files[0]; if (!x) return;
+    if (!/^image\//.test(x.type)) { u.toast('Escolha uma imagem.'); f.logo.value = ''; return; }
+    if (x.size > 4 * 1024 * 1024) { u.toast('Imagem muito grande (máximo 4 MB).'); f.logo.value = ''; return; }
+    logoNovo = x; logoRemover = false;
+    f.querySelector('[data-lprev]').innerHTML = `<img class="logo lg" src="${URL.createObjectURL(x)}" alt="Prévia do logo" width="72" height="72">`;
+  };
+  const rm = f.querySelector('[data-rmlogo]');
+  if (rm) rm.onclick = () => { logoNovo = null; logoRemover = true; f.logo.value = ''; f.querySelector('[data-lprev]').innerHTML = `<span class="logo lg">${u.esc(u.ini(f.nome.value || 'Logo'))}</span>`; rm.remove(); };
   f.oninput = e => {
     if (e.target.name === 'whatsapp') e.target.value = u.fmtWa(e.target.value);
     if (e.target.name === 'documento') e.target.value = f.tipo.value === 'pf' ? u.fmtCpf(e.target.value) : fmtCnpj(e.target.value);
@@ -339,7 +429,10 @@ async function vPerfil(root, ctx, novo) {
     err.textContent = '';
     const btn = f.querySelector('button:not([type=button])'); btn.disabled = true;
     try {
-      await ctx.rpc('salvar_contratante', { p: { tipo_doc: tipo, nome: f.nome.value.trim(), documento: doc, responsavel: f.responsavel.value.trim(), whatsapp: u.digits(f.whatsapp.value), endereco: f.endereco.value.trim(), lgpd_aceite_em: c.lgpd_aceite_em || new Date().toISOString() } });
+      const extra = {};
+      if (logoNovo) extra.logo_path = await upload('fotos', logoNovo);
+      else if (logoRemover) extra.logo_path = '';
+      await ctx.rpc('salvar_contratante', { p: { ...extra, tipo_doc: tipo, nome: f.nome.value.trim(), documento: doc, responsavel: f.responsavel.value.trim(), whatsapp: u.digits(f.whatsapp.value), endereco: f.endereco.value.trim(), lgpd_aceite_em: c.lgpd_aceite_em || new Date().toISOString() } });
       u.toast('Cadastro salvo.');
       await ctx.refresh();
     } catch (er) { err.textContent = er.message; btn.disabled = false; }

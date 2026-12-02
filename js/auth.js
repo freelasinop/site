@@ -106,7 +106,7 @@ function novaSenha(root, sb, go, onLogin) {
 export function renderTipo(root, { rpc, onLogin }) {
   const p = perfilDesejado();
   root.innerHTML = `<div class="auth"><h1>Como você vai usar o freelaSinop?</h1>
-  <p class="mut">Essa escolha não pode ser trocada depois. Para trabalhar e contratar, use dois e-mails diferentes.</p>
+  <p class="mut">Você pode trocar quando quiser pelo botão no topo da tela: quem faz freela também pode contratar.</p>
   <div class="choice">
     <button type="button" data-tipo="trabalhador" ${p === 'trabalhador' ? 'style="border-color:var(--acc)"' : ''}><b>Quero trabalhar</b><span class="mut">Encontre diárias em Sinop nos dias em que você está livre. Grátis.</span></button>
     <button type="button" data-tipo="contratante" ${p === 'contratante' ? 'style="border-color:var(--acc)"' : ''}><b>Quero contratar</b><span class="mut">Empresa (CNPJ) ou pessoa física (CPF): publique vagas e libere o contato de quem quiser.</span></button>
