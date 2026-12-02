@@ -5,6 +5,39 @@ export const brl = n => Number(n || 0).toLocaleString('pt-BR', { style: 'currenc
 export const digits = s => String(s ?? '').replace(/\D/g, '');
 export const words = t => (String(t ?? '').trim().match(/\S+/g) || []).length;
 
+// ---------- mensagens de erro: nunca mostrar inglês para o usuário ----------
+const ERROS = [
+  [/only request this (?:after|once every) (\d+) seconds?/i, m => `Por segurança, aguarde ${m[1]} segundos e tente de novo.`],
+  [/rate limit|too many requests|over_email_send_rate_limit|email rate/i, () => 'Muitas tentativas seguidas. Aguarde alguns minutos e tente de novo.'],
+  [/link is invalid or has expired|otp_expired|token has expired|expired/i, () => 'O link expirou ou já foi usado. Peça um novo.'],
+  [/invalid login credentials|invalid_credentials/i, () => 'E-mail ou senha incorretos.'],
+  [/email not confirmed/i, () => 'Confirme seu e-mail antes de entrar (veja a caixa de entrada e o spam).'],
+  [/already registered|already been registered|user_already_exists|email_exists/i, () => 'Este e-mail já tem conta. Use "Entrar" ou "Esqueci a senha".'],
+  [/password should be at least (\d+)/i, m => `A senha precisa ter pelo menos ${m[1]} caracteres.`],
+  [/password.*(weak|pwned|leaked|known to be)/i, () => 'Senha muito fraca ou já vazada na internet. Escolha outra.'],
+  [/password.*(contain|characters)/i, () => 'A senha precisa ter letras e números.'],
+  [/new password should be different/i, () => 'A nova senha precisa ser diferente da anterior.'],
+  [/invalid.*email|email.*invalid|unable to validate email/i, () => 'E-mail inválido. Confira se digitou certo.'],
+  [/auth session missing|jwt expired|invalid jwt|not authenticated|refresh token/i, () => 'Sua sessão expirou. Entre novamente.'],
+  [/signups? not allowed|signup is disabled/i, () => 'Cadastros temporariamente fechados. Tente mais tarde.'],
+  [/failed to fetch|networkerror|load failed|network request failed/i, () => 'Sem conexão. Verifique a internet e tente de novo.'],
+  [/payload too large|maximum allowed size|entity too large/i, () => 'Arquivo muito grande. Envie um menor (até 8 MB).'],
+  [/mime type|invalid_mime/i, () => 'Tipo de arquivo não aceito. Envie foto (JPG/PNG) ou PDF.'],
+  [/row-level security|permission denied|not authorized|unauthorized/i, () => 'Você não tem permissão para fazer isso.'],
+  [/could not find the function|schema cache/i, () => 'O sistema está sendo atualizado. Recarregue a página em instantes.'],
+  [/timeout|timed out/i, () => 'O servidor demorou para responder. Tente de novo.']
+];
+const PARECE_INGLES = /\b(the|is|are|was|were|has|have|be|not|of|to|for|with|this|that|you|your|must|should|unable|error|failed|invalid|cannot|could|please|request|something|went|wrong|happened|missing|required|found|already)\b/i;
+export function traduzErro(e) {
+  const msg = String((e && (e.message || e.error_description || e.msg)) || e || '').trim();
+  for (const [re, f] of ERROS) { const m = msg.match(re); if (m) return f(m); }
+  if (!msg || (PARECE_INGLES.test(msg) && !/[ãõçáéíóúâêô]/i.test(msg))) {
+    if (msg) console.warn('Erro original:', msg);
+    return 'Algo deu errado. Tente de novo em instantes.';
+  }
+  return msg;
+}
+
 // ---------- datas (sempre em horário local, formato YYYY-MM-DD) ----------
 const toDate = s => { const p = String(s).slice(0, 10).split('-').map(Number); return new Date(p[0], p[1] - 1, p[2]); };
 const isoD = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
@@ -136,6 +169,6 @@ export function confirmar(titulo, texto, ok = 'Confirmar') {
 // Liga um botão a uma ação assíncrona: desabilita enquanto roda e mostra erro no toast.
 export async function busy(btn, fn) {
   if (btn) btn.disabled = true;
-  try { return await fn(); } catch (e) { toast(e.message || 'Algo deu errado.'); }
+  try { return await fn(); } catch (e) { toast(traduzErro(e)); }
   finally { if (btn) btn.disabled = false; }
 }

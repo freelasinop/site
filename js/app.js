@@ -22,6 +22,13 @@ function lerHash() {
   const [path, q] = h.split('?');
   if (q) { const p = new URLSearchParams(q).get('perfil'); if (p) try { localStorage.setItem('fs-perfil', p); } catch (e) {} }
   // Link de recuperação de senha do Supabase chega como "#access_token=...&type=recovery"
+  // Link vencido ou já usado: "#error=access_denied&error_code=otp_expired&error_description=..."
+  if (/error_code=|error_description=/.test(h)) {
+    const p = new URLSearchParams(h.replace(/^.*?(error)/, '$1'));
+    setTimeout(() => ui.toast(ui.traduzErro(p.get('error_code') || p.get('error_description') || 'expired')), 300);
+    history.replaceState(null, '', location.pathname + '#entrar');
+    return 'entrar';
+  }
   if (/type=recovery/.test(h)) return 'nova-senha';
   if (/access_token=/.test(h)) return '';
   return path;
@@ -98,9 +105,9 @@ async function route() {
   } catch (e) {
     console.error(e);
     if (meu !== rendering) return;
-    view.innerHTML = ui.empty(`<b>Não foi possível carregar.</b><span>${ui.esc(e.message || 'Erro inesperado.')}</span><button class="btn" type="button" id="retry">Tentar de novo</button>`);
+    view.innerHTML = ui.empty(`<b>Não foi possível carregar.</b><span>${ui.esc(ui.traduzErro(e))}</span><button class="btn" type="button" id="retry">Tentar de novo</button>`);
     const r = view.querySelector('#retry'); if (r) r.addEventListener('click', () => route());
-    ui.toast(e.message || 'Erro inesperado.');
+    ui.toast(ui.traduzErro(e));
   }
 }
 

@@ -1,5 +1,5 @@
 // Telas de entrada: entrar, criar conta, esqueci a senha, nova senha e escolha do tipo de cadastro.
-import { esc, toast, busy } from './ui.js';
+import { esc, toast, busy, traduzErro } from './ui.js';
 
 const hero = (t, s) => `<div class="hero"><h1>${t}</h1><p>${s}</p></div>`;
 const perfilDesejado = () => { try { return localStorage.getItem('fs-perfil') || ''; } catch (e) { return ''; } };
@@ -28,7 +28,7 @@ function entrar(root, sb, go, onLogin) {
     if (!em || !pw) { er.textContent = 'Preencha e-mail e senha.'; return; }
     busy(root.querySelector('#ibtn'), async () => {
       const { error } = await sb.auth.signInWithPassword({ email: em, password: pw });
-      if (error) { er.textContent = /invalid/i.test(error.message) ? 'E-mail ou senha incorretos.' : /confirm/i.test(error.message) ? 'Confirme seu e-mail antes de entrar (veja a caixa de entrada e o spam).' : error.message; return; }
+      if (error) { er.textContent = /invalid/i.test(error.message) ? 'E-mail ou senha incorretos.' : traduzErro(error); return; }
       await onLogin();
     });
   });
@@ -55,7 +55,7 @@ function criar(root, sb, go) {
     if (!root.querySelector('#ut').checked) { er.textContent = 'É preciso aceitar os termos de uso e a política de privacidade.'; return; }
     busy(root.querySelector('#ubtn'), async () => {
       const { data, error } = await sb.auth.signUp({ email: em, password: p1, options: { emailRedirectTo: location.origin + '/app.html' } });
-      if (error) { er.textContent = /registered|exists/i.test(error.message) ? 'Este e-mail já tem conta. Use "Entrar" ou "Esqueci a senha".' : error.message; return; }
+      if (error) { er.textContent = traduzErro(error); return; }
       if (data && data.session) { go('#cadastro-tipo'); return; }
       root.innerHTML = `<div class="auth">${hero('Confira seu e-mail', 'Enviamos um link de confirmação.')}
         <p>Abra o e-mail enviado para <b>${esc(em)}</b> e clique no link para ativar a conta. Se não aparecer, olhe a caixa de spam.</p>
@@ -77,7 +77,7 @@ function esqueci(root, sb, go) {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) { root.querySelector('#rerr').textContent = 'Informe um e-mail válido.'; return; }
     busy(root.querySelector('#rbtn'), async () => {
       const { error } = await sb.auth.resetPasswordForEmail(em, { redirectTo: location.origin + '/app.html#nova-senha' });
-      if (error) { root.querySelector('#rerr').textContent = error.message; return; }
+      if (error) { root.querySelector('#rerr').textContent = traduzErro(error); return; }
       root.innerHTML = `<div class="auth">${hero('Link enviado', 'Confira seu e-mail (e o spam).')}<a class="btn full" href="#entrar">Voltar para entrar</a></div>`;
     });
   });
@@ -96,7 +96,7 @@ function novaSenha(root, sb, go, onLogin) {
     if (a !== b) { er.textContent = 'As senhas não conferem.'; return; }
     busy(root.querySelector('#nbtn'), async () => {
       const { error } = await sb.auth.updateUser({ password: a });
-      if (error) { er.textContent = /session|missing/i.test(error.message) ? 'O link expirou. Peça um novo em "Esqueci a senha".' : error.message; return; }
+      if (error) { er.textContent = /session|missing/i.test(error.message) ? 'O link expirou. Peça um novo em "Esqueci a senha".' : traduzErro(error); return; }
       toast('Senha alterada.'); history.replaceState(null, '', location.pathname); await onLogin();
     });
   });
