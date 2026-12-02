@@ -162,3 +162,14 @@ img.logo{object-fit:cover;background:#fff;border:1px solid var(--line)}
 .fileui-inp{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;pointer-events:none}
 .fileui{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-weight:400}
 .fileui .mut{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+/* v3: SOS, código de presença, sem internet */
+.sos{display:inline-block;justify-self:start;align-self:start;background:#C62828;color:#fff;font-weight:800;font-size:12px;letter-spacing:.3px;padding:4px 10px;border-radius:999px;margin-bottom:4px}
+.codigo{font:900 56px/1.1 'Aptos Display','Noto Sans',monospace;letter-spacing:6px;text-align:center;color:var(--brand);background:var(--bg);border:2px dashed var(--acc);border-radius:16px;padding:18px 8px;margin:10px 0}
+.semrede{position:sticky;top:0;z-index:50;background:#C62828;color:#fff;font-weight:700;font-size:14px;padding:8px 14px;text-align:center}
+.center{text-align:center}
+/* Mostrar/ocultar senha */
+.senha{position:relative;display:block}
+.senha input{width:100%;padding-right:84px}
+.olho{position:absolute;right:6px;top:50%;transform:translateY(-50%);min-height:36px;padding:0 10px;border:0;border-radius:8px;background:transparent;color:var(--brand);font-weight:700;font-size:14px;cursor:pointer}
+.olho:focus-visible{outline:2px solid var(--acc)}
+input::-ms-reveal{display:none}
