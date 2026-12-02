@@ -92,11 +92,20 @@ function cabecalho() {
   if (!user) { who.innerHTML = ''; return; }
   const nome = perfil?.dados?.nome || (perfil?.tipo === 'admin' ? 'Moderação' : user.email || '');
   const outro = perfil?.tipo === 'trabalhador' ? 'contratante' : perfil?.tipo === 'contratante' ? 'trabalhador' : null;
+  const modoBtn = (t, txt) => `<button class="${perfil.tipo === t ? 'on' : ''}" type="button" data-modo="${t}" aria-pressed="${perfil.tipo === t}">${txt}</button>`;
   who.innerHTML = `<b title="${ui.esc(nome)}">${ui.esc(String(nome).split(' ')[0])}</b>` +
-    (outro ? `<button class="btn ghost sm" id="trocar" type="button" title="Trocar de perfil">${outro === 'contratante' ? 'Quero contratar' : 'Quero trabalhar'}</button>` : '') +
-    (perfil?.moderador && perfil?.tipoReal ? `<button class="btn ghost sm" id="modo" type="button">Sair da moderação</button>`
-      : perfil?.moderador && perfil?.tipo !== 'admin' ? `<button class="btn ghost sm" id="modo" type="button">Moderação</button>` : '') +
+    (outro ? `<div class="modos" role="group" aria-label="Modo da conta">${modoBtn('trabalhador', 'Trabalhar')}${modoBtn('contratante', 'Contratar')}</div>` : '') +
+    (perfil?.tipoReal ? `<button class="btn ghost sm" id="modo" type="button">Sair da moderação</button>` : '') +
     `<button class="linkbtn" id="sair" type="button">Sair</button>`;
+  // Moderação fica no rodapé: só moderadores usam.
+  const foot = document.querySelector('.foot');
+  if (foot) {
+    let lk = foot.querySelector('#modlink');
+    const mostrar = perfil?.moderador && perfil?.tipo !== 'admin';
+    if (mostrar && !lk) { lk = document.createElement('button'); lk.type = 'button'; lk.id = 'modlink'; lk.className = 'linkbtn'; lk.textContent = 'Moderação'; foot.appendChild(lk);
+      lk.addEventListener('click', async () => { try { sessionStorage.setItem('fs-modo', 'mod'); } catch (e) {} await carregarPerfil(); cabecalho(); go('#a/'); }); }
+    if (!mostrar && lk) lk.remove();
+  }
   $('#sair').addEventListener('click', async () => {
     await sb.auth.signOut(); user = null; perfil = null; mod = null; modTipo = null; tabs.innerHTML = ''; go('#entrar');
   });
@@ -107,13 +116,18 @@ function cabecalho() {
     await carregarPerfil(); cabecalho();
     go('#' + PREFIX[perfil.tipo || 'admin'] + '/');
   });
-  const tr = $('#trocar');
-  if (tr) tr.addEventListener('click', () => ui.busy(tr, async () => {
+  who.querySelectorAll('[data-modo]').forEach(b => b.addEventListener('click', () => { if (b.dataset.modo !== perfil.tipo) trocarPara(b); }));
+
+}
+
+function trocarPara(b) {
+  const outro = b.dataset.modo;
+  return ui.busy(b, async () => {
     await rpc('definir_tipo', { p_tipo: outro });
     await carregarPerfil(); cabecalho();
     ui.toast(outro === 'contratante' ? 'Modo contratar: publique vagas e libere contatos.' : 'Modo trabalhar: veja as vagas perto de você.');
     go('#' + PREFIX[outro] + '/');
-  }));
+  });
 }
 
 async function onLogin() {
