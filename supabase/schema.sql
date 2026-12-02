@@ -175,6 +175,12 @@ alter table public.candidaturas add column if not exists checkin_recebido_em tim
 alter table public.candidaturas add column if not exists checkin_precisao_m int;
 alter table public.candidaturas add column if not exists checkin_codigo_ok boolean;
 alter table public.candidaturas add column if not exists checkin_relogio_dif_s int;
+-- Vaga alterada pelo contratante depois da candidatura: o trabalhador é avisado e pode desistir sem penalidade
+-- até o início da diária (ou tocar em "Continuo na vaga").
+alter table public.candidaturas add column if not exists alteracao_pendente boolean not null default false;
+alter table public.candidaturas add column if not exists alteracao_txt text;
+alter table public.candidaturas add column if not exists alteracao_em timestamptz;
+alter table public.vagas add column if not exists alterada_em timestamptz;
 -- sem_resposta: liberada e não confirmada em 12 h | ocorrencia: pedido de crédito em análise
 -- justificada: faltou com justificativa aceita | encerrada: pedido de crédito negado
 alter table public.candidaturas drop constraint if exists candidaturas_status_check;
@@ -785,7 +791,7 @@ begin
   ca := public._cand_do_trabalhador(p_cand);
   if ca.status not in ('liberada','confirmada') then raise exception 'Esta diária não está ativa.'; end if;
   ini := public._inicio_cand(ca.id);
-  if ca.status = 'liberada' or now() <= ini - interval '12 hours' then
+  if ca.status = 'liberada' or now() <= ini - interval '12 hours' or (ca.alteracao_pendente and now() < ini) then
     perform public._devolver(ca.id);
     update public.candidaturas set status = 'recusada' where id = ca.id returning * into ca;
     return to_jsonb(ca) || jsonb_build_object('resultado', 'sem_penalidade');
@@ -941,6 +947,94 @@ begin
   return to_jsonb(r);
 end $$;
 
+-- Editar vaga. Sem candidatos: muda livremente. Com candidatos: muda também, mas cada candidato ativo é avisado
+-- do que mudou e pode desistir sem penalidade (o contratante recebe o crédito de volta, como numa desistência comum).
+-- Não dá para editar depois que a vaga começou, nem tirar dias de quem já foi liberado/confirmado.
+create or replace function public.editar_vaga(p_vaga uuid, p jsonb) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare c public.contratantes; v public.vagas; r public.vagas; ds date[]; hi time; hf time; mud text[] := '{}';
+  txt text; n int := 0; ocup int; ca record; nd date[];
+begin
+  c := public._exigir_contratante();
+  select * into v from public.vagas where id = p_vaga and contratante_id = c.id for update;
+  if v.id is null then raise exception 'Vaga não encontrada.'; end if;
+  if v.status <> 'aberta' then raise exception 'Vaga encerrada não pode ser editada.'; end if;
+  if ((select min(d) from unnest(v.dias) d) + v.hora_inicio) <= public.agora_local() then
+    raise exception 'A vaga já começou e não pode mais ser editada. Encerre e publique uma nova, se precisar.';
+  end if;
+  select array_agg(distinct x::date order by x::date) into ds from jsonb_array_elements_text(coalesce(p->'dias', '[]'::jsonb)) x;
+  hi := coalesce(nullif(p->>'hora_inicio', ''), '07:00')::time;
+  hf := coalesce(nullif(p->>'hora_fim', ''), '17:00')::time;
+  if length(btrim(coalesce(p->>'funcao', ''))) < 2 then raise exception 'Diga o que a pessoa vai fazer.'; end if;
+  if ds is null then raise exception 'Escolha pelo menos um dia.'; end if;
+  if exists (select 1 from unnest(ds) d where d < public.hoje()) then raise exception 'Não é possível usar dias que já passaram.'; end if;
+  if public.hoje() = any(ds) and hi <= public.agora_local()::time then
+    raise exception 'Para hoje, o horário de início já passou. Escolha um horário mais tarde ou outro dia.';
+  end if;
+  if coalesce((p->>'valor_diaria')::numeric, 0) <= 0 then raise exception 'Informe o valor da diária.'; end if;
+  if nullif(btrim(p->>'endereco'), '') is null or nullif(btrim(p->>'bairro'), '') is null then
+    raise exception 'Informe endereço e bairro.';
+  end if;
+  if nullif(p->>'lat', '') is null or nullif(p->>'lng', '') is null then raise exception 'Marque no mapa o local do serviço.'; end if;
+  if exists (select 1 from public.candidaturas x cross join unnest(x.dias) d
+             where x.vaga_id = v.id and x.status in ('liberada','confirmada') and not d = any(ds)) then
+    raise exception 'Há trabalhador liberado ou confirmado em um dos dias que você tirou. Mantenha esse dia ou combine com ele a desistência.';
+  end if;
+  select count(*) into ocup from public.candidaturas x where x.vaga_id = v.id and x.status in ('liberada','confirmada');
+  if greatest(coalesce((p->>'qtd')::int, 1), 1) < ocup then
+    raise exception 'Você já tem % pessoa(s) liberada(s) ou confirmada(s). A quantidade não pode ser menor.', ocup;
+  end if;
+
+  if btrim(p->>'funcao') <> v.funcao then mud := mud || ('função: ' || btrim(p->>'funcao')); end if;
+  if ds <> v.dias then mud := mud || ('dias: ' || (select string_agg(to_char(d, 'DD/MM'), ', ') from unnest(ds) d)); end if;
+  if (p->>'valor_diaria')::numeric <> v.valor_diaria then
+    mud := mud || ('valor: R$ ' || replace(to_char((p->>'valor_diaria')::numeric, 'FM999G990D00'), '.', ',')); end if;
+  if hi <> v.hora_inicio or hf <> v.hora_fim then
+    mud := mud || ('horário: ' || to_char(hi, 'HH24:MI') || '–' || to_char(hf, 'HH24:MI')); end if;
+  if btrim(p->>'endereco') <> v.endereco or btrim(p->>'bairro') <> v.bairro
+     or public._dist_m((p->>'lat')::float8, (p->>'lng')::float8, coalesce(v.lat, 0), coalesce(v.lng, 0)) > 50 then
+    mud := mud || ('local: ' || btrim(p->>'endereco') || ' – ' || btrim(p->>'bairro')); end if;
+  if coalesce(p->>'pagamento', '') <> coalesce(v.pagamento, '') then mud := mud || ('pagamento: ' || coalesce(p->>'pagamento', '')); end if;
+  if public._jsonb_text_array(p->'extras') <> v.extras then mud := mud || 'o que é oferecido'::text; end if;
+  if coalesce(p->>'info', '') <> coalesce(v.info, '') then mud := mud || 'informações complementares'::text; end if;
+
+  update public.vagas set funcao = btrim(p->>'funcao'), dias = ds, valor_diaria = (p->>'valor_diaria')::numeric,
+    hora_inicio = hi, hora_fim = hf, endereco = btrim(p->>'endereco'), bairro = btrim(p->>'bairro'),
+    lat = (p->>'lat')::float8, lng = (p->>'lng')::float8, qtd = greatest(coalesce((p->>'qtd')::int, 1), 1),
+    pagamento = p->>'pagamento', extras = public._jsonb_text_array(p->'extras'), info = p->>'info',
+    alterada_em = case when cardinality(mud) > 0 then now() else alterada_em end
+  where id = v.id returning * into r;
+
+  if cardinality(mud) > 0 then
+    txt := array_to_string(mud, '; ');
+    for ca in select * from public.candidaturas x where x.vaga_id = v.id and x.status in ('enviada','liberada','confirmada') loop
+      select array_agg(d order by d) into nd from unnest(ca.dias) d where d = any(ds);
+      if nd is null then
+        -- candidatura ainda não liberada e todos os dias dela saíram da vaga: deixa de valer
+        update public.candidaturas set status = 'cancelada' where id = ca.id;
+        update public.pagamentos set status = 'cancelado' where candidatura_id = ca.id and status = 'pendente';
+      else
+        update public.candidaturas set dias = nd, alteracao_pendente = true, alteracao_em = now(),
+          alteracao_txt = case when ca.alteracao_pendente and ca.alteracao_txt is not null
+                               then ca.alteracao_txt || '; ' || txt else txt end
+        where id = ca.id;
+        n := n + 1;
+      end if;
+    end loop;
+  end if;
+  return to_jsonb(r) || jsonb_build_object('mudancas', mud, 'avisados', n);
+end $$;
+
+-- Trabalhador viu a alteração e continua na vaga (volta às regras normais de desistência).
+create or replace function public.ciente_alteracao(p_cand uuid) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare ca public.candidaturas;
+begin
+  ca := public._cand_do_trabalhador(p_cand);
+  update public.candidaturas set alteracao_pendente = false where id = ca.id returning * into ca;
+  return to_jsonb(ca);
+end $$;
+
 create or replace function public.candidatos_da_vaga(p_vaga uuid) returns setof jsonb
 language plpgsql stable security definer set search_path = public as $$
 declare c public.contratantes;
@@ -964,7 +1058,7 @@ begin
     where d between public.hoje() - 30 and public.hoje() + 30
   )
   select jsonb_build_object(
-    'cand_id', b.id, 'status', b.status, 'dias', b.dias,
+    'cand_id', b.id, 'status', b.status, 'dias', b.dias, 'alteracao_pendente', b.alteracao_pendente,
     'nome', case when b.status in ('enviada','dispensada') then
         split_part(btrim(b.t_nome), ' ', 1) ||
         case when position(' ' in btrim(b.t_nome)) > 0

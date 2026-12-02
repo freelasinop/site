@@ -564,6 +564,55 @@ select count(*) >= 1 as ok from admin_ocorrencias() \gset
 reset role;
 update profiles set moderador = false where id = :'W1';
 
+\echo '-- editar vaga'
+update contratantes set plano = 'mensal', plano_ate = public.hoje() + 30 where id = :'C1';
+select set_config('request.jwt.claim.sub', :'C1', false) as _sc \gset
+set role authenticated;
+select (criar_vaga(jsonb_build_object('funcao','Pintor','dias',jsonb_build_array(public.hoje()+10,public.hoje()+11),'valor_diaria',150,
+  'hora_inicio','07:00','hora_fim','17:00','endereco','Rua E, 5','bairro','Centro','lat',-11.87,'lng',-55.51)))->>'id' as ved \gset
+select (x->>'avisados')::int = 0 and jsonb_array_length(x->'mudancas') = 1 as ok from (select editar_vaga(:'ved', jsonb_build_object('funcao','Pintor','dias',jsonb_build_array(public.hoje()+10,public.hoje()+11),'valor_diaria',160,
+  'hora_inicio','07:00','hora_fim','17:00','endereco','Rua E, 5','bairro','Centro','lat',-11.87,'lng',-55.51)) x) s \gset
+\if :ok \echo 'ok editar vaga sem candidatos' \else \echo 'FALHOU editar sem candidatos' \q \endif
+reset role;
+select set_config('request.jwt.claim.sub', :'W1', false) as _sc \gset
+set role authenticated;
+select (candidatar(:'ved', array[public.hoje()+10, public.hoje()+11]))->>'id' as ced \gset
+reset role;
+select set_config('request.jwt.claim.sub', :'C1', false) as _sc \gset
+set role authenticated;
+select solicitar_liberacao(:'ced', false);
+reset role;
+select set_config('request.jwt.claim.sub', :'W1', false) as _sc \gset
+set role authenticated;
+select confirmar_presenca(:'ced');
+reset role;
+select set_config('request.jwt.claim.sub', :'C1', false) as _sc \gset
+set role authenticated;
+select pg_temp.espera_erro(format($q$select editar_vaga(%L, jsonb_build_object('funcao','Pintor','dias',jsonb_build_array(public.hoje()+10),'valor_diaria',160,'endereco','Rua E, 5','bairro','Centro','lat',-11.87,'lng',-55.51))$q$, :'ved'), 'tirou');
+select (editar_vaga(:'ved', jsonb_build_object('funcao','Pintor','dias',jsonb_build_array(public.hoje()+10,public.hoje()+11),'valor_diaria',200,
+  'hora_inicio','08:00','hora_fim','17:00','endereco','Rua E, 5','bairro','Centro','lat',-11.87,'lng',-55.51)))->>'avisados' = '1' as ok \gset
+\if :ok \echo 'ok editar vaga com confirmado avisa o trabalhador' \else \echo 'FALHOU aviso de alteração' \q \endif
+select (x->>'alteracao_pendente')::boolean as ok from candidatos_da_vaga(:'ved') x \gset
+\if :ok \echo 'ok contratante vê que o trabalhador foi avisado' \else \echo 'FALHOU alteracao_pendente no contratante' \q \endif
+reset role;
+select alteracao_txt like '%valor: R$ 200,00%' and alteracao_txt like '%horário: 08:00–17:00%' as ok from candidaturas where id = :'ced' \gset
+\if :ok \echo 'ok texto da alteração' \else \echo 'FALHOU texto da alteração' \q \endif
+-- diária em menos de 12 h: com a vaga alterada, a desistência é sem penalidade
+select extract(hour from public.agora_local()) < 21 as cedo \gset
+\if :cedo
+update vagas set dias = array[public.hoje()], hora_inicio = (public.agora_local() + interval '2 hours')::time where id = :'ved';
+update candidaturas set dias = array[public.hoje()] where id = :'ced';
+select set_config('request.jwt.claim.sub', :'W1', false) as _sc \gset
+set role authenticated;
+select (desistir(:'ced'))->>'resultado' = 'sem_penalidade' as ok \gset
+\if :ok \echo 'ok desistência sem penalidade após vaga alterada (< 12 h)' \else \echo 'FALHOU desistência por alteração' \q \endif
+reset role;
+\endif
+select set_config('request.jwt.claim.sub', :'W1', false) as _sc \gset
+set role authenticated;
+select pg_temp.espera_erro(format('select ciente_alteracao(%L)', gen_random_uuid()), 'não encontrada');
+reset role;
+
 \echo '-- anon não executa nada'
 select set_config('request.jwt.claim.sub', '', false) as _sc \gset
 set role anon;
