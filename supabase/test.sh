@@ -234,6 +234,19 @@ reset role;
 select (select desconto_prox from contratantes where id = :'C1') = 20 as ok \gset
 \if :ok \echo 'ok desistência no plano: desconto de 20' \else \echo 'FALHOU desconto_prox' \q \endif
 
+\echo '-- cancelar a renovação mantém o plano até plano_ate'
+select set_config('request.jwt.claim.sub', :'C1', false) as _sc \gset
+set role authenticated;
+select (cancelar_plano())->>'plano_renovar' = 'false' and preco_contato() = 0 as ok \gset
+\if :ok \echo 'ok plano continua valendo depois de cancelar a renovação' \else \echo 'FALHOU cancelar_plano' \q \endif
+reset role;
+update contratantes set plano_ate = current_date - 1 where id = :'C1';
+select set_config('request.jwt.claim.sub', :'C1', false) as _sc \gset
+set role authenticated;
+select preco_contato() > 0 as ok \gset
+\if :ok \echo 'ok plano vencido volta a cobrar' \else \echo 'FALHOU plano vencido' \q \endif
+reset role;
+
 \echo '-- crédito no avulso e limites'
 update contratantes set plano = 'avulso' where id = :'C1';
 select (select credito from contratantes where id = :'C1') = 0 as ok \gset
@@ -445,6 +458,22 @@ select confirmar_presenca(:'cand8');
 reset role;
 select (select status from candidaturas where id = :'cand9') = 'cancelada' and (select credito from contratantes where id = :'C2') = 10 as ok \gset
 \if :ok \echo 'ok candidatura do mesmo dia cancelada, nada cobrado' \else \echo 'FALHOU cancelar sobrepostas' \q \endif
+
+\echo '-- cancelar candidatura cancela o PIX pendente'
+select set_config('request.jwt.claim.sub', :'W1', false) as _sc \gset
+set role authenticated;
+select (candidatar(:'vaga5', array[current_date+6]))->>'id' as cand10 \gset
+reset role;
+select set_config('request.jwt.claim.sub', :'C2', false) as _sc \gset
+set role authenticated;
+select r->>'pagamento_id' as pag10 from solicitar_liberacao(:'cand10', false) r \gset
+reset role;
+select set_config('request.jwt.claim.sub', :'W1', false) as _sc \gset
+set role authenticated;
+select cancelar_candidatura(:'cand10');
+reset role;
+select (select status from pagamentos where id = :'pag10') = 'cancelado' as ok \gset
+\if :ok \echo 'ok PIX pendente cancelado junto com a candidatura' \else \echo 'FALHOU PIX pendente de candidatura cancelada' \q \endif
 
 \echo '-- anon não executa nada'
 select set_config('request.jwt.claim.sub', '', false) as _sc \gset

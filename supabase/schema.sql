@@ -104,6 +104,8 @@ create table if not exists public.contratantes (
   created_at timestamptz not null default now()
 );
 alter table public.contratantes add column if not exists logo_path text;
+-- false = contratante cancelou a renovação: o plano vale até plano_ate e depois volta sozinho para o avulso.
+alter table public.contratantes add column if not exists plano_renovar boolean not null default true;
 
 create table if not exists public.documentos_bonus (
   documento text primary key,
@@ -702,6 +704,8 @@ begin
   ca := public._cand_do_trabalhador(p_cand);
   if ca.status <> 'enviada' then raise exception 'Só dá para cancelar candidatura que ainda não foi liberada.'; end if;
   update public.candidaturas set status = 'cancelada' where id = ca.id returning * into ca;
+  -- PIX gerado e ainda não pago para este contato deixa de valer (como em dispensar)
+  update public.pagamentos set status = 'cancelado' where candidatura_id = ca.id and status = 'pendente';
   return to_jsonb(ca);
 end $$;
 
@@ -1037,12 +1041,13 @@ begin
   return jsonb_build_object('pagamento_id', pg.id, 'valor', pg.valor);
 end $$;
 
+-- Cancela a renovação: o que já foi pago continua valendo até plano_ate (plano_ativo() deixa de valer sozinho).
 create or replace function public.cancelar_plano() returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare r public.contratantes;
 begin
   perform public._exigir_contratante();
-  update public.contratantes set plano = 'avulso' where id = auth.uid() returning * into r;
+  update public.contratantes set plano_renovar = false where id = auth.uid() returning * into r;
   return to_jsonb(r);
 end $$;
 
@@ -1122,7 +1127,7 @@ begin
       update public.contratantes set credito = credito + pg.valor where id = c.id;
     end if;
   else
-    update public.contratantes set plano = 'mensal',
+    update public.contratantes set plano = 'mensal', plano_renovar = true,
       plano_ate = greatest(current_date, coalesce(plano_ate, current_date)) + 30
     where id = c.id;
   end if;
