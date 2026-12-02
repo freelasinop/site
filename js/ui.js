@@ -126,6 +126,26 @@ export function arquivoEmPortugues(inp) {
 }
 export function arquivosEmPortugues(raiz = document) { raiz.querySelectorAll('input[type=file]').forEach(arquivoEmPortugues); }
 
+// Campo de senha com botão "Mostrar/Ocultar" (o olho do navegador não aparece em todos os aparelhos).
+export function senhasComOlho(raiz = document) {
+  raiz.querySelectorAll('input[type=password]:not([data-olho]), input[data-olho="texto"]:not([data-olho-ok])').forEach(inp => {
+    if (inp.dataset.olhoOk) return;
+    inp.dataset.olho = 'senha'; inp.dataset.olhoOk = '1';
+    const caixa = document.createElement('span'); caixa.className = 'senha';
+    inp.parentNode.insertBefore(caixa, inp); caixa.appendChild(inp);
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'olho'; b.textContent = 'Mostrar'; b.setAttribute('aria-label', 'Mostrar senha'); b.setAttribute('aria-pressed', 'false');
+    b.addEventListener('click', () => {
+      const ver = inp.type === 'password';
+      inp.type = ver ? 'text' : 'password';
+      b.textContent = ver ? 'Ocultar' : 'Mostrar';
+      b.setAttribute('aria-label', ver ? 'Ocultar senha' : 'Mostrar senha'); b.setAttribute('aria-pressed', String(ver));
+      inp.focus();
+    });
+    caixa.appendChild(b);
+  });
+}
+
 // ---------- toast e modal ----------
 let tt;
 export function toast(msg) {

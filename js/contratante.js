@@ -1,6 +1,8 @@
 // freelaSinop – telas do contratante (empresa CNPJ ou pessoa física CPF)
 import { fotoUrl, upload } from './sb.js';
 import { seletorDeLocal, buscarEndereco, minhaPosicao } from './mapa.js';
+import { codigoPresenca, segundosParaTrocar, guardarSegredos, segredosGuardados } from './codigo.js';
+import { ehErroDeRede } from './offline.js';
 
 export const abas = [['vagas', 'Minhas vagas'], ['nova', 'Nova vaga'], ['perfil', 'Cadastro e plano']];
 
@@ -38,8 +40,12 @@ async function vVagas(root, ctx) {
   root.innerHTML = u.spinner();
   let preco, vagas, c;
   try { [preco, vagas, c] = await Promise.all([ctx.rpc('preco_contato'), ctx.rpc('minhas_vagas'), atualizarDados(ctx)]); }
-  catch (e) { root.innerHTML = `<p class="err">${u.esc(e.message)}</p>`; return; }
+  catch (e) {
+    if (ehErroDeRede(e)) return vagasSemInternet(root, ctx);
+    root.innerHTML = `<p class="err">${u.esc(e.message)}</p>`; return;
+  }
   vagas = vagas || [];
+  guardarSegredos(vagas);
   preco = num(preco);
   const pl = isPlano(c), lim = LIM[pl ? 'mensal' : 'avulso'];
   const at = vagas.filter(ativa).length;
@@ -67,10 +73,11 @@ function stat(u, v, t) { return `<div class="stat"><b>${u.esc(v)}</b><span>${u.e
 
 function vagaItem(u, v) {
   const op = aberta === v.id, enc = !ativa(v);
-  return `<div class="item"><div class="ih"><b>${u.esc(v.funcao)}</b><span class="price sm">${u.brl(v.valor_diaria)}</span></div>
+  return `<div class="item">${v.sos ? `<span class="sos">SOS · serviço imediato</span>` : ''}<div class="ih"><b>${u.esc(v.funcao)}</b><span class="price sm">${u.brl(v.valor_diaria)}</span></div>
   <div class="mut">${u.esc(String(v.hora_inicio || '').slice(0, 5))}–${u.esc(String(v.hora_fim || '').slice(0, 5))} · ${u.esc(v.bairro)} · ${num(v.n_confirmados)}/${num(v.qtd)} confirmados${enc ? ' · encerrada' : ''}</div>
   ${u.daysChips(v.dias || [], new Set())}
   <div class="brow"><button class="btn ghost" data-act="toggle" data-id="${u.esc(v.id)}" aria-expanded="${op}">${op ? 'Fechar' : 'Candidatos'} (${num(v.n_candidatos)})${num(v.n_novos) && !op ? ` · ${num(v.n_novos)} novo` : ''}</button>
+  ${!enc && num(v.n_confirmados) ? `<button class="btn dark" data-act="codigo" data-id="${u.esc(v.id)}">Código de presença</button>` : ''}
   ${!enc ? `<button class="btn ghost" data-act="encerrar" data-id="${u.esc(v.id)}">Encerrar vaga</button>` : ''}</div>
   <div id="cands-${u.esc(v.id)}">${op ? u.spinner() : ''}</div></div>`;
 }
@@ -105,11 +112,11 @@ function candCard(u, ctx, a, preco) {
     ${comecou ? `<div class="brow"><button class="btn dark" data-act="presenca" data-id="${id}">Compareceu</button><button class="btn ghost" data-act="credito" data-motivo="sem_resposta" data-id="${id}" data-nome="${u.esc(a.nome)}">Não respondeu: pedir crédito</button></div>` : ''}`;
   if (a.status === 'sem_resposta')
     act += `<p class="note warn">${wTxt}Não confirmou em 12 h. Se a pessoa não respondeu suas mensagens e ligações, peça o crédito anexando os prints. Ela tem 48 h para se explicar; comprovado, conta como falta para ela.</p>
-    <div class="brow"><button class="btn" data-act="credito" data-motivo="sem_resposta" data-id="${id}" data-nome="${u.esc(a.nome)}">Pedir crédito</button><button class="btn ghost" data-act="presenca" data-id="${id}">Ela foi trabalhar</button></div>`;
+    <div class="brow"><button class="btn" data-act="credito" data-motivo="sem_resposta" data-id="${id}" data-nome="${u.esc(a.nome)}">Pedir crédito</button>${comecou ? `<button class="btn ghost" data-act="presenca" data-id="${id}">Ela foi trabalhar</button>` : ''}</div>`;
   if (a.status === 'confirmada')
-    act += `<p class="note">${wTxt}${a.checkin_em ? `Check-in às <b>${u.esc(hora(a.checkin_em))}</b>${a.checkin_dist_m != null ? `, a ${num(a.checkin_dist_m)} m do local` : ''}` : 'Sem check-in ainda'}</p>
-    <div class="brow"><button class="btn dark" data-act="presenca" data-id="${id}">Compareceu</button>${comecou ? `<button class="btn ghost" data-act="credito" data-motivo="faltou" data-id="${id}" data-nome="${u.esc(a.nome)}" data-ck="${a.checkin_em ? u.esc(hora(a.checkin_em)) : ''}">Faltou: pedir crédito</button>` : ''}</div>
-    ${comecou ? '' : `<p class="mut small">Se a pessoa faltar, o pedido de crédito fica disponível a partir do horário de início.</p>`}`;
+    act += `<p class="note">${wTxt}${ckTxt(u, a)}</p>
+    ${comecou ? `<div class="brow"><button class="btn dark" data-act="presenca" data-id="${id}">Compareceu</button><button class="btn ghost" data-act="credito" data-motivo="faltou" data-id="${id}" data-nome="${u.esc(a.nome)}" data-ck="${a.checkin_em ? u.esc(hora(a.checkin_em)) : ''}">Faltou: pedir crédito</button></div>`
+      : `<p class="mut small">Os botões "Compareceu" e "Faltou" aparecem no horário de início (${u.esc(u.dataHora(ini))}). Quando a pessoa chegar, mostre o <b>Código de presença</b> da vaga para ela fazer o check-in.</p>`}`;
   if (a.status === 'ocorrencia' && oc) {
     const quem = oc.aberta_por === 'trabalhador'
       ? 'A pessoa desmarcou com menos de 12 h e enviou uma justificativa. A moderação analisa: aceita, você recebe o crédito e ela não é negativada; recusada, conta como falta e você também recebe o crédito.'
@@ -121,7 +128,9 @@ function candCard(u, ctx, a, preco) {
   if (a.status === 'justificada') act += `<p class="note">Falta justificada: você recebeu ${credTxt}. A pessoa não foi negativada.</p>`;
   if (a.status === 'encerrada') act += `<p class="note">Pedido de crédito negado pela moderação${oc && oc.decisao_obs ? ': ' + u.esc(oc.decisao_obs) : '.'}</p>`;
   if (a.status === 'concluida')
-    act += a.aval_contr ? `<p class="mut">Você já avaliou.</p>` : `<button class="btn" data-act="avaliar" data-id="${id}" data-nome="${u.esc(a.nome)}">Avaliar trabalhador</button>`;
+    act += (a.aval_contr ? `<p class="mut">Você já avaliou.</p>` : `<button class="btn" data-act="avaliar" data-id="${id}" data-nome="${u.esc(a.nome)}">Avaliar trabalhador</button>`)
+      + (!a.aval_contr && a.concluida_em && Date.now() - new Date(a.concluida_em) < 12 * 36e5
+        ? `<p class="mut small">Marcou "Compareceu" por engano? <button class="linkbtn" data-act="desfazer" data-id="${id}">Desfazer</button> (até 12 h, antes de avaliar)</p>` : '');
   if (a.status === 'contestada') act += `<p class="mut">Falta contestada: a moderação está analisando.</p>`;
   const tag = a.status === 'enviada' ? 't-enviada-e' : 't-' + a.status;
   return `<div class="cand">${u.avatar(a.nome || '?', fotoUrl(a.foto_path), 52)}<div class="cb">
@@ -132,12 +141,25 @@ function candCard(u, ctx, a, preco) {
   ${u.daysChips(a.dias || [], new Set())}${act}</div></div>`;
 }
 
+// Resumo do check-in para o contratante (inclui se foi feito sem internet e se o código conferiu).
+function ckTxt(u, a) {
+  if (!a.checkin_em) return 'Sem check-in ainda';
+  let t = `Check-in às <b>${u.esc(hora(a.checkin_em))}</b>`;
+  if (a.checkin_dist_m != null) t += `, a ${num(a.checkin_dist_m)} m do local`;
+  if (a.checkin_codigo_ok === true) t += ' · <b>código de presença conferido</b>';
+  if (a.checkin_codigo_ok === false) t += ' · código de presença não conferiu';
+  if (a.checkin_offline) t += ` · feito sem internet, enviado às ${u.esc(hora(a.checkin_recebido_em))}`;
+  if (a.checkin_relogio_dif_s != null && Math.abs(a.checkin_relogio_dif_s) > 300) t += ' · atenção: o relógio do aparelho estava diferente';
+  return t;
+}
+
 const hora = ts => { try { const d = new Date(ts); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); } catch { return ''; } };
 
 async function acaoVagas(e, root, ctx, preco) {
   const t = e.target.closest('[data-act]'); if (!t) return;
   const u = ctx.ui, act = t.dataset.act, id = t.dataset.id;
   const reload = () => vVagas(root, ctx);
+  if (act === 'codigo') return mostrarCodigo(u, id);
   try {
     if (act === 'go') return ctx.go(t.dataset.h);
     if (act === 'assinar') return assinarPlano(ctx, () => ctx.refresh());
@@ -150,7 +172,14 @@ async function acaoVagas(e, root, ctx, preco) {
     }
     if (act === 'liberar') return liberar(ctx, id, preco, reload);
     if (act === 'dispensar') { await ctx.rpc('dispensar', { p_cand: id }); u.toast('Candidato dispensado.'); return reload(); }
+    if (act === 'desfazer') {
+      if (!await u.confirmar('Desfazer "Compareceu"?', 'A diária volta para "Confirmado" e você poderá informar a falta (pedir crédito).', 'Desfazer')) return;
+      await ctx.rpc('desfazer_presenca', { p_cand: id });
+      u.toast('Presença desfeita.'); return reload();
+    }
     if (act === 'presenca') {
+      const nome0 = t.closest('.cand')?.querySelector('.ih b')?.textContent || 'o trabalhador';
+      if (!await u.confirmar('Confirmar presença?', `${u.esc(nome0)} compareceu e trabalhou?`, 'Sim, compareceu')) return;
       await ctx.rpc('registrar_presenca', { p_cand: id });
       u.toast('Presença registrada.');
       const nome = t.closest('.cand')?.querySelector('.ih b')?.textContent || 'o trabalhador';
@@ -298,7 +327,7 @@ export async function pagar(ctx, pagamentoId, valor, aoPagar) {
 
 /* ---------------- Nova vaga ---------------- */
 function vNova(root, ctx) {
-  const u = ctx.ui, dias = u.proximosDias(14);
+  const u = ctx.ui, dias = u.proximosDias(14, false);
   root.innerHTML = `<h2>Nova vaga</h2><form class="form" novalidate data-f>
   <label>O que a pessoa vai fazer<input name="funcao" list="dl-funcoes" placeholder="Ex.: Servente de obra" autocomplete="off"></label>
   <datalist id="dl-funcoes">${FUNCOES.map(f => `<option value="${u.esc(f)}">`).join('')}</datalist>
@@ -464,3 +493,39 @@ function fmtCnpj(v) {
   return s.replace(/^(\d{2})(\d)/, '$1.$2').replace(/^(\d{2})\.(\d{3})(\d)/, '$1.$2.$3').replace(/\.(\d{3})(\d)/, '.$1/$2').replace(/(\d{4})(\d)/, '$1-$2');
 }
 function dataBR(ts) { try { const d = new Date(ts); return d.toLocaleDateString('pt-BR'); } catch { return ''; } }
+
+/* ---------------- Código de presença (funciona sem internet) ---------------- */
+function mostrarCodigo(u, vagaId) {
+  const g = segredosGuardados()[vagaId];
+  if (!g) { u.toast('Abra "Minhas vagas" com internet uma vez para liberar o código neste aparelho.'); return; }
+  const box = u.openModal(`<h3>Código de presença</h3><p class="mut">${u.esc(g.f)}</p>
+    <div class="codigo" data-cod aria-live="polite">······</div>
+    <p class="mut center small" data-seg></p>
+    <p class="note">Mostre este código para o trabalhador quando ele chegar. Ele digita no check-in e isso prova que esteve com você neste horário, <b>mesmo sem internet</b> (no seu aparelho e no dele). O código muda a cada 5 minutos.</p>
+    <div class="mact"><button class="btn" data-close>Fechar</button></div>`);
+  const el = box.querySelector('[data-cod]'), seg = box.querySelector('[data-seg]');
+  let ultimo = '';
+  const tick = async () => {
+    if (!box.isConnected) { clearInterval(t); return; }
+    const c = await codigoPresenca(g.s);
+    if (c !== ultimo) { ultimo = c; el.textContent = c.slice(0, 3) + ' ' + c.slice(3); }
+    const s = segundosParaTrocar();
+    seg.textContent = `Muda em ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  };
+  const t = setInterval(tick, 1000); tick();
+}
+
+function vagasSemInternet(root, ctx) {
+  const u = ctx.ui, g = segredosGuardados(), ids = Object.keys(g);
+  root.innerHTML = `<p class="note warn"><b>Sem internet.</b> Você ainda pode mostrar o código de presença das suas vagas para o trabalhador fazer o check-in.</p>` +
+    (ids.length ? ids.map(id => `<div class="item"><div class="ih"><b>${u.esc(g[id].f)}</b></div>
+      <div class="mut">${u.esc((g[id].d || []).map(u.lbl).join(', '))}${g[id].h ? ' · ' + u.esc(g[id].h) : ''}</div>
+      <button class="btn dark" data-cod="${u.esc(id)}">Código de presença</button></div>`).join('')
+      : u.empty('Nenhuma vaga guardada neste aparelho. Abra "Minhas vagas" com internet uma vez.')) +
+    `<button class="btn ghost full" data-recarregar style="margin-top:12px">Tentar de novo</button>`;
+  root.onclick = e => {
+    const b = e.target.closest('[data-cod]'); if (b) return mostrarCodigo(u, b.dataset.cod);
+    if (e.target.closest('[data-recarregar]')) vVagas(root, ctx);
+  };
+}
+

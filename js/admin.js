@@ -51,7 +51,12 @@ function ocItem(u, d) {
   <p class="note"><b>${u.esc(MOT[d.motivo] || d.motivo)}</b> · aberto por ${d.aberta_por === 'trabalhador' ? 'trabalhador' : 'contratante'} em ${u.esc(dataHora(d.created_at))}</p>
   <dl class="kv">
    <dt>Liberado</dt><dd>${u.esc(dataHora(d.liberada_em)) || '–'}${d.confirmada_em ? ' · confirmou ' + u.esc(dataHora(d.confirmada_em)) : ' · não confirmou no app'}</dd>
-   <dt>Check-in</dt><dd>${d.checkin_em ? u.esc(dataHora(d.checkin_em)) + (d.checkin_dist_m != null ? ` · ${num(d.checkin_dist_m)} m do local` : '') : 'Não fez'}</dd>
+   <dt>Check-in</dt><dd>${d.checkin_em ? u.esc(dataHora(d.checkin_em)) + (d.checkin_dist_m != null ? ` · ${num(d.checkin_dist_m)} m do local` : '')
+     + (d.checkin_precisao_m != null ? ` (GPS ±${num(d.checkin_precisao_m)} m)` : '')
+     + (d.checkin_codigo_ok === true ? ' · <b>código de presença conferido</b>' : d.checkin_codigo_ok === false ? ' · <b>código NÃO conferiu</b>' : ' · sem código')
+     + (d.checkin_offline ? ` · feito sem internet, recebido ${u.esc(dataHora(d.checkin_recebido_em))}` : '')
+     + (d.checkin_relogio_dif_s != null ? ` · relógio do aparelho ${Math.abs(d.checkin_relogio_dif_s) > 300 ? '<b>diferente em ' + Math.round(Math.abs(d.checkin_relogio_dif_s) / 60) + ' min</b>' : 'certo'}` : '')
+     : 'Não fez'}</dd>
    <dt>Contratante</dt><dd>${u.esc(d.contratante_texto || '–')}<br><span class="small" data-provas="${u.esc(JSON.stringify(provC))}">${provC.length ? 'Carregando…' : 'Nenhum anexo.'}</span><br><span class="mut small">${u.esc(u.fmtWa(d.contratante_whatsapp || ''))} · nota ${num(d.contratante_nota || 5).toFixed(1).replace('.', ',')} · ${num(d.contratante_strikes)} ocorr.</span></dd>
    <dt>Trabalhador</dt><dd>${resp ? `<b>${resp}</b> em ${u.esc(dataHora(d.respondida_em))}: ${u.esc(d.trabalhador_texto || '')}` : ab ? `Ainda não respondeu (prazo ${u.esc(dataHora(d.prazo_resposta))})` : 'Não respondeu'}<br><span class="small" data-provas="${u.esc(JSON.stringify(provT))}">${provT.length ? 'Carregando…' : 'Nenhum anexo.'}</span><br><span class="mut small">${u.esc(u.fmtWa(d.trabalhador_whatsapp || ''))} · ${num(d.trabalhador_presencas)} diárias · ${num(d.trabalhador_faltas)} falta(s) · ${num(d.trabalhador_strikes)} ocorr.</span></dd>
    ${d.decisao_obs ? `<dt>Decisão</dt><dd>${u.esc(d.decisao_obs)}${d.automatica ? ' (automática)' : ''}</dd>` : ''}

@@ -1,6 +1,7 @@
 // Telas do trabalhador: lista de vagas (com raio de distância), minhas diárias e cadastro.
 import { fotoUrl, upload } from './sb.js';
 import { minhaPosicao } from './mapa.js';
+import { salvarCache, lerCache, ehErroDeRede, guardarCheckin, checkinPendente, comprimirFoto, sincronizarCheckins, descartarCheckin } from './offline.js';
 
 export const abas = [['vagas', 'Vagas'], ['minhas', 'Minhas diárias'], ['perfil', 'Meu cadastro']];
 
@@ -51,7 +52,7 @@ async function vagas(root, ctx) {
     return;
   }
   if (!S.posTentou) { root.innerHTML = ui.spinner() + '<p class="mut center">Buscando vagas perto de você…</p>'; await pegarPosicao(); }
-  const dias = ui.proximosDias(14);
+  const dias = ui.proximosDias(14, false);
   const ocup = new Set((await rpc('dias_ocupados') || []).map(dia));
   if (!S.sel) S.sel = new Set(dias.filter(d => !ocup.has(d)));
   for (const d of [...S.sel]) if (!dias.includes(d) || ocup.has(d)) S.sel.delete(d);
@@ -111,6 +112,7 @@ function card(v, ui, ocup) {
     <div class="vtop">${logo}<div><b>${ui.esc(v.contratante_nome)}</b>
       <span class="mut small">${ui.stars(v.contratante_nota)} ${Number(v.contratante_nota || 5).toFixed(1).replace('.', ',')} · ${Number(v.contratante_n || 0)} avaliação(ões)${v.contratante_pf ? ' · Pessoa física' : ''}</span>
       ${v.contratante_plano ? '<span class="selo">Contratante Plano · contrata com frequência</span>' : ''}</div></div>
+    ${v.sos ? `<span class="sos" title="Serviço imediato">SOS · serviço imediato, começa ${ui.esc(quandoComeca(v.proximo_inicio))}</span>` : ''}
     <div class="ih"><h3>${ui.esc(v.funcao)}</h3><div class="price sm">${ui.brl(v.valor_diaria)}<small>/dia</small></div></div>
     <div class="mut">${v.dist_km != null ? `<b class="dist">${km(v.dist_km)}</b> · ` : ''}${ui.esc(v.bairro || '')} · ${ui.esc(ui.hora(v.hora_inicio))} às ${ui.esc(ui.hora(v.hora_fim))}</div>
     <div class="chips" role="group" aria-label="Dias que você quer">${vd.map(d => { const on = S.sel.has(d); return `<button type="button" class="chip pick ${on ? 'on' : ''}" data-vd="${ui.esc(v.id)}" data-d="${d}" aria-pressed="${on}">${ui.esc(ui.lbl(d))}</button>`; }).join('')}</div>
@@ -120,16 +122,36 @@ function card(v, ui, ocup) {
     <button class="btn full" type="button" data-quero="${ui.esc(v.id)}">Quero essa vaga</button></article>`;
 }
 
+function quandoComeca(iso) {
+  if (!iso) return 'em breve';
+  const d = new Date(iso), h = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  const hoje = new Date(); const am = new Date(); am.setDate(am.getDate() + 1);
+  if (d.toDateString() === hoje.toDateString()) return 'hoje às ' + h;
+  if (d.toDateString() === am.toDateString()) return 'amanhã às ' + h;
+  return d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) + ' às ' + h;
+}
+
 // ---------------- MINHAS DIÁRIAS ----------------
 const ocAguardaMim = a => a.status === 'ocorrencia' && a.ocorrencia && a.ocorrencia.status === 'aberta' && a.ocorrencia.aberta_por === 'contratante' && !a.ocorrencia.respondida_em;
 const precisaAcao = a => a.status === 'liberada' || ocAguardaMim(a) || (a.status === 'concluida' && !a.aval_trab) || (a.status === 'confirmada' && !a.checkin_em);
 
 async function minhas(root, ctx) {
   const { ui, rpc } = ctx;
-  const L = (await rpc('minhas_candidaturas') || []).slice()
+  let lista, offline = null;
+  try {
+    lista = await rpc('minhas_candidaturas') || [];
+    salvarCache('minhas-' + ctx.user.id, lista);
+  } catch (e) {
+    const c = ehErroDeRede(e) ? lerCache('minhas-' + ctx.user.id) : null;
+    if (!c) throw e;
+    lista = c.v || []; offline = c.em;
+  }
+  const L = lista.slice()
     .sort((x, y) => (precisaAcao(y) - precisaAcao(x)) || ((ORD[x.status] ?? 20) - (ORD[y.status] ?? 20)) || String((y.dias || [])[0]).localeCompare(String((x.dias || [])[0])));
   if (!L.length) { root.innerHTML = ui.empty('<b>Você ainda não se candidatou</b><span>Vá em Vagas, veja as oportunidades perto de você e toque em "Quero essa vaga".</span><a class="btn" href="#t/vagas">Ver vagas</a>'); return; }
-  root.innerHTML = '<h2>Minhas diárias</h2>' + L.map(a => item(a, ui)).join('');
+  root.innerHTML = '<h2>Minhas diárias</h2>' +
+    (offline ? `<p class="note warn">Sem internet: mostrando o que estava salvo no aparelho (${ui.esc(ui.dataHora(new Date(offline)))}). O check-in funciona mesmo assim.</p>` : '') +
+    L.map(a => item(a, ui, offline)).join('');
   root.querySelectorAll('[data-act]').forEach(b => b.addEventListener('click', () => {
     const a = L.find(x => x.id === b.dataset.id); if (a) ACT[b.dataset.act](a, b, root, ctx);
   }));
@@ -137,16 +159,21 @@ async function minhas(root, ctx) {
 
 const MOTIVO_TXT = { sem_resposta: 'informou que você não respondeu depois que ele liberou seu contato', faltou: 'informou que você confirmou e não foi', desmarcou: 'recebeu seu aviso de que não ia' };
 
-function item(a, ui) {
+function item(a, ui, offline) {
   const v = a.vaga || {}, st = a.status, oc = a.ocorrencia; let act = '';
   const wa = a.contratante_whatsapp ? `<a class="btn wa" href="${ui.esc(ui.waLink(a.contratante_whatsapp, `Olá! Sou do freelaSinop, sobre a vaga de ${v.funcao || ''}.`))}" target="_blank" rel="noopener">Chamar no WhatsApp</a>` : '';
   if (st === 'enviada') act = `<p class="note">O contratante recebeu seu perfil (sem CPF e sem endereço). Se ele liberar seu contato, a diária aparece aqui para você confirmar.</p><button class="btn ghost" type="button" data-act="cancelar" data-id="${ui.esc(a.id)}">Cancelar candidatura</button>`;
   if (st === 'liberada') act = `<p class="note">O contratante quer você e vai chamar no WhatsApp. <b>Confirme em até 12 h.</b> Se não confirmar nem responder, ele pode pedir crédito e isso pode contar como falta.${a.contratante_whatsapp ? ` WhatsApp: <b>${ui.esc(ui.fmtWa(a.contratante_whatsapp))}</b>` : ''}</p><div class="brow"><button class="btn" type="button" data-act="confirmar" data-id="${ui.esc(a.id)}">Confirmo presença</button><button class="btn ghost" type="button" data-act="desistir" data-id="${ui.esc(a.id)}">Não posso</button></div>${wa}`;
-  if (st === 'confirmada') act = (a.checkin_em
-    ? `<p class="note">Check-in feito em <b>${ui.esc(ui.dataHora(a.checkin_em))}</b>${a.checkin_dist_m != null ? `, a ${Number(a.checkin_dist_m)} m do local` : ''}. Aguardando o contratante registrar a presença.</p>`
+  const pend = checkinPendente(a.id);
+  if (pend && (st === 'confirmada' || st === 'ocorrencia')) {
+    act = pend.erro
+      ? `<p class="note warn">O check-in guardado no aparelho (${ui.esc(ui.dataHora(pend.quando))}) não foi aceito: ${ui.esc(pend.erro)}</p><button class="btn ghost" type="button" data-act="descartar" data-id="${ui.esc(a.id)}">Descartar e fazer de novo</button>`
+      : `<p class="note"><b>Check-in guardado no aparelho às ${ui.esc(ui.dataHora(pend.quando))}</b>${pend.codigo ? ' com o código do contratante' : ''}. Ele é enviado sozinho quando a internet voltar: não limpe os dados do navegador até lá.</p>${navigator.onLine ? `<button class="btn ghost" type="button" data-act="enviarpend" data-id="${ui.esc(a.id)}">Enviar agora</button>` : ''}`;
+  } else if (st === 'confirmada') act = (a.checkin_em
+    ? `<p class="note">Check-in feito em <b>${ui.esc(ui.dataHora(a.checkin_em))}</b>${a.checkin_dist_m != null ? `, a ${Number(a.checkin_dist_m)} m do local` : ''}${a.checkin_offline ? ' (sem internet, enviado depois)' : ''}. Aguardando o contratante registrar a presença.</p>`
     : `<p class="note">Local: ${ui.esc(v.endereco || '')}${v.bairro ? ' – ' + ui.esc(v.bairro) : ''}. No dia, faça o check-in ao chegar: é a sua prova de presença.</p><div class="brow"><button class="btn dark" type="button" data-act="checkin" data-id="${ui.esc(a.id)}">Fazer check-in no local</button><button class="btn ghost" type="button" data-act="desistir" data-id="${ui.esc(a.id)}">Não vou poder ir</button></div>`) + wa;
   if (st === 'sem_resposta') act = `<p class="note warn">Você não confirmou em 12 h. O contratante pode pedir o crédito com provas. Se ficar comprovado que você não respondeu, conta como falta.</p>${wa}`;
-  if (st === 'ocorrencia' && oc) {
+  if (st === 'ocorrencia' && oc && !pend) {
     if (ocAguardaMim(a)) act = `<p class="note warn">O contratante ${ui.esc(MOTIVO_TXT[oc.motivo] || 'abriu um pedido de crédito')}. <b>Responda até ${ui.esc(ui.dataHora(oc.prazo_resposta))}</b>: sem resposta, conta como falta. Se teve um motivo (atestado, emergência), envie a prova: falta justificada não negativa você.</p><button class="btn" type="button" data-act="responder" data-id="${ui.esc(a.id)}">Responder</button>`;
     else act = '<p class="note">Em análise pela moderação (até 72 h). Nenhuma punição até a decisão.</p>';
   }
@@ -155,6 +182,10 @@ function item(a, ui) {
   if (st === 'encerrada') act = '<p class="note">O pedido de crédito do contratante foi negado. Sem penalidade para você.</p>';
   if (st === 'concluida') act = a.aval_trab ? '<p class="mut">Você já avaliou este contratante.</p>' : `<button class="btn" type="button" data-act="avaliar" data-id="${ui.esc(a.id)}">Avaliar contratante</button>`;
   if (st === 'contestada') act = '<p class="note">A moderação analisa em até 72 h. Nenhuma punição até a decisão.</p>';
+  // check-in guardado recusado numa diária que já mudou de situação: avisa em vez de sumir com ele
+  if (pend && pend.erro && st !== 'confirmada' && st !== 'ocorrencia')
+    act = `<p class="note warn">O check-in guardado no aparelho (${ui.esc(ui.dataHora(pend.quando))}) não foi aceito: ${ui.esc(pend.erro)}</p><button class="btn ghost" type="button" data-act="descartar" data-id="${ui.esc(a.id)}">Descartar</button>` + act;
+  if (offline && !pend) act = act.replace(/<button class="btn( ghost)?" type="button" data-act="(cancelar|confirmar|desistir|responder|avaliar)"[^>]*>[^<]*<\/button>/g, '');
   return `<div class="item"><div class="ih"><b>${ui.esc(v.funcao || 'Vaga')}</b><span class="tag t-${ui.esc(st)}">${ui.esc(ST[st] || st)}</span></div>
     <div class="mut">${ui.esc(a.contratante_nome || '')} · ${ui.brl(v.valor_diaria)}/dia · ${ui.esc(ui.hora(v.hora_inicio))}–${ui.esc(ui.hora(v.hora_fim))}</div>
     ${ui.daysChips(a.dias)}${act}</div>`;
@@ -235,33 +266,63 @@ const ACT = {
       ctx.ui.toast('Avaliação enviada. Ela aparece quando o contratante também avaliar, ou em 7 dias.'); await minhas(root, ctx);
     });
   },
+  descartar: (a, b, root, ctx) => { descartarCheckin(a.id); ctx.ui.toast('Check-in guardado descartado.'); minhas(root, ctx); },
+  enviarpend: (a, b, root, ctx) => ctx.ui.busy(b, async () => {
+    const r = await sincronizarCheckins(ctx.rpc, upload, ctx.user.id);
+    if (r.erros.length) ctx.ui.toast('Não foi aceito: ' + r.erros[0].erro);
+    else if (r.enviados) ctx.ui.toast('Check-in enviado.');
+    else ctx.ui.toast('Ainda sem internet. Tente de novo em instantes.');
+    await minhas(root, ctx);
+  }),
   checkin: (a, b, root, ctx) => {
     const { ui } = ctx, v = a.vaga || {};
     const box = ui.openModal(`<h3>Check-in no local</h3><p class="note">Local da vaga: ${ui.esc(v.endereco || '')}${v.bairro ? ' – ' + ui.esc(v.bairro) : ''}</p>
-      <p>O app registra o horário e a sua localização. Isso vale como prova de presença se houver disputa.</p>
+      <p>O app registra o horário e a sua localização. Isso vale como prova de presença se houver disputa. <b>Funciona sem internet:</b> fica guardado no aparelho e é enviado quando a internet voltar.</p>
+      <label class="lbl">Código de presença (opcional, a prova mais forte)
+        <input id="ckc" inputmode="numeric" autocomplete="off" maxlength="6" pattern="[0-9]*" placeholder="6 números">
+        <span class="mut small" style="font-weight:400">Peça ao contratante: ele abre "Código de presença" no app dele (funciona sem internet). O código muda a cada 5 minutos e prova que você estava lá nesse horário.</span></label>
       <label class="lbl">Foto no local (opcional, ajuda como prova)<input type="file" id="ckf" accept="image/*" capture="environment"></label>
       <p class="err" id="cke"></p>
       <div class="mact"><button class="btn ghost" data-close>Cancelar</button><button class="btn" id="ckok">Registrar check-in</button></div>`);
     const ok = box.querySelector('#ckok'), err = box.querySelector('#cke');
-    const enviar = async (lat, lng) => {
+    const cod = () => box.querySelector('#ckc').value.replace(/\D/g, '');
+    const guardar = async (lat, lng, precisao, quando) => {
       const f = box.querySelector('#ckf').files[0];
-      const foto = f ? await upload('provas', f) : null;
-      await ctx.rpc('fazer_checkin', { p_cand: a.id, p_lat: lat, p_lng: lng, p_foto: foto });
-      ui.closeModal(); ui.toast('Check-in registrado.'); await minhas(root, ctx);
+      let foto = null;
+      if (f) { try { foto = await comprimirFoto(f); } catch (e) { foto = null; } }
+      guardarCheckin({ uid: ctx.user.id, cand: a.id, lat, lng, precisao, quando, codigo: cod() || null, foto });
+      ui.closeModal();
+      ui.toast(`Sem internet: check-in guardado no aparelho às ${new Date(quando).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}. Será enviado quando a internet voltar.`);
+      await minhas(root, ctx);
+    };
+    const enviar = async (lat, lng, precisao) => {
+      const quando = new Date().toISOString();
+      if (cod() && cod().length !== 6) { err.textContent = 'O código de presença tem 6 números.'; return; }
+      if (!navigator.onLine) return guardar(lat, lng, precisao, quando);
+      try {
+        const f = box.querySelector('#ckf').files[0];
+        const foto = f ? await upload('provas', f) : null;
+        await ctx.rpc('fazer_checkin', { p_cand: a.id, p_lat: lat, p_lng: lng, p_foto: foto, p_codigo: cod() || null, p_precisao: precisao ?? null });
+        ui.closeModal(); ui.toast('Check-in registrado.'); await minhas(root, ctx);
+      } catch (e) {
+        if (ehErroDeRede(e)) return guardar(lat, lng, precisao, quando); // caiu a internet no meio: guarda
+        throw e;
+      }
     };
     ok.addEventListener('click', () => {
       ok.disabled = true; err.textContent = 'Pegando sua localização…';
       if (!navigator.geolocation) { semLocal('Este aparelho não informa a localização.'); return; }
+      // O GPS funciona sem internet (pode demorar um pouco mais).
       navigator.geolocation.getCurrentPosition(
-        p => ui.busy(ok, () => enviar(p.coords.latitude, p.coords.longitude)).then(() => { if (box.isConnected) err.textContent = ''; }),
+        p => ui.busy(ok, () => enviar(p.coords.latitude, p.coords.longitude, Math.round(p.coords.accuracy))).then(() => { if (box.isConnected) err.textContent = ''; }),
         e => semLocal(e.code === 1 ? 'Você não permitiu a localização. Libere a localização do navegador para este site e tente de novo.' : 'Não foi possível pegar a localização.'),
-        { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
+        { enableHighAccuracy: true, timeout: 30000, maximumAge: 0 });
     });
     function semLocal(msg) {
-      ok.disabled = false; err.textContent = msg + ' Você também pode registrar sem localização (a prova fica mais fraca: envie a foto).';
+      ok.disabled = false; err.textContent = msg + ' Você também pode registrar sem localização (a prova fica mais fraca: envie a foto ou o código).';
       if (!box.querySelector('#cksem')) {
         const s = document.createElement('button'); s.className = 'btn ghost'; s.id = 'cksem'; s.type = 'button'; s.textContent = 'Registrar sem localização';
-        s.addEventListener('click', () => ui.busy(s, () => enviar(null, null)));
+        s.addEventListener('click', () => ui.busy(s, () => enviar(null, null, null)));
         box.querySelector('.mact').prepend(s);
       }
     }

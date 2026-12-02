@@ -2,6 +2,8 @@
 import { sb, rpc } from './sb.js';
 import * as ui from './ui.js';
 import * as auth from './auth.js';
+import { salvarCache, lerCache, limparCaches, ehErroDeRede, sincronizarCheckins, filaParaEnviar } from './offline.js';
+import { upload } from './sb.js';
 
 const $ = s => document.querySelector(s);
 const view = $('#view'), tabs = $('#tabs'), who = $('#who');
@@ -9,7 +11,7 @@ const PREFIX = { trabalhador: 't', contratante: 'c', admin: 'a' };
 const MODULE = { trabalhador: './trabalhador.js', contratante: './contratante.js', admin: './admin.js' };
 const AUTH_ROUTES = ['entrar', 'criar', 'esqueci', 'nova-senha'];
 
-let user = null, perfil = null, mod = null, modTipo = null, rendering = 0, recovery = false;
+let user = null, perfil = null, mod = null, modTipo = null, rendering = 0, recovery = false, semRede = false;
 
 $('#brand').innerHTML = ui.LOGO_SVG + '<div>freela<span>Sinop</span></div>';
 $('#brand').addEventListener('click', e => { e.preventDefault(); go(user ? '#' : '#entrar'); });
@@ -35,8 +37,55 @@ function lerHash() {
 }
 
 async function carregarPerfil() {
-  perfil = await rpc('meu_perfil');
-  if (!perfil || typeof perfil !== 'object') perfil = { tipo: null, dados: null };
+  try {
+    perfil = await rpc('meu_perfil');
+    if (!perfil || typeof perfil !== 'object') perfil = { tipo: null, dados: null };
+    aplicarModo();
+    if (user) { salvarCache('perfil-' + user.id, perfil); try { localStorage.setItem('fs-usuario', JSON.stringify({ id: user.id, email: user.email })); } catch (e) {} }
+  } catch (e) {
+    const c = user && ehErroDeRede(e) ? lerCache('perfil-' + user.id) : null;
+    if (!c) throw e;
+    perfil = c.v; aplicarModo(); semRede = true; avisoRede();
+  }
+}
+
+// Moderador (sem ser conta só de moderação): alterna entre o próprio perfil e a moderação.
+const modoModeracao = () => { try { return sessionStorage.getItem('fs-modo') === 'mod'; } catch (e) { return false; } };
+function aplicarModo() {
+  if (!perfil || !perfil.moderador || perfil.tipo === 'admin') return;
+  if (modoModeracao() || !perfil.tipo) perfil = { ...perfil, tipoReal: perfil.tipo, tipo: 'admin' };
+}
+
+// Faixa "sem internet" e envio automático dos check-ins guardados quando a internet volta.
+function avisoRede() {
+  let el = $('#semrede');
+  const off = !navigator.onLine || semRede;
+  if (!off) { if (el) el.remove(); return; }
+  if (!el) { el = document.createElement('div'); el.id = 'semrede'; el.className = 'semrede'; el.setAttribute('role', 'status'); document.body.prepend(el); }
+  const n = filaParaEnviar().filter(x => !x.uid || !user || x.uid === user.id).length;
+  el.textContent = 'Sem internet. ' + (n ? `${n} check-in guardado no aparelho: será enviado quando a internet voltar.` : 'Você ainda pode ver suas diárias e fazer check-in.');
+}
+async function enviarPendentes() {
+  // Envia mesmo no modo "contratar": o check-in é da conta, não do perfil aberto. Não envia com usuário só do
+  // cache (aberto sem internet): o banco recusaria sem sessão.
+  if (!user || semRede || !filaParaEnviar().length || !navigator.onLine) return;
+  const r = await sincronizarCheckins(rpc, upload, user.id);
+  if (r.enviados) ui.toast(r.enviados === 1 ? 'Check-in guardado no aparelho foi enviado.' : `${r.enviados} check-ins guardados foram enviados.`);
+  if (r.erros.length) ui.toast('Um check-in guardado não foi aceito: ' + r.erros[0].erro);
+  avisoRede();
+  if (r.enviados && /^#t\/minhas/.test(location.hash)) route();
+}
+window.addEventListener('offline', avisoRede);
+window.addEventListener('fs-fila', avisoRede);
+window.addEventListener('online', () => {
+  if (semRede) { location.reload(); return; } // abriu sem internet: recarrega para entrar normalmente
+  avisoRede(); enviarPendentes();
+});
+setInterval(enviarPendentes, 60000);
+// Este módulo só roda depois de /api/config responder (await no config.js): o evento "load" normalmente já passou.
+if ('serviceWorker' in navigator) {
+  const registrar = () => navigator.serviceWorker.register('/sw.js').catch(() => {});
+  if (document.readyState === 'complete') registrar(); else window.addEventListener('load', registrar);
 }
 
 function cabecalho() {
@@ -45,9 +94,18 @@ function cabecalho() {
   const outro = perfil?.tipo === 'trabalhador' ? 'contratante' : perfil?.tipo === 'contratante' ? 'trabalhador' : null;
   who.innerHTML = `<b title="${ui.esc(nome)}">${ui.esc(String(nome).split(' ')[0])}</b>` +
     (outro ? `<button class="btn ghost sm" id="trocar" type="button" title="Trocar de perfil">${outro === 'contratante' ? 'Quero contratar' : 'Quero trabalhar'}</button>` : '') +
+    (perfil?.moderador && perfil?.tipoReal ? `<button class="btn ghost sm" id="modo" type="button">Sair da moderação</button>`
+      : perfil?.moderador && perfil?.tipo !== 'admin' ? `<button class="btn ghost sm" id="modo" type="button">Moderação</button>` : '') +
     `<button class="linkbtn" id="sair" type="button">Sair</button>`;
   $('#sair').addEventListener('click', async () => {
     await sb.auth.signOut(); user = null; perfil = null; mod = null; modTipo = null; tabs.innerHTML = ''; go('#entrar');
+  });
+  const md = $('#modo');
+  if (md) md.addEventListener('click', async () => {
+    const entrar = perfil.tipo !== 'admin';
+    try { entrar ? sessionStorage.setItem('fs-modo', 'mod') : sessionStorage.removeItem('fs-modo'); } catch (e) {}
+    await carregarPerfil(); cabecalho();
+    go('#' + PREFIX[perfil.tipo || 'admin'] + '/');
   });
   const tr = $('#trocar');
   if (tr) tr.addEventListener('click', () => ui.busy(tr, async () => {
@@ -64,6 +122,7 @@ async function onLogin() {
   if (!user) { go('#entrar'); return; }
   await carregarPerfil(); cabecalho();
   go(perfil.tipo ? '#' + PREFIX[perfil.tipo] + '/' : '#cadastro-tipo');
+  enviarPendentes(); // check-in guardado enquanto a sessão estava vencida
 }
 
 const ctx = () => ({ sb, rpc, user, perfil, ui, go, refresh });
@@ -96,6 +155,7 @@ async function route() {
     const temAba = r => abas.some(a => a[0] === r);
     const abaPerfil = temAba('perfil') ? 'perfil' : null;
     if (p !== pre || !temAba(rota)) rota = (perfil.tipo !== 'admin' && !perfil.dados && abaPerfil) ? abaPerfil : abas[0]?.[0];
+    if (semRede && perfil.tipo === 'trabalhador' && rota !== 'minhas' && p !== pre) rota = 'minhas';
     if (perfil.tipo !== 'admin' && !perfil.dados && abaPerfil && rota !== abaPerfil) {
       ui.toast('Complete seu cadastro para continuar.'); rota = abaPerfil;
     }
@@ -121,20 +181,27 @@ async function route() {
 
 $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') ui.closeModal(); });
 // Todo campo de arquivo que aparecer (telas e modais) ganha botão e texto em português.
-new MutationObserver(() => ui.arquivosEmPortugues(document.body)).observe(document.body, { childList: true, subtree: true });
+new MutationObserver(() => { ui.arquivosEmPortugues(document.body); ui.senhasComOlho(document.body); }).observe(document.body, { childList: true, subtree: true });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') ui.closeModal(); });
 window.addEventListener('hashchange', route);
 
 sb.auth.onAuthStateChange((evt, session) => {
   if (evt === 'PASSWORD_RECOVERY') { recovery = true; user = session?.user || user; route(); }
-  if (evt === 'SIGNED_OUT') { user = null; perfil = null; recovery = false; }
+  if (evt === 'SIGNED_OUT') { user = null; perfil = null; recovery = false; limparCaches(); }
 });
 
 (async () => {
   try {
-    const { data } = await sb.auth.getSession();
-    user = data?.session?.user || null;
+    let sess = null;
+    try { ({ data: { session: sess } } = await sb.auth.getSession()); } catch (e) { if (!ehErroDeRede(e)) throw e; }
+    user = sess?.user || null;
+    // Sem internet e com a sessão vencida: usa o último usuário deste aparelho (só para ver diárias e fazer check-in).
+    if (!user && !navigator.onLine) {
+      try { const u = JSON.parse(localStorage.getItem('fs-usuario') || 'null'); if (u && lerCache('perfil-' + u.id)) { user = u; semRede = true; } } catch (e) {}
+    }
     if (user) { await carregarPerfil(); cabecalho(); }
   } catch (e) { console.error(e); ui.toast('Sem conexão com o servidor.'); }
-  route();
+  avisoRede();
+  await route();
+  enviarPendentes();
 })();
