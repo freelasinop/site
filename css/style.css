@@ -202,3 +202,11 @@ input::-ms-reveal{display:none}
 @media(max-width:420px){.who>b{display:none}.modos button{padding:0 7px;font-size:12px}}
 
 .box .chip{white-space:normal;text-align:left}
+/* computador: área mais larga, listas de cartões em 2 colunas e formulários com largura confortável */
+@media(min-width:1000px){
+  .shell{max-width:980px}
+  .grade{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
+  .grade>.vcard,.grade>.item{margin:0}
+  #view>form.form,#view>.form{max-width:640px}
+  .tabs{padding-inline:12px}
+}
