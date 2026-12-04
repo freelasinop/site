@@ -36,9 +36,9 @@ function entrar(root, sb, go, onLogin) {
 
 function criar(root, sb, go, onLogin) {
   const pf = perfilDesejado();
-  const sub = pf === 'profissional' ? 'Anuncie seus serviços por R$ 10 por mês (ou R$ 100 por ano). Os 50 primeiros ganham 60 dias grátis.'
+  const sub = pf === 'profissional' ? 'Anuncie seus serviços por R$ 9,90 por mês (ou R$ 100 por ano). Os 50 primeiros ganham 60 dias grátis.'
     : pf === 'contratante' ? 'Criar a conta é grátis. Você só paga ao liberar o contato de um trabalhador, ou assina o plano.'
-    : 'Criar a conta é grátis. Procurar diárias e encontrar profissionais não custa nada. Quem contrata diárias paga ao liberar um contato, e quem anuncia serviços paga R$ 10 por mês.';
+    : 'Criar a conta é grátis. Procurar diárias e encontrar profissionais não custa nada. Quem contrata diárias paga ao liberar um contato, e quem anuncia serviços paga R$ 9,90 por mês.';
   root.innerHTML = `<div class="auth">${hero('Crie sua conta', sub)}
   <form class="form" id="fUp" novalidate>
     <h2>Criar conta</h2>
@@ -115,7 +115,7 @@ export function renderTipo(root, { rpc, onLogin }) {
   <div class="choice">
     <button type="button" data-tipo="trabalhador" ${p === 'trabalhador' ? 'style="border-color:var(--acc)"' : ''}><b>Quero trabalhar</b><span class="mut">Encontre diárias em Sinop nos dias em que você está livre. Grátis.</span></button>
     <button type="button" data-tipo="contratante" ${p === 'contratante' ? 'style="border-color:var(--acc)"' : ''}><b>Quero contratar</b><span class="mut">Empresa (CNPJ) ou pessoa física (CPF): publique vagas e libere o contato de quem quiser.</span></button>
-    <button type="button" data-tipo="profissional" ${p === 'profissional' ? 'style="border-color:var(--acc)"' : ''}><b>Quero anunciar meus serviços</b><span class="mut">Eletricista, diarista, personal, jardineiro… Apareça para quem procura em Sinop por R$ 10/mês. Os 50 primeiros ganham 60 dias grátis.</span></button>
+    <button type="button" data-tipo="profissional" ${p === 'profissional' ? 'style="border-color:var(--acc)"' : ''}><b>Quero anunciar meus serviços</b><span class="mut">Eletricista, diarista, personal, jardineiro… Apareça para quem procura em Sinop por R$ 9,90/mês. Os 50 primeiros ganham 60 dias grátis.</span></button>
   </div></div>`;
   root.querySelectorAll('[data-tipo]').forEach(b => b.addEventListener('click', () => busy(b, async () => {
     await rpc('definir_tipo', { p_tipo: b.dataset.tipo });

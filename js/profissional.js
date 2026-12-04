@@ -1,4 +1,4 @@
-// freelaSinop – painel do profissional que anuncia serviços (R$ 10/mês ou R$ 100/ano; 50 primeiros: 60 dias grátis)
+// freelaSinop – painel do profissional que anuncia serviços (R$ 9,90/mês ou R$ 100/ano; 50 primeiros: 60 dias grátis)
 import { fotoUrl, upload } from './sb.js';
 import { minhaPosicao } from './mapa.js';
 
@@ -72,7 +72,7 @@ function vAnuncio(root, ctx, a, sv) {
   const docId = docs.find(d => d.servico == null) || null;
 
   root.innerHTML = `${situacao(u, a)}
-  ${novo ? `<div class="note" style="margin-bottom:12px"><b>Anuncie seus serviços para quem procura em Sinop.</b> R$ 10 por mês (ou R$ 100 por ano). Clientes chamam você direto no WhatsApp e só quem chamou pelo app pode avaliar.${a.fundador_vagas_restantes > 0 ? `<br><b>Lançamento: os 50 primeiros ganham 60 dias grátis e o selo ⭐ Fundador. Restam ${a.fundador_vagas_restantes}.</b>` : ''}</div>` : `
+  ${novo ? `<div class="note" style="margin-bottom:12px"><b>Anuncie seus serviços para quem procura em Sinop.</b> R$ 9,90 por mês (ou R$ 100 por ano). Clientes chamam você direto no WhatsApp e só quem chamou pelo app pode avaliar.${a.fundador_vagas_restantes > 0 ? `<br><b>Lançamento: os 50 primeiros ganham 60 dias grátis e o selo ⭐ Fundador. Restam ${a.fundador_vagas_restantes}.</b>` : ''}</div>` : `
   <div class="note" style="margin-bottom:12px">Seu link: <b>${u.esc(linkPublico(a.slug))}</b>
    <div class="brow" style="margin-top:8px"><button class="btn ghost" data-act="copiar" data-txt="${u.esc(linkPublico(a.slug))}">Copiar link</button>
    <a class="btn wa" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent('Veja meu trabalho e minhas avaliações no freelaSinop: ' + linkPublico(a.slug))}">Divulgar no WhatsApp</a></div></div>`}
@@ -342,7 +342,7 @@ async function api(ctx, corpo) {
 }
 
 function vAssinatura(root, ctx, a) {
-  const u = ctx.ui, pr = a.precos || { mensal: 10, anual: 100 };
+  const u = ctx.ui, pr = a.precos || { mensal: 9.9, anual: 100 };
   const pago = a.pago_ate ? new Date(a.pago_ate + 'T12:00:00').toLocaleDateString('pt-BR') : null;
   const pags = (a.pagamentos || []).filter(g => g.status === 'pago');
   root.innerHTML = `${situacao(u, a)}
@@ -352,7 +352,7 @@ function vAssinatura(root, ctx, a) {
   <form class="form" data-f>
     <fieldset><legend>Plano</legend><div class="plans">
       <label class="plan cur" data-pl="mensal"><span class="ck"><input type="radio" name="pl" value="mensal" checked> <b>Mensal</b></span><div class="price sm">${u.brl(pr.mensal)} <small>por mês</small></div><span class="mut small">Cancele quando quiser.</span></label>
-      <label class="plan" data-pl="anual"><span class="ck"><input type="radio" name="pl" value="anual"> <b>Anual</b></span><div class="price sm">${u.brl(pr.anual)} <small>por ano</small></div><span class="mut small">Economize ${u.brl(pr.mensal * 12 - pr.anual)} (2 meses grátis).</span></label>
+      <label class="plan" data-pl="anual"><span class="ck"><input type="radio" name="pl" value="anual"> <b>Anual</b></span><div class="price sm">${u.brl(pr.anual)} <small>por ano</small></div><span class="mut small">Economize ${u.brl(pr.mensal * 12 - pr.anual)} (quase 2 meses grátis).</span></label>
     </div></fieldset>
     <fieldset><legend>Forma de pagamento</legend>
       <label class="ck"><input type="radio" name="fm" value="cartao" checked> <span><b>Cartão de crédito</b> – cobrado sozinho todo ${'mês'}/ano. Você digita o cartão na página segura do Asaas, não no freelaSinop.</span></label>
