@@ -182,6 +182,8 @@ async function adminConfirmaPix(adm, nomeContratante, valor) {
 }
 
 // ======================================================================
+const u_digits = s => String(s || '').replace(/\D/g, '');
+
 await cenario('Autenticação: criar conta, entrar, sair, esqueci a senha, link vencido', async () => {
   const { page } = await novaPagina('auth');
   await abrir(page);
@@ -1498,6 +1500,26 @@ await cenario('Troca de perfil: trabalhar e contratar na mesma conta', async () 
   check((await page.evaluate(() => location.hash)) === '#c/vagas', 'cadastro de contratante mantido (vai para Minhas vagas)');
   check(/Ajudante de mudança/.test(await textoView(page)), 'vagas do contratante continuam lá');
   await page.click('#who [data-modo=trabalhador]'); await page.waitForFunction(() => location.hash.startsWith('#t/'), null, { timeout: 8000 }); await semSpinner(page);
+  check(/publicou no modo Contratar não aparecem/.test(await textoView(page)), 'explica que a própria vaga não aparece em Vagas');
+
+  // modo Anunciar: anúncio já vem com os dados do cadastro
+  await page.click('#who [data-modo=profissional]'); await page.waitForFunction(() => location.hash.startsWith('#p/'), null, { timeout: 8000 }); await semSpinner(page);
+  check((await page.inputValue('form[data-f] [name=nome]')) === 'João Pereira' && u_digits(await page.inputValue('form[data-f] [name=whatsapp]')).length === 11
+    && u_digits(await page.inputValue('form[data-f] [name=documento]')).length === 11, 'anúncio novo vem com nome, WhatsApp e CPF do cadastro');
+  await page.click('form[data-f] button:not([type=button])');
+  check((await page.locator('form[data-f] [data-err]').innerText()).length > 0, 'mostra o erro ao enviar incompleto');
+  await page.click('[data-sv=pedreiro]');
+  await page.fill('form[data-f] [name=descricao]', 'Reboco e contrapiso');
+  check((await page.locator('form[data-f] [data-err]').innerText()) === '', 'erro some assim que a pessoa corrige o formulário');
+  await page.click('#who [data-modo=trabalhador]'); await page.waitForFunction(() => location.hash.startsWith('#t/'), null, { timeout: 8000 }); await semSpinner(page);
+
+  // link Moderação some ao sair
+  await sql(`update profiles set moderador = true where id = ${lit(U.W1.uid)}`);
+  await page.reload(); await page.waitForSelector('#who [data-modo]'); await semSpinner(page);
+  check(await page.locator('#modlink').count() === 1, 'moderador vê o link Moderação no rodapé');
+  await page.click('#sair'); await page.waitForSelector('#fIn');
+  check(await page.locator('#modlink').count() === 0, 'link Moderação some depois de sair (tela de login)');
+  await sql(`update profiles set moderador = false where id = ${lit(U.W1.uid)}`);
 });
 
 // ======================================================================
