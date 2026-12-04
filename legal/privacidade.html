@@ -47,6 +47,8 @@ footer{text-align:center;color:var(--mut);font-size:14px;padding-bottom:28px}
 <tbody>
 <tr><td>Trabalhador</td><td>Nome completo, data de nascimento, foto do rosto, CPF, WhatsApp, endereço (CEP, rua, número, bairro, cidade), apresentação profissional, dias disponíveis, candidaturas, presenças e faltas, avaliações dadas e recebidas.</td></tr>
 <tr><td>Contratante</td><td>Nome ou razão social, CPF ou CNPJ, nome do responsável, WhatsApp, endereço, vagas publicadas, pagamentos, avaliações dadas e recebidas.</td></tr>
+<tr><td>Profissional que anuncia</td><td>Nome, foto, WhatsApp, CPF ou CNPJ, serviços, descrição, bairros atendidos, ponto de referência no mapa (opcional), fotos de trabalhos, horários livres, documentos enviados para selo ou serviço regulamentado, assinatura e pagamentos, avaliações recebidas e respostas.</td></tr>
+<tr><td>Cliente que usa a vitrine</td><td>Profissionais que chamou pelo botão de WhatsApp (data e serviço), avaliações e denúncias feitas, primeiro nome informado na avaliação.</td></tr>
 <tr><td>Check-in</td><td>Horário, localização (latitude e longitude) no momento do check-in e, se o trabalhador enviar, uma foto no local.</td></tr>
 <tr><td>Disputas</td><td>Texto da contestação e arquivos enviados como prova.</td></tr>
 <tr><td>Todos</td><td>E-mail e senha de acesso (a senha fica criptografada), registros de acesso exigidos pelo Marco Civil da Internet (Lei nº 12.965/2014).</td></tr>
@@ -73,6 +75,7 @@ footer{text-align:center;color:var(--mut);font-size:14px;padding-bottom:28px}
 <li><b>O contratante vê do trabalhador candidato:</b> primeiro nome e inicial do sobrenome, foto, idade, bairro, apresentação, nota, número de diárias e de faltas. Depois que libera o contato, vê também o <b>nome completo e o WhatsApp</b>.</li>
 <li><b>O contratante nunca vê</b> o CPF, o endereço completo nem a data de nascimento do trabalhador.</li>
 <li><b>O trabalhador vê do contratante:</b> nome ou razão social, nota, dados da vaga (incluindo o local de trabalho) e, depois da liberação, o WhatsApp.</li>
+<li><b>Vitrine de profissionais (pública, sem login):</b> nome do anúncio, foto, WhatsApp, serviços, descrição, bairros, fotos de trabalhos, horários livres, nota, selos e avaliações (com o primeiro nome de quem avaliou). O CPF/CNPJ e os documentos do profissional <b>nunca</b> aparecem. O profissional não vê quem clicou no WhatsApp; vê só o total de contatos.</li>
 <li><b>A moderação</b> vê os dados necessários para analisar disputas, pagamentos e denúncias.</li>
 </ul>
 
@@ -81,7 +84,7 @@ footer{text-align:center;color:var(--mut);font-size:14px;padding-bottom:28px}
 <ul>
 <li>Supabase – banco de dados, login e armazenamento de fotos;</li>
 <li>Vercel – hospedagem do site;</li>
-<li>Asaas – cobrança por PIX (recebe nome e CPF/CNPJ do contratante);</li>
+<li>Asaas – cobrança por PIX e cartão (recebe nome, CPF/CNPJ, e-mail e WhatsApp de quem paga; os dados do cartão são digitados só na página do Asaas);</li>
 <li>Meta (WhatsApp) – quando houver envio de avisos pelo WhatsApp.</li>
 </ul>
 <p>Alguns desses fornecedores podem armazenar dados fora do Brasil, sempre com as garantias previstas nos arts. 33 a 36 da LGPD. Também podemos compartilhar dados quando uma autoridade exigir por lei ou ordem judicial.</p>
