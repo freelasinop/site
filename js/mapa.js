@@ -30,12 +30,31 @@ export function minhaPosicao(timeout = 15000) {
 }
 
 // Busca um endereço em Sinop no OpenStreetMap (Nominatim). Resolve {lat,lng} ou null.
-export async function buscarEndereco(texto) {
-  const q = encodeURIComponent(`${texto}, Sinop, Mato Grosso, Brasil`);
-  const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=br&q=${q}`, { headers: { 'Accept-Language': 'pt-BR' } });
+// Busca o endereço em etapas: completo, sem número, só a rua e, por fim, só o bairro (ponto aproximado).
+// Sempre limitado à região de Sinop. Devolve { lat, lng, aprox } ou null.
+const CAIXA_SINOP = '-55.75,-11.65,-55.30,-12.10'; // oeste,norte,leste,sul
+async function nominatim(params) {
+  const q = new URLSearchParams({ format: 'json', limit: '1', countrycodes: 'br', viewbox: CAIXA_SINOP, bounded: '1', ...params });
+  const r = await fetch('https://nominatim.openstreetmap.org/search?' + q, { headers: { 'Accept-Language': 'pt-BR' } });
   if (!r.ok) return null;
   const j = await r.json().catch(() => []);
   return j && j[0] ? { lat: Number(j[0].lat), lng: Number(j[0].lon) } : null;
+}
+export async function buscarEndereco(endereco, bairro = '') {
+  const limpo = s => String(s || '').replace(/\s+/g, ' ').trim();
+  const end = limpo(endereco), bai = limpo(bairro);
+  const semNum = limpo(end.replace(/,?\s*(n[ºo°.]*\s*)?\d+[a-z]?\b.*$/i, ''));      // "Rua X, 123 - apto 2" -> "Rua X"
+  const rua = limpo(semNum.replace(/^(r\.|rua|av\.?|avenida|al\.?|alameda|trav\.?|travessa|estr\.?|estrada)\s+/i, '$1 '));
+  const tentativas = [
+    end && { q: [end, bai, 'Sinop, MT'].filter(Boolean).join(', ') },
+    end && { street: end, city: 'Sinop', state: 'Mato Grosso' },
+    semNum && semNum !== end && { street: semNum, city: 'Sinop', state: 'Mato Grosso' },
+    rua && { q: [rua, bai, 'Sinop'].filter(Boolean).join(', ') },
+    rua && { q: rua + ', Sinop' },
+  ].filter(Boolean);
+  for (const t of tentativas) { const p = await nominatim(t).catch(() => null); if (p) return { ...p, aprox: false }; }
+  if (bai) { const p = await nominatim({ q: bai + ', Sinop, MT' }).catch(() => null); if (p) return { ...p, aprox: true }; }
+  return null;
 }
 
 // Mapa com um alfinete arrastável. onChange({lat,lng}) a cada mudança.

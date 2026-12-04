@@ -233,7 +233,7 @@ export async function desenharQr(el, texto) {
 export const SELOS = {
   destaque: ['🏆', 'Destaque freelaSinop', 'Nota 4,7 ou mais, 10+ avaliações e nenhum "não apareceu" em 6 meses'],
   pontual: ['⏰', 'Pontual', '90% ou mais dos clientes disseram que chegou no horário'],
-  verificado: ['✅', 'Identidade verificada', 'Documento conferido pela moderação'],
+  verificado: ['🪪', 'Identidade verificada', 'Documento conferido pela moderação'],
   fundador: ['⭐', 'Fundador', 'Um dos 50 primeiros profissionais do freelaSinop'],
   novo: ['🆕', 'Novo', 'Chegou ao freelaSinop nos últimos 30 dias'],
 };
@@ -241,3 +241,14 @@ export const selosHtml = (lista = []) => (lista || []).filter(s => SELOS[s])
   .map(s => `<span class="selo-p s-${s}" title="${esc(SELOS[s][2])}">${SELOS[s][0]} ${esc(SELOS[s][1])}</span>`).join('');
 export const notaBr = n => Number(n || 0).toFixed(1).replace('.', ',');
 export const nomeServico = (lista, id) => (lista.find(s => s.id === id) || {}).nome || id;
+
+// Mensagem de erro em vermelho some assim que a pessoa mexe no formulário (volta se ainda houver erro ao enviar).
+export function limparErrosAoDigitar() {
+  const limpar = e => {
+    const f = e.target.closest && e.target.closest('form, .box, .item');
+    if (!f) return;
+    f.querySelectorAll('[data-err], .err').forEach(x => { if (x.textContent) x.textContent = ''; });
+  };
+  document.addEventListener('input', limpar);
+  document.addEventListener('change', limpar);
+}

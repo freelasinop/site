@@ -9,7 +9,7 @@ const view = $('#view'), who = $('#who');
 $('#brand').innerHTML = ui.LOGO_SVG + '<div>freela<span>Sinop</span></div>';
 
 let user = null, servicos = [], pos = null;
-const FILTROS = [['destaque', '🏆 Destaque'], ['pontual', '⏰ Pontual'], ['verificado', '✅ Verificado'], ['horario_livre', '🕒 Horário livre'], ['urgencia', '⚡ Urgência'], ['fim_de_semana', 'Fim de semana']];
+const FILTROS = [['destaque', '🏆 Destaque'], ['pontual', '⏰ Pontual'], ['verificado', '🪪 Identidade verificada'], ['horario_livre', '🕒 Horário livre'], ['urgencia', '⚡ Urgência'], ['fim_de_semana', 'Fim de semana']];
 const PONT = { no_horario: 'Chegou no horário', pouco: 'Atrasou pouco', muito: 'Atrasou muito', faltou: 'Não apareceu' };
 const estado = { servico: null, bairro: '', filtros: new Set() };
 try { Object.assign(estado, JSON.parse(sessionStorage.getItem('fs-vitrine') || '{}')); estado.filtros = new Set(estado.filtros || []); } catch (e) {}
@@ -80,7 +80,7 @@ async function lista() {
         chamar(h.profissional, h.servico, `Olá, ${h.profissional.nome.split(' ')[0]}! Vi no freelaSinop seu horário livre ${diaTxt(h.inicio).toLowerCase()} das ${hm(h.inicio)} às ${hm(h.fim)} (${h.servico_nome}). Ainda está disponível?`);
       }));
       const lst = L || [];
-      res.innerHTML = lst.length ? `<p class="mut small">${lst.length} ${lst.length === 1 ? 'profissional' : 'profissionais'}${estado.servico ? ' em ' + ui.esc(nomeSv(estado.servico)) : ''}. Ordem: nota ajustada${pos ? ' e distância' : ''}.</p>` + lst.map(cardProf).join('')
+      res.innerHTML = lst.length ? `<p class="mut small">${lst.length} ${lst.length === 1 ? 'profissional' : 'profissionais'}${estado.servico ? ' em ' + ui.esc(nomeSv(estado.servico)) : ''}. Ordem: nota ajustada${pos ? ' e distância' : ''}.</p><div class="grade">` + lst.map(cardProf).join('') + '</div>'
         : ui.empty(`<b>Ninguém encontrado com esses filtros.</b><span>Tire algum filtro ou escolha outro serviço. Conhece um bom profissional? Mostre o freelaSinop para ele.</span>`);
       res.querySelectorAll('[data-wa]').forEach(b => b.addEventListener('click', () => {
         const p = lst.find(x => x.id === b.dataset.wa);
@@ -277,6 +277,7 @@ async function route() {
   return lista();
 }
 
+ui.limparErrosAoDigitar();
 $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') ui.closeModal(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') ui.closeModal(); });
 (async () => {

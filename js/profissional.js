@@ -61,6 +61,8 @@ async function acoesComuns(e, ctx, root) {
 /* ---------------- Meu anúncio (cadastro e edição) ---------------- */
 function vAnuncio(root, ctx, a, sv) {
   const u = ctx.ui, novo = !a.existe;
+  const sug = novo && a.sugestao ? a.sugestao : null;
+  if (sug) a = { ...a, nome: sug.nome, whatsapp: sug.whatsapp, foto_path: sug.foto_path || null };
   const marcados = new Set(a.servicos || []);
   const grupos = [...new Set(sv.map(s => s.grupo))];
   let bairros = [...(a.bairros || [])];
@@ -82,7 +84,8 @@ function vAnuncio(root, ctx, a, sv) {
       <label class="lbl" style="flex:1">Sua foto (ou o logo, se for empresa)<input type="file" accept="image/*" data-foto></label></div>
     <label>Nome que aparece no anúncio<input name="nome" maxlength="60" value="${u.esc(a.nome || '')}" autocomplete="name" placeholder="Ex.: Carlos Souza ou Elétrica Souza"></label>
     <div class="row2"><label>WhatsApp<input name="whatsapp" inputmode="tel" autocomplete="tel" value="${u.esc(a.whatsapp ? u.fmtWa(a.whatsapp) : '')}" placeholder="(66) 99999-9999"></label>
-    <label>CPF ou CNPJ<input name="documento" inputmode="numeric" ${a.verificado ? 'disabled' : ''} value="${a.existe ? '•••' + u.esc(a.documento_final || '') : ''}" placeholder="Não aparece no anúncio"></label></div>
+    <label>CPF ou CNPJ<input name="documento" inputmode="numeric" ${a.verificado ? 'disabled' : ''} value="${a.existe ? '•••' + u.esc(a.documento_final || '') : sug && sug.documento ? u.esc(String(sug.documento).length === 11 ? u.fmtCpf(sug.documento) : (u.fmtCnpj ? u.fmtCnpj(sug.documento) : sug.documento)) : ''}" placeholder="Não aparece no anúncio"></label></div>
+    ${sug ? `<p class="mut small" style="margin:-6px 0 0">Trouxemos nome, WhatsApp, documento${sug.foto_path ? ' e foto' : ''} do seu cadastro. Confira e mude o que quiser.</p>` : ''}
     ${a.existe ? '<p class="mut small" style="margin:-6px 0 0">Para manter o CPF/CNPJ atual, deixe como está.</p>' : ''}
     <fieldset><legend>Serviços que você faz (escolha até 3)</legend>
       ${grupos.map(g => `<p class="mut small" style="margin:8px 0 4px"><b>${u.esc(g)}</b></p><div class="chips">${sv.filter(s => s.grupo === g).map(s =>
@@ -113,7 +116,7 @@ function vAnuncio(root, ctx, a, sv) {
   </form>
   ${a.existe ? `
   <h2 style="margin-top:22px">Selos e documentos</h2>
-  <div class="item"><b>✅ Identidade verificada</b>
+  <div class="item"><b>🪪 Identidade verificada</b>
     ${a.verificado ? '<p class="mut small">Selo ativo no seu anúncio.</p>' : docId && docId.status === 'pendente' ? '<p class="mut small">Documento em análise (até 72 h).</p>'
       : `<p class="mut small">Envie foto do documento com foto (RG ou CNH)${docId && docId.status === 'recusado' ? ` – o anterior foi recusado${docId.obs ? ': ' + u.esc(docId.obs) : ''}` : ''}. Ele não aparece para ninguém, só para a moderação.</p>
       <div class="copy"><input type="file" accept="image/*,.pdf" multiple data-docf="__id"><button type="button" class="btn ghost" data-doc="__id">Enviar</button></div>`}</div>

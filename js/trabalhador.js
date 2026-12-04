@@ -65,7 +65,7 @@ async function vagas(root, ctx) {
 
   const filtroLocal = S.pos
     ? `<div class="chips" role="group" aria-label="Distância">${RAIOS.map(([r, t]) => `<button type="button" class="chip pick ${S.raio === r ? 'on' : ''}" data-raio="${r}" aria-pressed="${S.raio === r}">${t}</button>`).join('')}</div>`
-    : `<div class="note warn"><b>Mostrando todas as vagas de Sinop.</b> ${ui.esc(S.posErr || '')} Para ver só as perto de você, permita a localização.<br><button type="button" class="btn ghost" id="geo" style="margin-top:8px">Usar minha localização</button></div>`;
+    : `<div class="note warn"><b>Mostrando todas as vagas de Sinop.</b><br>${S.posErr ? ui.esc(S.posErr) + '<br>' : ''}Para ver só as perto de você, permita a localização.<br><button type="button" class="btn ghost" id="geo" style="margin-top:8px">Usar minha localização</button></div>`;
   const diasHtml = `<div class="days" role="group" aria-label="Dias disponíveis">${dias.map(d => {
     const o = ocup.has(d), on = S.sel.has(d);
     return `<button type="button" class="day ${on ? 'on' : ''}" data-day="${d}" ${o ? 'disabled' : ''} aria-pressed="${on}"><small>${ui.esc(ui.wd(d))}</small><b>${ui.esc(ui.dm(d))}</b>${o ? '<i>ocupado</i>' : ''}</button>`;
@@ -74,10 +74,11 @@ async function vagas(root, ctx) {
 
   let corpo;
   if (!S.sel.size) corpo = ui.empty('<b>Marque os dias em que você está livre</b><span>As vagas desses dias aparecem aqui.</span>');
-  else if (!lista.length) corpo = ui.empty(`<b>Nenhuma vaga ${usarRaio ? `num raio de ${S.raio} km` : 'nesses dias'}</b><span>${usarRaio ? 'Aumente a distância ou marque outros dias.' : 'Marque outros dias.'} Novas vagas entram todo dia.</span>`);
+  else if (!lista.length) corpo = ui.empty(`<b>Nenhuma vaga ${usarRaio ? `num raio de ${S.raio} km` : 'nesses dias'}</b><span>${usarRaio ? 'Aumente a distância ou marque outros dias.' : 'Marque outros dias.'} Novas vagas entram todo dia.</span>${ctx.perfil?.tem_contratante ? '<span>As vagas que você publicou no modo Contratar não aparecem aqui: ninguém pode se candidatar à própria vaga.</span>' : ''}`);
   else corpo = `<div class="lhead"><span class="mut">${lista.length} vaga(s)</span><label class="mut small">Ordenar <select id="ord"><option value="perto"${S.ord === 'perto' ? ' selected' : ''}>Mais perto</option><option value="valor"${S.ord === 'valor' ? ' selected' : ''}>Maior diária</option></select></label></div>
+    ${ctx.perfil?.tem_contratante ? '<p class="mut small" style="margin:0 0 8px">As vagas que você publicou no modo Contratar não aparecem aqui: ninguém pode se candidatar à própria vaga.</p>' : ''}
     <p class="note" style="margin-bottom:10px">Veja todas e escolha com calma. Só se candidate se puder ir: quando o contratante liberar seu contato, você tem 12 h para confirmar.</p>
-    ${lista.map(v => card(v, ui, ocup)).join('')}`;
+    <div class="grade">${lista.map(v => card(v, ui, ocup)).join('')}</div>`;
 
   root.innerHTML = `<h2>Vagas perto de você</h2>${filtroLocal}<h3 class="sub">Quais dias você pode trabalhar?</h3>${diasHtml}${corpo}`;
 

@@ -396,12 +396,12 @@ function vNova(root, ctx, ed) {
         .catch(er => { txt.textContent = er.message; });
     }
     if (e.target.closest('[data-busca]')) {
-      const end = [f.endereco.value.trim(), f.bairro.value.trim()].filter(Boolean).join(', ');
-      if (!end) { txt.textContent = 'Preencha o endereço e o bairro primeiro.'; return; }
+      if (!f.endereco.value.trim() && !f.bairro.value.trim()) { txt.textContent = 'Preencha o endereço e o bairro primeiro.'; return; }
       txt.textContent = 'Procurando o endereço…';
-      buscarEndereco(end).then(p => {
-        if (p && mapaSel) { mapaSel.marcar(p.lat, p.lng, 17); txt.textContent = 'Endereço encontrado. Confira e, se precisar, arraste o alfinete para o ponto certo.'; }
-        else txt.textContent = 'Não achamos esse endereço. Toque no mapa para marcar o ponto.';
+      buscarEndereco(f.endereco.value, f.bairro.value).then(p => {
+        if (p && mapaSel && !p.aprox) { mapaSel.marcar(p.lat, p.lng, 17); txt.textContent = 'Endereço encontrado. Confira e, se precisar, arraste o alfinete para o ponto certo.'; }
+        else if (p && mapaSel) { mapaSel.marcar(p.lat, p.lng, 15); txt.textContent = 'Não achamos a rua no mapa, então marcamos o centro do bairro. Toque no ponto certo do serviço ou arraste o alfinete.'; }
+        else txt.textContent = 'Não achamos esse endereço no mapa (ruas novas às vezes ainda não estão lá). Toque no mapa para marcar o ponto.';
       }).catch(() => { txt.textContent = 'A busca falhou. Toque no mapa para marcar o ponto.'; });
     }
   };

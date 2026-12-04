@@ -89,7 +89,7 @@ if ('serviceWorker' in navigator) {
 }
 
 function cabecalho() {
-  if (!user) { who.innerHTML = ''; return; }
+  if (!user) { who.innerHTML = ''; document.querySelector('#modlink')?.remove(); return; }
   const nome = perfil?.dados?.nome || (perfil?.tipo === 'admin' ? 'Moderação' : user.email || '');
   const outro = ['trabalhador', 'contratante', 'profissional'].includes(perfil?.tipo);
   const modoBtn = (t, txt) => `<button class="${perfil.tipo === t ? 'on' : ''}" type="button" data-modo="${t}" aria-pressed="${perfil.tipo === t}">${txt}</button>`;
@@ -107,7 +107,9 @@ function cabecalho() {
     if (!mostrar && lk) lk.remove();
   }
   $('#sair').addEventListener('click', async () => {
-    await sb.auth.signOut(); user = null; perfil = null; mod = null; modTipo = null; tabs.innerHTML = ''; go('#entrar');
+    await sb.auth.signOut(); user = null; perfil = null; mod = null; modTipo = null; tabs.innerHTML = '';
+    document.querySelector('#modlink')?.remove(); try { sessionStorage.removeItem('fs-modo'); } catch (e) {}
+    go('#entrar');
   });
   const md = $('#modo');
   if (md) md.addEventListener('click', async () => {
@@ -201,6 +203,7 @@ async function route() {
   }
 }
 
+ui.limparErrosAoDigitar();
 $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') ui.closeModal(); });
 // Todo campo de arquivo que aparecer (telas e modais) ganha botão e texto em português.
 new MutationObserver(() => { ui.arquivosEmPortugues(document.body); ui.senhasComOlho(document.body); }).observe(document.body, { childList: true, subtree: true });
