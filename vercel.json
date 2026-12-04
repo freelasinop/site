@@ -45,11 +45,11 @@
   "rewrites": [
     {
       "source": "/p/:slug",
-      "destination": "/profissionais.html"
+      "destination": "/profissionais"
     },
     {
       "source": "/avaliar/:token",
-      "destination": "/profissionais.html"
+      "destination": "/profissionais"
     }
   ]
 }
