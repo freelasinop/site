@@ -1,5 +1,5 @@
 // freelaSinop – painel de moderação (somente admin)
-export const abas = [['ocorrencias', 'Pedidos de crédito'], ['pagamentos', 'Pagamentos'], ['usuarios', 'Usuários']];
+export const abas = [['ocorrencias', 'Pedidos de crédito'], ['pagamentos', 'Pagamentos'], ['profissionais', 'Profissionais'], ['usuarios', 'Usuários']];
 
 const num = v => Number(v || 0);
 const dataHora = ts => { if (!ts) return ''; try { const d = new Date(ts); return d.toLocaleDateString('pt-BR') + ' ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); } catch { return ''; } };
@@ -14,6 +14,7 @@ export async function render(rota, root, ctx) {
   try {
     if (rota === 'pagamentos') return await vPagamentos(root, ctx, topo);
     if (rota === 'usuarios') return await vUsuarios(root, ctx, topo);
+    if (rota === 'profissionais') return await vProfissionais(root, ctx, topo);
     return await vOcorrencias(root, ctx, topo);
   } catch (e) { root.innerHTML = topo + `<p class="err">${u.esc(e.message)}</p>`; }
 }
@@ -120,6 +121,29 @@ async function acao(e, root, ctx, rota) {
     box.querySelector('[data-ok]').onclick = async () => { try { await ctx.rpc('resolver_ocorrencia', { p_oc: t.dataset.id, p_decisao: t.dataset.dec, p_obs: box.querySelector('[data-obs]').value.trim() }); u.closeModal(); u.toast('Decisão registrada.'); again(); } catch (er) { u.toast(er.message); } };
     return;
   }
+  if (t.dataset.act === 'pconf') {
+    if (!await u.confirmar(`Confirmar PIX de ${u.brl(t.dataset.valor)}?`, `Só confirme se o valor já caiu na sua conta, vindo de ${u.esc(t.dataset.nome)}. O período é somado ao anúncio.`, 'Confirmar PIX recebido')) return;
+    try { await ctx.rpc('confirmar_pagamento_prof', { p_pag: t.dataset.id }); u.toast('Pagamento confirmado.'); again(); } catch (er) { u.toast(er.message); }
+    return;
+  }
+  if (['pdoc', 'pden', 'pped'].includes(t.dataset.act)) {
+    const sim = t.dataset.sim === '1', act = t.dataset.act;
+    const tit = act === 'pdoc' ? (sim ? 'Aprovar documento?' : 'Recusar documento?') : act === 'pden' ? (sim ? 'Denúncia procedente?' : 'Denúncia improcedente?') : (sim ? 'Marcar como incluído?' : 'Recusar pedido?');
+    const txt = act === 'pden' && sim ? (t.dataset.av ? 'A avaliação sai do ar.' : 'O anúncio é suspenso (some da vitrine).') : act === 'pdoc' && sim ? 'O selo ou serviço passa a aparecer no anúncio.' : act === 'pped' && sim ? 'Lembre de incluir o serviço na lista (tabela servicos) pelo SQL.' : 'Nada muda no anúncio.';
+    const box = u.openModal(`<h3>${u.esc(tit)}</h3><p>${u.esc(txt)}</p>${act !== 'pped' ? '<label class="lbl">Observação (o profissional vê)<textarea data-obs rows="2" maxlength="500"></textarea></label>' : ''}
+      <div class="brow"><button class="btn ghost" data-x>Voltar</button><button class="btn" data-ok>Confirmar</button></div>`);
+    box.querySelector('[data-x]').onclick = () => u.closeModal();
+    box.querySelector('[data-ok]').onclick = async () => {
+      const obs = box.querySelector('[data-obs]')?.value.trim() || null;
+      try {
+        if (act === 'pdoc') await ctx.rpc('admin_decidir_documento', { p_doc: t.dataset.id, p_aprovar: sim, p_obs: obs });
+        else if (act === 'pden') await ctx.rpc('admin_decidir_denuncia', { p_den: t.dataset.id, p_procedente: sim, p_obs: obs });
+        else await ctx.rpc('admin_pedido_servico', { p_ped: t.dataset.id, p_incluido: sim });
+        u.closeModal(); u.toast('Feito.'); again();
+      } catch (er) { u.toast(er.message); }
+    };
+    return;
+  }
   if (t.dataset.act === 'confirmar') {
     const box = u.openModal(`<h3>Confirmar PIX de ${u.brl(t.dataset.valor)}?</h3><p>Só confirme se o valor já caiu na sua conta${t.dataset.nome ? ', vindo de ' + u.esc(t.dataset.nome) : ''}. Essa ação libera o contato ou ativa o plano e não pode ser desfeita.</p>
     <div class="brow"><button class="btn ghost" data-x>Voltar</button><button class="btn" data-ok>Confirmar PIX recebido</button></div>`);
@@ -131,4 +155,36 @@ async function acao(e, root, ctx, rota) {
 const RESUMO = { faltas: 'faltas antigas', sem_resposta: 'sem confirmação em 12 h', ocorrencias: 'pedidos sem resposta em 48 h', avaliacoes: 'avaliações liberadas' };
 function resumo(r) {
   try { return Object.entries(r).filter(([, v]) => typeof v === 'number').map(([k, v]) => `${RESUMO[k] || k.replace(/_/g, ' ')}: ${v}`).join(', ') + '.'; } catch { return ''; }
+}
+
+/* ---------------- Profissionais (vitrine) ---------------- */
+async function vProfissionais(root, ctx, topo) {
+  const u = ctx.ui, d = (await ctx.rpc('admin_profissionais')) || {};
+  const r = d.resumo || {}, docs = d.documentos || [], dens = d.denuncias || [], peds = d.pedidos || [], pags = d.pagamentos || [];
+  root.innerHTML = topo + `<div class="stats">${[[r.total, 'anúncios'], [r.visiveis, 'no ar'], [r.fundadores + '/50', 'fundadores'], [docs.length + dens.length + peds.length + pags.length, 'pendências']].map(([v, t]) => `<div class="stat"><b>${u.esc(v ?? 0)}</b><span>${t}</span></div>`).join('')}</div>
+  <h2>PIX de anúncios ${pags.length ? `(${pags.length})` : ''}</h2>
+  ${pags.length ? pags.map(g => `<div class="item"><div class="ih"><b>${u.esc(g.nome)}</b><span class="price sm">${u.brl(g.valor)}</span></div>
+    <div class="mut small">${g.plano === 'anual' ? 'Anual' : 'Mensal'} · gerado ${u.esc(dataHora(g.created_at))} · código ${u.esc(String(g.id).slice(0, 8))} · ${u.esc(u.fmtWa(g.whatsapp || ''))}</div>
+    <button class="btn" data-act="pconf" data-id="${u.esc(g.id)}" data-valor="${num(g.valor)}" data-nome="${u.esc(g.nome)}">Confirmar PIX recebido</button></div>`).join('') : '<p class="mut">Nenhum.</p>'}
+  <h2>Documentos para conferir ${docs.length ? `(${docs.length})` : ''}</h2>
+  ${docs.length ? docs.map(x => `<div class="item"><div class="ih"><b><a href="/p/${encodeURIComponent(x.slug)}" target="_blank" rel="noopener">${u.esc(x.nome)}</a></b><span class="tag">${x.servico ? u.esc(x.servico_nome) : 'Identidade'}</span></div>
+    <div class="mut small">${x.servico ? 'Exigido: ' + u.esc(x.doc_desc || '') : 'Conferir se o documento é da mesma pessoa e se o CPF/CNPJ bate'} · CPF/CNPJ do cadastro: ${u.esc(x.documento)}</div>
+    <span class="small" data-provas="${u.esc(JSON.stringify(x.arquivos || []))}">Carregando…</span>
+    <div class="brow"><button class="btn" data-act="pdoc" data-sim="1" data-id="${u.esc(x.id)}">Aprovar</button><button class="btn ghost" data-act="pdoc" data-sim="0" data-id="${u.esc(x.id)}">Recusar</button></div></div>`).join('') : '<p class="mut">Nenhum.</p>'}
+  <h2>Denúncias ${dens.length ? `(${dens.length})` : ''}</h2>
+  ${dens.length ? dens.map(x => `<div class="item"><div class="ih"><b><a href="/p/${encodeURIComponent(x.slug)}" target="_blank" rel="noopener">${u.esc(x.nome)}</a></b><span class="tag t-falta">${x.alvo === 'avaliacao' ? 'Avaliação' : 'Anúncio'}</span></div>
+    <p class="note"><b>${u.esc(x.motivo)}</b>${x.texto ? ': ' + u.esc(x.texto) : ''}</p>
+    ${x.avaliacao ? `<div class="small">Avaliação de ${u.esc(x.avaliacao.nome_cliente)} (${x.avaliacao.origem === 'verificado' ? 'cliente verificado' : 'indicado pelo profissional'}), nota ${u.esc(String(x.avaliacao.nota).replace('.', ','))}: ${u.esc(x.avaliacao.comentario || 'sem comentário')}</div>` : ''}
+    <div class="brow"><button class="btn" data-act="pden" data-sim="1" data-av="${x.avaliacao ? 1 : ''}" data-id="${u.esc(x.id)}">Procedente</button><button class="btn ghost" data-act="pden" data-sim="0" data-id="${u.esc(x.id)}">Improcedente</button></div></div>`).join('') : '<p class="mut">Nenhuma.</p>'}
+  <h2>Pedidos de novo serviço ${peds.length ? `(${peds.length})` : ''}</h2>
+  ${peds.length ? peds.map(x => `<div class="item"><b>${u.esc(x.texto)}</b><span class="mut small">${u.esc(x.nome)} · ${u.esc(dataHora(x.created_at))}</span>
+    <div class="brow"><button class="btn" data-act="pped" data-sim="1" data-id="${u.esc(x.id)}">Incluído</button><button class="btn ghost" data-act="pped" data-sim="0" data-id="${u.esc(x.id)}">Recusar</button></div></div>`).join('') : '<p class="mut">Nenhum.</p>'}`;
+  for (const el of root.querySelectorAll('[data-provas]')) {
+    const paths = JSON.parse(el.dataset.provas || '[]');
+    const links = await Promise.all(paths.map(async (p, i) => {
+      try { const { data } = await ctx.sb.storage.from('provas').createSignedUrl(p, 3600); return data?.signedUrl ? `<a href="${u.esc(data.signedUrl)}" target="_blank" rel="noopener">Arquivo ${i + 1}</a>` : `Arquivo ${i + 1} (indisponível)`; }
+      catch { return `Arquivo ${i + 1} (indisponível)`; }
+    }));
+    el.innerHTML = links.join(' · ') || 'Nenhum arquivo.';
+  }
 }

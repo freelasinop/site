@@ -107,10 +107,11 @@ function novaSenha(root, sb, go, onLogin) {
 export function renderTipo(root, { rpc, onLogin }) {
   const p = perfilDesejado();
   root.innerHTML = `<div class="auth"><h1>Como você vai usar o freelaSinop?</h1>
-  <p class="mut">Você pode trocar quando quiser pelo botão no topo da tela: quem faz freela também pode contratar.</p>
+  <p class="mut">Você pode trocar quando quiser pelo botão no topo da tela: quem faz freela também pode contratar ou anunciar.</p>
   <div class="choice">
     <button type="button" data-tipo="trabalhador" ${p === 'trabalhador' ? 'style="border-color:var(--acc)"' : ''}><b>Quero trabalhar</b><span class="mut">Encontre diárias em Sinop nos dias em que você está livre. Grátis.</span></button>
     <button type="button" data-tipo="contratante" ${p === 'contratante' ? 'style="border-color:var(--acc)"' : ''}><b>Quero contratar</b><span class="mut">Empresa (CNPJ) ou pessoa física (CPF): publique vagas e libere o contato de quem quiser.</span></button>
+    <button type="button" data-tipo="profissional" ${p === 'profissional' ? 'style="border-color:var(--acc)"' : ''}><b>Quero anunciar meus serviços</b><span class="mut">Eletricista, diarista, personal, jardineiro… Apareça para quem procura em Sinop por R$ 10/mês. Os 50 primeiros ganham 60 dias grátis.</span></button>
   </div></div>`;
   root.querySelectorAll('[data-tipo]').forEach(b => b.addEventListener('click', () => busy(b, async () => {
     await rpc('definir_tipo', { p_tipo: b.dataset.tipo });

@@ -217,3 +217,27 @@ export async function busy(btn, fn) {
   try { return await fn(); } catch (e) { toast(traduzErro(e)); }
   finally { if (btn) btn.disabled = false; }
 }
+
+// QR Code a partir de um texto (PIX copia e cola). Carrega o gerador só quando precisa.
+export async function desenharQr(el, texto) {
+  try {
+    const m = await import('https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/+esm');
+    const qrcode = m.default || m, q = qrcode(0, 'M');
+    q.addData(texto); q.make();
+    el.innerHTML = q.createSvgTag({ cellSize: 5, margin: 2, scalable: true, alt: 'QR Code PIX' });
+    const svg = el.querySelector('svg'); if (svg) { svg.setAttribute('width', '220'); svg.setAttribute('height', '220'); }
+  } catch (e) { el.innerHTML = '<p class="mut small">Não foi possível desenhar o QR Code. Use o PIX copia e cola abaixo.</p>'; }
+}
+
+// Selos e nota do profissional (vitrine, página pública e painel).
+export const SELOS = {
+  destaque: ['🏆', 'Destaque freelaSinop', 'Nota 4,7 ou mais, 10+ avaliações e nenhum "não apareceu" em 6 meses'],
+  pontual: ['⏰', 'Pontual', '90% ou mais dos clientes disseram que chegou no horário'],
+  verificado: ['✅', 'Identidade verificada', 'Documento conferido pela moderação'],
+  fundador: ['⭐', 'Fundador', 'Um dos 50 primeiros profissionais do freelaSinop'],
+  novo: ['🆕', 'Novo', 'Chegou ao freelaSinop nos últimos 30 dias'],
+};
+export const selosHtml = (lista = []) => (lista || []).filter(s => SELOS[s])
+  .map(s => `<span class="selo-p s-${s}" title="${esc(SELOS[s][2])}">${SELOS[s][0]} ${esc(SELOS[s][1])}</span>`).join('');
+export const notaBr = n => Number(n || 0).toFixed(1).replace('.', ',');
+export const nomeServico = (lista, id) => (lista.find(s => s.id === id) || {}).nome || id;

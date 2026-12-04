@@ -7,8 +7,8 @@ import { upload } from './sb.js';
 
 const $ = s => document.querySelector(s);
 const view = $('#view'), tabs = $('#tabs'), who = $('#who');
-const PREFIX = { trabalhador: 't', contratante: 'c', admin: 'a' };
-const MODULE = { trabalhador: './trabalhador.js', contratante: './contratante.js', admin: './admin.js' };
+const PREFIX = { trabalhador: 't', contratante: 'c', admin: 'a', profissional: 'p' };
+const MODULE = { trabalhador: './trabalhador.js', contratante: './contratante.js', admin: './admin.js', profissional: './profissional.js' };
 const AUTH_ROUTES = ['entrar', 'criar', 'esqueci', 'nova-senha'];
 
 let user = null, perfil = null, mod = null, modTipo = null, rendering = 0, recovery = false, semRede = false;
@@ -91,10 +91,10 @@ if ('serviceWorker' in navigator) {
 function cabecalho() {
   if (!user) { who.innerHTML = ''; return; }
   const nome = perfil?.dados?.nome || (perfil?.tipo === 'admin' ? 'Moderação' : user.email || '');
-  const outro = perfil?.tipo === 'trabalhador' ? 'contratante' : perfil?.tipo === 'contratante' ? 'trabalhador' : null;
+  const outro = ['trabalhador', 'contratante', 'profissional'].includes(perfil?.tipo);
   const modoBtn = (t, txt) => `<button class="${perfil.tipo === t ? 'on' : ''}" type="button" data-modo="${t}" aria-pressed="${perfil.tipo === t}">${txt}</button>`;
   who.innerHTML = `<b title="${ui.esc(nome)}">${ui.esc(String(nome).split(' ')[0])}</b>` +
-    (outro ? `<div class="modos" role="group" aria-label="Modo da conta">${modoBtn('trabalhador', 'Trabalhar')}${modoBtn('contratante', 'Contratar')}</div>` : '') +
+    (outro ? `<div class="modos" role="group" aria-label="Modo da conta">${modoBtn('trabalhador', 'Trabalhar')}${modoBtn('contratante', 'Contratar')}${modoBtn('profissional', 'Anunciar')}</div>` : '') +
     (perfil?.tipoReal ? `<button class="btn ghost sm" id="modo" type="button">Sair da moderação</button>` : '') +
     `<button class="linkbtn" id="sair" type="button">Sair</button>`;
   // Moderação fica no rodapé: só moderadores usam.
@@ -125,15 +125,23 @@ function trocarPara(b) {
   return ui.busy(b, async () => {
     await rpc('definir_tipo', { p_tipo: outro });
     await carregarPerfil(); cabecalho();
-    ui.toast(outro === 'contratante' ? 'Modo contratar: publique vagas e libere contatos.' : 'Modo trabalhar: veja as vagas perto de você.');
+    ui.toast(outro === 'contratante' ? 'Modo contratar: publique vagas e libere contatos.' : outro === 'profissional' ? 'Modo anunciar: divulgue seus serviços para quem procura.' : 'Modo trabalhar: veja as vagas perto de você.');
     go('#' + PREFIX[outro] + '/');
   });
+}
+
+// Veio da vitrine de profissionais (para avaliar ou chamar com a conta): volta para lá depois de entrar.
+function voltarParaVitrine() {
+  let v = null; try { v = localStorage.getItem('fs-voltar'); localStorage.removeItem('fs-voltar'); } catch (e) {}
+  if (v && /^\/(profissionais|p\/|avaliar\/)/.test(v)) { location.href = v; return true; }
+  return false;
 }
 
 async function onLogin() {
   recovery = false;
   const { data } = await sb.auth.getUser(); user = data?.user || null;
   if (!user) { go('#entrar'); return; }
+  if (voltarParaVitrine()) return;
   await carregarPerfil(); cabecalho();
   go(perfil.tipo ? '#' + PREFIX[perfil.tipo] + '/' : '#cadastro-tipo');
   enviarPendentes(); // check-in guardado enquanto a sessão estava vencida
@@ -213,6 +221,7 @@ sb.auth.onAuthStateChange((evt, session) => {
     if (!user && !navigator.onLine) {
       try { const u = JSON.parse(localStorage.getItem('fs-usuario') || 'null'); if (u && lerCache('perfil-' + u.id)) { user = u; semRede = true; } } catch (e) {}
     }
+    if (user && voltarParaVitrine()) return;
     if (user) { await carregarPerfil(); cabecalho(); }
   } catch (e) { console.error(e); ui.toast('Sem conexão com o servidor.'); }
   avisoRede();
