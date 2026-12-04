@@ -18,6 +18,19 @@ export default async function handler(req, res) {
   const tipo = evento && evento.event;
   const ref = evento && evento.payment && evento.payment.externalReference;
   if (!EVENTOS_PAGO.has(tipo)) return json(res, 200, { ok: true, ignorado: tipo || 'sem evento' });
+
+  // Mensalidade/anuidade de anúncio de profissional (cobrança gerada por assinatura)
+  const assinatura = evento.payment && evento.payment.subscription;
+  if (assinatura) {
+    try {
+      const r = await sbRpc('confirmar_pagamento_prof', { p_asaas_assinatura: assinatura, p_asaas_payment: evento.payment.id,
+        p_valor: Number(evento.payment.value) || null });
+      return json(res, 200, { ok: true, profissional: r });
+    } catch (e) {
+      console.error('asaas-webhook prof', assinatura, e && e.message);
+      return json(res, 200, { ok: true, aviso: e && e.message ? e.message : 'falha ao confirmar' });
+    }
+  }
   if (!uuidValido(ref)) return json(res, 200, { ok: true, ignorado: 'sem externalReference' });
 
   try {
