@@ -2000,7 +2000,12 @@ declare p public.profissionais;
 begin
   select * into p from public.profissionais where id = auth.uid();
   if p.id is null then return jsonb_build_object('existe', false,
-    'fundador_vagas_restantes', greatest(public._prof_vagas_fundador() - (select count(*) from public.profissionais where fundador), 0)); end if;
+    'fundador_vagas_restantes', greatest(public._prof_vagas_fundador() - (select count(*) from public.profissionais where fundador), 0),
+    -- dados que a pessoa já cadastrou como trabalhador ou contratante, para não digitar de novo
+    'sugestao', coalesce(
+      (select jsonb_build_object('nome', t.nome, 'whatsapp', t.whatsapp, 'foto_path', t.foto_path, 'documento', t.cpf) from public.trabalhadores t where t.id = auth.uid()),
+      (select jsonb_build_object('nome', c.nome, 'whatsapp', c.whatsapp, 'foto_path', c.logo_path, 'documento', c.documento) from public.contratantes c where c.id = auth.uid())));
+  end if;
   return to_jsonb(p) - 'documento' || jsonb_build_object('existe', true,
     'documento_final', right(p.documento, 4),
     'visivel', public._prof_visivel(p), 'servicos_ok', public._prof_servicos_ok(p),
