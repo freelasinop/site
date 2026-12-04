@@ -7,7 +7,7 @@
 import { env, json, erro, lerJson, usuarioDoToken, sbSelect, sbRpc, asaas, hojeSinop, soDigitos, uuidValido } from './_lib.js';
 import { brCode } from './pix.js';
 
-const PRECO = { mensal: 10, anual: 100 };
+const PRECO = { mensal: 9.9, anual: 100 };
 
 export default async function handler(req, res) {
   if (req.method === 'OPTIONS') { res.statusCode = 204; return res.end(); }
