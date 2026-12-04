@@ -13,7 +13,7 @@ export function render(rota, root, { sb, go, onLogin }) {
 
 function entrar(root, sb, go, onLogin) {
   const p = perfilDesejado();
-  root.innerHTML = `<div class="auth">${hero('Trabalho e oportunidades em Sinop.', p === 'contratante' ? 'Encontre reforço para o seu negócio em poucos cliques.' : 'Diárias perto de você, com regra clara para os dois lados.')}
+  root.innerHTML = `<div class="auth">${hero('Trabalho e oportunidades em Sinop.', p === 'contratante' ? 'Encontre reforço para o seu negócio em poucos cliques.' : p === 'profissional' ? 'Anuncie seus serviços e receba clientes no WhatsApp.' : 'Diárias perto de você, com regra clara para os dois lados.')}
   <form class="form" id="fIn" novalidate>
     <h2>Entrar</h2>
     <label>E-mail<input id="ie" type="email" autocomplete="email" inputmode="email" required></label>
@@ -35,7 +35,11 @@ function entrar(root, sb, go, onLogin) {
 }
 
 function criar(root, sb, go, onLogin) {
-  root.innerHTML = `<div class="auth">${hero('Crie sua conta', 'Grátis para quem procura trabalho. Quem contrata só paga ao liberar um contato.')}
+  const pf = perfilDesejado();
+  const sub = pf === 'profissional' ? 'Anuncie seus serviços por R$ 10 por mês (ou R$ 100 por ano). Os 50 primeiros ganham 60 dias grátis.'
+    : pf === 'contratante' ? 'Criar a conta é grátis. Você só paga ao liberar o contato de um trabalhador, ou assina o plano.'
+    : 'Criar a conta é grátis. Procurar diárias e encontrar profissionais não custa nada. Quem contrata diárias paga ao liberar um contato, e quem anuncia serviços paga R$ 10 por mês.';
+  root.innerHTML = `<div class="auth">${hero('Crie sua conta', sub)}
   <form class="form" id="fUp" novalidate>
     <h2>Criar conta</h2>
     <label>E-mail<input id="ue" type="email" autocomplete="email" inputmode="email"></label>
