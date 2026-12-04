@@ -560,11 +560,13 @@ begin
   select tipo into tp from public.profiles where id = auth.uid();
   if tp = 'trabalhador' then select to_jsonb(t) into d from public.trabalhadores t where id = auth.uid();
   elsif tp = 'contratante' then select to_jsonb(c) into d from public.contratantes c where id = auth.uid();
+  elsif tp = 'profissional' then select to_jsonb(p) - 'documento' into d from public.profissionais p where id = auth.uid();
   end if;
   return jsonb_build_object('tipo', tp, 'dados', d,
     'moderador', coalesce((select moderador or tipo = 'admin' from public.profiles where id = auth.uid()), false),
     'tem_trabalhador', exists (select 1 from public.trabalhadores where id = auth.uid()),
-    'tem_contratante', exists (select 1 from public.contratantes where id = auth.uid()));
+    'tem_contratante', exists (select 1 from public.contratantes where id = auth.uid()),
+    'tem_profissional', to_regclass('public.profissionais') is not null and exists (select 1 from public.profissionais where id = auth.uid()));
 end $$;
 
 -- Escolhe ou troca o modo da conta (trabalhar / contratar). Os dois cadastros ficam guardados.
@@ -573,7 +575,7 @@ language plpgsql security definer set search_path = public as $$
 declare atual text;
 begin
   if auth.uid() is null then raise exception 'Faça login para continuar.'; end if;
-  if p_tipo not in ('trabalhador','contratante') then raise exception 'Tipo de cadastro inválido.'; end if;
+  if p_tipo not in ('trabalhador','contratante','profissional') then raise exception 'Tipo de cadastro inválido.'; end if;
   select tipo into atual from public.profiles where id = auth.uid();
   if atual = 'admin' then raise exception 'A conta de moderação não troca de perfil.'; end if;
   insert into public.profiles (id, tipo) values (auth.uid(), p_tipo)
@@ -1435,11 +1437,849 @@ begin
   return jsonb_build_object('faltas', n_faltas, 'sem_resposta', n_exp, 'ocorrencias', n_oc, 'avaliacoes', n_av);
 end $$;
 
+-- =====================================================================
+-- PROFISSIONAIS: vitrine de serviços (R$ 10/mês ou R$ 100/ano) com reputação verificada
+-- =====================================================================
+alter table public.profiles drop constraint if exists profiles_tipo_check;
+alter table public.profiles add constraint profiles_tipo_check check (tipo in ('trabalhador','contratante','admin','profissional'));
+
+-- Lista fechada de serviços (o profissional não digita o serviço: evita anúncio de atividade ilegal).
+-- exige_doc: só aparece na vitrine depois que a moderação confere o documento descrito em doc_desc.
+create table if not exists public.servicos (
+  id text primary key,
+  nome text not null,
+  grupo text not null,
+  exige_doc boolean not null default false,
+  doc_desc text,
+  ativo boolean not null default true,
+  ordem int not null default 0
+);
+insert into public.servicos (id, nome, grupo, exige_doc, doc_desc, ordem) values
+  ('pedreiro','Pedreiro','Obra e reforma',false,null,10),
+  ('eletricista','Eletricista','Obra e reforma',false,null,11),
+  ('encanador','Encanador','Obra e reforma',false,null,12),
+  ('pintor','Pintor','Obra e reforma',false,null,13),
+  ('gesseiro','Gesseiro / drywall','Obra e reforma',false,null,14),
+  ('azulejista','Azulejista / assentador de piso','Obra e reforma',false,null,15),
+  ('serralheiro','Serralheiro','Obra e reforma',false,null,16),
+  ('marceneiro','Marceneiro / carpinteiro','Obra e reforma',false,null,17),
+  ('vidraceiro','Vidraceiro','Obra e reforma',false,null,18),
+  ('calhas-telhado','Calhas e telhado','Obra e reforma',false,null,19),
+  ('montador-moveis','Montador de móveis','Obra e reforma',false,null,20),
+  ('marido-aluguel','Marido de aluguel / pequenos reparos','Obra e reforma',false,null,21),
+  ('diarista','Diarista','Casa',false,null,30),
+  ('passadeira','Passadeira','Casa',false,null,31),
+  ('jardinagem','Jardinagem / roçada','Casa',false,null,32),
+  ('limpeza-terreno','Limpeza de terreno','Casa',false,null,33),
+  ('piscina','Limpeza de piscina','Casa',false,null,34),
+  ('caixa-dagua','Limpeza de caixa d''água','Casa',false,null,35),
+  ('desentupidora','Desentupidora','Casa',false,null,36),
+  ('chaveiro','Chaveiro','Casa',false,null,37),
+  ('estofados','Lavagem de estofados','Casa',false,null,38),
+  ('carreto','Carreto / mudança','Casa',false,null,39),
+  ('dedetizacao','Dedetização / controle de pragas','Casa',true,'Licença sanitária da empresa e responsável técnico',40),
+  ('ar-condicionado','Ar-condicionado (instalação e limpeza)','Climatização e técnica',false,null,50),
+  ('refrigeracao','Refrigeração (geladeira, freezer)','Climatização e técnica',false,null,51),
+  ('informatica','Técnico de informática','Climatização e técnica',false,null,52),
+  ('cameras-antenas','Câmeras, alarmes e antenas','Climatização e técnica',false,null,53),
+  ('celular','Conserto de celular','Climatização e técnica',false,null,54),
+  ('gas','Instalação de gás','Climatização e técnica',true,'Certificado de curso ou credencial para instalação de gás',55),
+  ('mecanico','Mecânico','Veículos',false,null,60),
+  ('lavagem-auto','Lavagem automotiva','Veículos',false,null,61),
+  ('borracheiro','Borracheiro','Veículos',false,null,62),
+  ('garcom','Garçom / garçonete','Eventos',false,null,70),
+  ('churrasqueiro','Churrasqueiro','Eventos',false,null,71),
+  ('cozinheira','Cozinheira(o) para eventos','Eventos',false,null,72),
+  ('fotografo','Fotógrafo / filmagem','Eventos',false,null,73),
+  ('dj','DJ / som','Eventos',false,null,74),
+  ('decoracao','Decoração de festas','Eventos',false,null,75),
+  ('manicure','Manicure e pedicure','Pessoal e pets',false,null,80),
+  ('cabeleireiro','Cabeleireiro(a) a domicílio','Pessoal e pets',false,null,81),
+  ('maquiagem','Maquiagem','Pessoal e pets',false,null,82),
+  ('reforco','Aulas de reforço escolar','Pessoal e pets',false,null,83),
+  ('musica','Aulas de música','Pessoal e pets',false,null,84),
+  ('personal','Personal trainer','Pessoal e pets',true,'Registro no CREF (Lei 9.696/1998)',85),
+  ('passeador','Passeador de cães','Pessoal e pets',false,null,86),
+  ('banho-tosa','Banho e tosa','Pessoal e pets',false,null,87)
+on conflict (id) do update set nome = excluded.nome, grupo = excluded.grupo, exige_doc = excluded.exige_doc,
+  doc_desc = excluded.doc_desc, ordem = excluded.ordem;
+
+create table if not exists public.profissionais (
+  id uuid primary key references auth.users(id) on delete cascade,
+  slug text unique not null,
+  nome text not null,
+  foto_path text not null,
+  whatsapp text not null,
+  documento text not null unique,          -- CPF ou CNPJ, nunca aparece no perfil público
+  descricao text not null default '',
+  servicos text[] not null,                -- 1 a 3 ids de public.servicos
+  toda_sinop boolean not null default true,
+  bairros text[] not null default '{}',
+  lat double precision, lng double precision, -- ponto de referência (opcional) para ordenar por distância
+  preco_a_partir numeric,
+  fotos text[] not null default '{}',       -- até 6 fotos de trabalhos
+  fim_de_semana boolean not null default false,
+  urgencia boolean not null default false,
+  status text not null default 'ativo' check (status in ('ativo','pausado','suspenso','banido')),
+  verificado boolean not null default false,
+  fundador boolean not null default false,
+  plano text check (plano in ('fundador','mensal','anual')),
+  forma text check (forma in ('cartao','pix','pix_manual')),
+  pago_ate date,
+  renovar boolean not null default false,
+  asaas_assinatura text,
+  asaas_cliente text,
+  visitas int not null default 0,
+  cliques int not null default 0,
+  lgpd_aceite_em timestamptz,
+  created_at timestamptz not null default now()
+);
+create index if not exists prof_servicos_idx on public.profissionais using gin (servicos);
+
+-- Documentos: identidade (servico null) ou documento exigido por um serviço da lista.
+create table if not exists public.prof_documentos (
+  id uuid primary key default gen_random_uuid(),
+  profissional_id uuid not null references public.profissionais(id) on delete cascade,
+  servico text references public.servicos(id),
+  arquivos text[] not null,
+  status text not null default 'pendente' check (status in ('pendente','aprovado','recusado')),
+  obs text,
+  created_at timestamptz not null default now(),
+  decidido_em timestamptz
+);
+
+-- Clique em "Chamar no WhatsApp" de quem está logado: é o que libera a avaliação verificada.
+create table if not exists public.prof_contatos (
+  id uuid primary key default gen_random_uuid(),
+  profissional_id uuid not null references public.profissionais(id) on delete cascade,
+  cliente_id uuid not null references auth.users(id) on delete cascade,
+  servico text,
+  created_at timestamptz not null default now()
+);
+create index if not exists prof_contatos_cli_idx on public.prof_contatos(cliente_id, profissional_id);
+
+-- Link "peça sua avaliação" que o profissional manda para clientes de fora do app (pesa metade).
+create table if not exists public.prof_convites (
+  token text primary key default replace(gen_random_uuid()::text, '-', ''),
+  profissional_id uuid not null references public.profissionais(id) on delete cascade,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.prof_avaliacoes (
+  id uuid primary key default gen_random_uuid(),
+  profissional_id uuid not null references public.profissionais(id) on delete cascade,
+  cliente_id uuid not null references auth.users(id) on delete cascade,
+  origem text not null check (origem in ('verificado','indicado')),
+  servico text,
+  pontualidade text not null check (pontualidade in ('no_horario','pouco','muito','faltou')),
+  qualidade int check (qualidade between 1 and 5),
+  preco text check (preco in ('sim','parcial','nao')),
+  limpeza int check (limpeza between 1 and 5),
+  atendimento int check (atendimento between 1 and 5),
+  contrataria boolean,
+  nota numeric not null,
+  comentario text,
+  nome_cliente text not null,
+  resposta text, resposta_em timestamptz,
+  status text not null default 'publicada' check (status in ('publicada','oculta')),
+  created_at timestamptz not null default now()
+);
+create index if not exists prof_av_prof_idx on public.prof_avaliacoes(profissional_id);
+
+create table if not exists public.prof_denuncias (
+  id uuid primary key default gen_random_uuid(),
+  alvo text not null check (alvo in ('profissional','avaliacao')),
+  profissional_id uuid not null references public.profissionais(id) on delete cascade,
+  avaliacao_id uuid references public.prof_avaliacoes(id) on delete cascade,
+  autor_id uuid references auth.users(id) on delete set null,
+  motivo text not null,
+  texto text,
+  status text not null default 'aberta' check (status in ('aberta','procedente','improcedente')),
+  obs text,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.prof_pedidos_servico (
+  id uuid primary key default gen_random_uuid(),
+  profissional_id uuid not null references public.profissionais(id) on delete cascade,
+  texto text not null,
+  status text not null default 'aberto' check (status in ('aberto','incluido','recusado')),
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.prof_pagamentos (
+  id uuid primary key default gen_random_uuid(),
+  profissional_id uuid not null references public.profissionais(id) on delete cascade,
+  plano text not null check (plano in ('mensal','anual')),
+  valor numeric not null,
+  metodo text not null check (metodo in ('asaas','manual')),
+  asaas_payment text unique,
+  status text not null default 'pendente' check (status in ('pendente','pago','cancelado')),
+  created_at timestamptz not null default now(),
+  pago_em timestamptz
+);
+
+alter table public.servicos enable row level security;
+alter table public.profissionais enable row level security;
+alter table public.prof_documentos enable row level security;
+alter table public.prof_contatos enable row level security;
+alter table public.prof_convites enable row level security;
+alter table public.prof_avaliacoes enable row level security;
+alter table public.prof_denuncias enable row level security;
+alter table public.prof_pedidos_servico enable row level security;
+alter table public.prof_pagamentos enable row level security;
+revoke all on public.servicos, public.profissionais, public.prof_documentos, public.prof_contatos, public.prof_convites,
+  public.prof_avaliacoes, public.prof_denuncias, public.prof_pedidos_servico, public.prof_pagamentos from anon, authenticated;
+grant all on public.servicos, public.profissionais, public.prof_documentos, public.prof_contatos, public.prof_convites,
+  public.prof_avaliacoes, public.prof_denuncias, public.prof_pedidos_servico, public.prof_pagamentos to service_role;
+drop policy if exists prof_pag_proprio on public.prof_pagamentos;
+create policy prof_pag_proprio on public.prof_pagamentos for select to authenticated using (profissional_id = auth.uid());
+grant select on public.prof_pagamentos to authenticated;
+
+-- Preços e lançamento
+create or replace function public._prof_preco(p_plano text) returns numeric
+language sql immutable as $$ select case p_plano when 'anual' then 100 else 10 end::numeric $$;
+create or replace function public._prof_vagas_fundador() returns int language sql immutable as $$ select 50 $$;
+create or replace function public._prof_dias_fundador() returns int language sql immutable as $$ select 60 $$;
+
+-- Aparece na vitrine: ativo e pago (3 dias de tolerância se a cobrança atrasar).
+create or replace function public._prof_visivel(p public.profissionais) returns boolean
+language sql stable as $$
+  select p.status = 'ativo' and p.pago_ate is not null and p.pago_ate >= public.hoje() - 3
+$$;
+
+-- Nota de uma avaliação: média das notas dadas (pontualidade e preço convertidos para 1–5).
+-- "Não apareceu" vale 1 direto.
+create or replace function public._prof_nota(p_pont text, p_qual int, p_preco text, p_limp int, p_atend int) returns numeric
+language sql immutable as $$
+  select case when p_pont = 'faltou' then 1::numeric else round((
+    (case p_pont when 'no_horario' then 5 when 'pouco' then 4 else 2 end)
+    + coalesce(p_qual, 0) + coalesce(case p_preco when 'sim' then 5 when 'parcial' then 3 when 'nao' then 1 end, 0)
+    + coalesce(p_limp, 0) + coalesce(p_atend, 0))::numeric
+    / (1 + (p_qual is not null)::int + (p_preco is not null)::int + (p_limp is not null)::int + (p_atend is not null)::int), 2) end
+$$;
+
+-- Reputação: média ajustada (bayesiana) – começa em 4,0 com peso de 3 avaliações, para 1 avaliação 5★ não passar
+-- na frente de quem tem 30 avaliações 4,8. Cliente verificado pesa 1; indicado pelo profissional pesa 0,5;
+-- avaliação com mais de 12 meses pesa metade. Selos calculados aqui.
+create or replace function public._prof_reputacao(p_id uuid) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare r record; t record; p public.profissionais; ajust numeric; selos text[] := '{}';
+begin
+  select * into p from public.profissionais where id = p_id;
+  select count(*) as n,
+    coalesce(sum(w * nota), 0) as sw, coalesce(sum(w), 0) as w,
+    round(avg(nota), 1) as media,
+    count(*) filter (where pontualidade = 'no_horario') as pont_ok,
+    count(*) filter (where pontualidade = 'faltou' and created_at > now() - interval '180 days') as faltou180,
+    count(*) filter (where contrataria) as recontrata, count(contrataria) as n_rec,
+    count(*) filter (where origem = 'verificado') as n_verif,
+    round(avg(qualidade), 1) as q, round(avg(limpeza), 1) as l, round(avg(atendimento), 1) as a,
+    round(100.0 * count(*) filter (where preco = 'sim') / nullif(count(preco), 0)) as preco_pct
+  into r
+  from (select a.*, (case when origem = 'verificado' then 1.0 else 0.5 end)
+                    * (case when created_at > now() - interval '365 days' then 1.0 else 0.5 end) as w
+        from public.prof_avaliacoes a where a.profissional_id = p_id and a.status = 'publicada') x;
+  ajust := round((3 * 4.0 + r.sw) / (3 + r.w), 2);
+  select presencas, faltas into t from public.trabalhadores where id = p_id;
+  if r.n >= 5 and r.pont_ok * 100 >= 90 * r.n then selos := selos || 'pontual'::text; end if;
+  if ajust >= 4.7 and r.n >= 10 and r.faltou180 = 0 then selos := selos || 'destaque'::text; end if;
+  if p.verificado then selos := selos || 'verificado'::text; end if;
+  if p.fundador then selos := selos || 'fundador'::text; end if;
+  if p.created_at > now() - interval '30 days' then selos := selos || 'novo'::text; end if;
+  return jsonb_build_object('n', r.n, 'n_verificadas', r.n_verif, 'media', r.media, 'ajustada', ajust,
+    'pontual_pct', case when r.n > 0 then round(100.0 * r.pont_ok / r.n) end,
+    'recontrata_pct', case when r.n_rec > 0 then round(100.0 * r.recontrata / r.n_rec) end,
+    'preco_pct', r.preco_pct, 'qualidade', r.q, 'limpeza', r.l, 'atendimento', r.a,
+    'selos', to_jsonb(selos),
+    'diarias', case when t.presencas is not null and (t.presencas + t.faltas) > 0
+      then jsonb_build_object('presencas', t.presencas, 'faltas', t.faltas) end);
+end $$;
+
+-- Serviços que aparecem na vitrine: os que não exigem documento + os com documento aprovado.
+create or replace function public._prof_servicos_ok(p public.profissionais) returns text[]
+language sql stable security definer set search_path = public as $$
+  select coalesce(array_agg(s order by o), '{}') from unnest(p.servicos) with ordinality t(s, o)
+  where not (select exige_doc from public.servicos where id = s)
+     or exists (select 1 from public.prof_documentos d where d.profissional_id = p.id and d.servico = s and d.status = 'aprovado')
+$$;
+
+create or replace function public._prof_card(p public.profissionais, p_lat float8 default null, p_lng float8 default null) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+begin
+  return jsonb_build_object('id', p.id, 'slug', p.slug, 'nome', p.nome, 'foto_path', p.foto_path,
+    'whatsapp', p.whatsapp, 'descricao', p.descricao, 'servicos', public._prof_servicos_ok(p),
+    'toda_sinop', p.toda_sinop, 'bairros', p.bairros, 'preco_a_partir', p.preco_a_partir,
+    'fim_de_semana', p.fim_de_semana, 'urgencia', p.urgencia, 'fotos', p.fotos,
+    'dist_km', case when p_lat is not null and p.lat is not null then round(public._dist_m(p_lat, p_lng, p.lat, p.lng) / 1000.0, 1) end,
+    'reputacao', public._prof_reputacao(p.id),
+    'horarios', coalesce((select jsonb_agg(jsonb_build_object('id', h.id, 'servico', h.servico, 'inicio', h.inicio, 'fim', h.fim,
+        'valor_hora', h.valor_hora, 'obs', h.obs) order by h.inicio)
+      from public.prof_horarios h where h.profissional_id = p.id and h.status = 'aberto' and h.fim > now()
+        and h.servico = any(public._prof_servicos_ok(p))), '[]'::jsonb));
+end $$;
+
+create or replace function public._prof_slug(p_nome text, p_servico text, p_id uuid) returns text
+language plpgsql stable security definer set search_path = public as $$
+declare base text; s text; i int := 1;
+begin
+  base := lower(translate(btrim(split_part(btrim(p_nome), ' ', 1)) || '-' || coalesce(p_servico, 'profissional'),
+    'áàâãäéèêëíìîïóòôõöúùûüçñÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇÑ', 'aaaaaeeeeiiiiooooouuuucnaaaaaeeeeiiiiooooouuuucn'));
+  base := trim(both '-' from regexp_replace(base, '[^a-z0-9]+', '-', 'g'));
+  if base = '' then base := 'profissional'; end if;
+  s := base;
+  while exists (select 1 from public.profissionais where slug = s and id <> p_id) loop
+    i := i + 1; s := base || '-' || i;
+  end loop;
+  return s;
+end $$;
+
+-- ---------------- público (sem login) ----------------
+create or replace function public.servicos_lista() returns setof jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object('id', s.id, 'nome', s.nome, 'grupo', s.grupo, 'exige_doc', s.exige_doc, 'doc_desc', s.doc_desc,
+    'n', (select count(*) from public.profissionais p where public._prof_visivel(p) and s.id = any(public._prof_servicos_ok(p))))
+  from public.servicos s where s.ativo order by s.ordem
+$$;
+
+-- Vitrine. Ordem: nota ajustada (novato ganha um empurrão justo nos primeiros 30 dias), depois distância.
+-- Empates giram a cada dia para todo mundo ter chance de aparecer no topo.
+create or replace function public.listar_profissionais(p_servico text default null, p_bairro text default null,
+  p_lat float8 default null, p_lng float8 default null, p_filtros text[] default '{}') returns setof jsonb
+language sql stable security definer set search_path = public as $$
+  select c from (
+    select public._prof_card(p, p_lat, p_lng) as c, p.id, p.created_at from public.profissionais p
+    where public._prof_visivel(p)
+      and (p_servico is null or p_servico = any(public._prof_servicos_ok(p)))
+      and cardinality(public._prof_servicos_ok(p)) > 0
+      and (p_bairro is null or p.toda_sinop or exists (select 1 from unnest(p.bairros) b where lower(b) = lower(p_bairro)))
+      and (not 'fim_de_semana' = any(p_filtros) or p.fim_de_semana)
+      and (not 'urgencia' = any(p_filtros) or p.urgencia)
+      and (not 'verificado' = any(p_filtros) or p.verificado)
+  ) x
+  where (not 'horario_livre' = any(p_filtros) or jsonb_array_length(c->'horarios') > 0)
+    and (not 'pontual' = any(p_filtros) or (c->'reputacao'->'selos') ? 'pontual')
+    and (not 'destaque' = any(p_filtros) or (c->'reputacao'->'selos') ? 'destaque')
+  order by
+    case when x.created_at > now() - interval '30 days'
+      then greatest((c->'reputacao'->>'ajustada')::numeric, 4.5) else (c->'reputacao'->>'ajustada')::numeric end desc,
+    (c->>'dist_km')::numeric nulls last,
+    md5(x.id::text || public.hoje()::text)
+  limit 200
+$$;
+
+create or replace function public.perfil_profissional(p_slug text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare p public.profissionais; meu boolean;
+begin
+  select * into p from public.profissionais where slug = p_slug;
+  meu := p.id is not null and p.id = auth.uid();
+  if p.id is null or (not public._prof_visivel(p) and not meu and not public.is_admin()) then
+    raise exception 'Profissional não encontrado ou com anúncio pausado.';
+  end if;
+  if not meu then update public.profissionais set visitas = visitas + 1 where id = p.id; end if;
+  return public._prof_card(p) || jsonb_build_object('visivel', public._prof_visivel(p), 'meu', meu,
+    'membro_desde', to_char(p.created_at, 'MM/YYYY'),
+    'avaliacoes', coalesce((select jsonb_agg(jsonb_build_object('id', a.id, 'nome', a.nome_cliente, 'origem', a.origem,
+        'servico', a.servico, 'nota', a.nota, 'pontualidade', a.pontualidade, 'contrataria', a.contrataria,
+        'comentario', a.comentario, 'resposta', a.resposta, 'data', to_char(a.created_at, 'DD/MM/YYYY'))
+        order by a.created_at desc)
+      from public.prof_avaliacoes a where a.profissional_id = p.id and a.status = 'publicada'), '[]'::jsonb),
+    'pode_avaliar', public._prof_pode_avaliar(p.id, null) is null);
+end $$;
+
+-- ---------------- cliente (logado) ----------------
+-- Registra o contato (clique no WhatsApp). Um registro por cliente/profissional por dia.
+create or replace function public.registrar_contato_prof(p_prof uuid, p_servico text default null) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare p public.profissionais;
+begin
+  select * into p from public.profissionais where id = p_prof;
+  if p.id is null then raise exception 'Profissional não encontrado.'; end if;
+  update public.profissionais set cliques = cliques + 1 where id = p.id and id is distinct from auth.uid();
+  if auth.uid() is null or auth.uid() = p.id then return jsonb_build_object('ok', true, 'registrado', false); end if;
+  if not exists (select 1 from public.prof_contatos where profissional_id = p.id and cliente_id = auth.uid()
+                 and created_at > now() - interval '1 day') then
+    insert into public.prof_contatos (profissional_id, cliente_id, servico) values (p.id, auth.uid(), p_servico);
+  end if;
+  return jsonb_build_object('ok', true, 'registrado', true);
+end $$;
+
+-- Motivo de não poder avaliar (null = pode). Regras anti-fraude:
+--  - precisa estar logado e não ser o próprio profissional (nem a mesma pessoa por CPF/WhatsApp)
+--  - verificado: chamou pelo app há mais de 24 h e menos de 30 dias; indicado: veio pelo link do profissional
+--  - 1 avaliação por cliente para o mesmo profissional a cada 30 dias
+create or replace function public._prof_pode_avaliar(p_prof uuid, p_convite text) returns text
+language plpgsql stable security definer set search_path = public as $$
+declare p public.profissionais;
+begin
+  if auth.uid() is null then return 'Entre na sua conta para avaliar.'; end if;
+  select * into p from public.profissionais where id = p_prof;
+  if p.id is null then return 'Profissional não encontrado.'; end if;
+  if p.id = auth.uid()
+     or exists (select 1 from public.trabalhadores t where t.id = auth.uid() and (t.cpf = p.documento or public._digitos(t.whatsapp) = public._digitos(p.whatsapp)))
+     or exists (select 1 from public.contratantes c where c.id = auth.uid() and (c.documento = p.documento or public._digitos(c.whatsapp) = public._digitos(p.whatsapp))) then
+    return 'Você não pode avaliar o seu próprio anúncio.';
+  end if;
+  if exists (select 1 from public.prof_avaliacoes where profissional_id = p.id and cliente_id = auth.uid()
+             and created_at > now() - interval '30 days') then
+    return 'Você já avaliou este profissional nos últimos 30 dias.';
+  end if;
+  if p_convite is not null then
+    if not exists (select 1 from public.prof_convites where token = p_convite and profissional_id = p.id) then
+      return 'Link de avaliação inválido.';
+    end if;
+    return null;
+  end if;
+  if not exists (select 1 from public.prof_contatos where profissional_id = p.id and cliente_id = auth.uid()
+                 and created_at < now() - interval '24 hours' and created_at > now() - interval '30 days') then
+    return 'A avaliação libera 24 h depois que você chama o profissional pelo botão de WhatsApp do app (vale por 30 dias).';
+  end if;
+  return null;
+end $$;
+
+create or replace function public._digitos(t text) returns text language sql immutable as $$ select regexp_replace(coalesce(t, ''), '\D', '', 'g') $$;
+
+create or replace function public.avaliar_profissional(p_prof uuid, p jsonb, p_convite text default null) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare motivo text; pont text; q int; pr text; li int; at int; v_nome text; r public.prof_avaliacoes; ct text;
+begin
+  motivo := public._prof_pode_avaliar(p_prof, nullif(p_convite, ''));
+  if motivo is not null then raise exception '%', motivo; end if;
+  pont := p->>'pontualidade';
+  if pont is null or pont not in ('no_horario','pouco','muito','faltou') then raise exception 'Responda se o profissional chegou no horário.'; end if;
+  if pont <> 'faltou' then
+    q := (p->>'qualidade')::int; pr := p->>'preco'; li := nullif(p->>'limpeza', '')::int; at := (p->>'atendimento')::int;
+    if q is null or at is null or pr is null then raise exception 'Responda qualidade, preço e atendimento.'; end if;
+    if q not between 1 and 5 or at not between 1 and 5 or (li is not null and li not between 1 and 5) then raise exception 'Notas de 1 a 5.'; end if;
+    if pr not in ('sim','parcial','nao') then raise exception 'Resposta de preço inválida.'; end if;
+  end if;
+  ct := nullif(btrim(coalesce(p->>'comentario', '')), '');
+  if ct is not null and length(ct) > 600 then raise exception 'Comentário muito longo (máximo 600 caracteres).'; end if;
+  v_nome := coalesce((select split_part(btrim(t.nome), ' ', 1) from public.trabalhadores t where t.id = auth.uid()),
+                   (select split_part(btrim(c.nome), ' ', 1) from public.contratantes c where c.id = auth.uid()),
+                   nullif(split_part(btrim(coalesce(p->>'nome', '')), ' ', 1), ''), 'Cliente');
+  insert into public.prof_avaliacoes (profissional_id, cliente_id, origem, servico, pontualidade, qualidade, preco,
+    limpeza, atendimento, contrataria, nota, comentario, nome_cliente)
+  values (p_prof, auth.uid(), case when nullif(p_convite, '') is null then 'verificado' else 'indicado' end,
+    nullif(p->>'servico', ''), pont, q, pr, li, at,
+    case when pont = 'faltou' then false else (p->>'contrataria')::boolean end,
+    public._prof_nota(pont, q, pr, li, at), ct, left(v_nome, 30))
+  returning * into r;
+  return to_jsonb(r);
+end $$;
+
+-- Profissionais que o cliente chamou e ainda pode avaliar (para a lista "Avalie quem você chamou").
+create or replace function public.meus_contatos_prof() returns setof jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object('profissional_id', p.id, 'slug', p.slug, 'nome', p.nome, 'foto_path', p.foto_path,
+    'servico', c.servico, 'quando', max(c.created_at),
+    'pode', public._prof_pode_avaliar(p.id, null) is null, 'motivo', public._prof_pode_avaliar(p.id, null))
+  from public.prof_contatos c join public.profissionais p on p.id = c.profissional_id
+  where c.cliente_id = auth.uid() and c.created_at > now() - interval '30 days'
+  group by p.id, c.servico
+  order by max(c.created_at) desc
+$$;
+
+create or replace function public.convite_prof(p_token text) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object('profissional_id', p.id, 'slug', p.slug, 'nome', p.nome, 'foto_path', p.foto_path,
+    'servicos', p.servicos, 'motivo', public._prof_pode_avaliar(p.id, p_token))
+  from public.prof_convites v join public.profissionais p on p.id = v.profissional_id where v.token = p_token
+$$;
+
+create or replace function public.denunciar_prof(p_prof uuid, p_avaliacao uuid, p_motivo text, p_texto text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare d public.prof_denuncias;
+begin
+  if auth.uid() is null then raise exception 'Entre na sua conta para denunciar.'; end if;
+  if length(btrim(coalesce(p_motivo, ''))) < 3 then raise exception 'Escolha o motivo da denúncia.'; end if;
+  if exists (select 1 from public.prof_denuncias where autor_id = auth.uid() and profissional_id = p_prof
+             and avaliacao_id is not distinct from p_avaliacao and status = 'aberta') then
+    raise exception 'Você já denunciou e a moderação está analisando.';
+  end if;
+  insert into public.prof_denuncias (alvo, profissional_id, avaliacao_id, autor_id, motivo, texto)
+  values (case when p_avaliacao is null then 'profissional' else 'avaliacao' end, p_prof, p_avaliacao, auth.uid(),
+    btrim(p_motivo), left(nullif(btrim(coalesce(p_texto, '')), ''), 1000))
+  returning * into d;
+  return to_jsonb(d);
+end $$;
+
+-- ---------------- profissional ----------------
+create or replace function public._exigir_prof() returns public.profissionais
+language plpgsql stable security definer set search_path = public as $$
+declare p public.profissionais;
+begin
+  select * into p from public.profissionais where id = auth.uid();
+  if p.id is null then raise exception 'Complete o cadastro do seu anúncio.'; end if;
+  return p;
+end $$;
+
+-- Cria ou atualiza o anúncio. Os 50 primeiros anúncios ganham 60 dias grátis (selo "Fundador").
+create or replace function public.salvar_profissional(p jsonb) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare tp text; r public.profissionais; existe boolean; sv text[]; doc text; fotos text[]; bairros text[]; n_fund int; zap text;
+begin
+  if auth.uid() is null then raise exception 'Faça login para continuar.'; end if;
+  select tipo into tp from public.profiles where id = auth.uid();
+  if tp is distinct from 'profissional' then raise exception 'Esta conta não está no modo "Anunciar".'; end if;
+  select exists (select 1 from public.profissionais where id = auth.uid()) into existe;
+  if not existe and not coalesce((p->>'lgpd')::boolean, false) then
+    raise exception 'É preciso aceitar os termos de uso e a política de privacidade.';
+  end if;
+  if length(btrim(coalesce(p->>'nome', ''))) < 3 then raise exception 'Informe seu nome.'; end if;
+  if nullif(p->>'foto_path', '') is null then raise exception 'Envie uma foto sua (ou o logo, se for empresa).'; end if;
+  zap := public._digitos(p->>'whatsapp');
+  if zap !~ '^[1-9][0-9]9[0-9]{8}$' then raise exception 'WhatsApp inválido: use DDD + 9 dígitos.'; end if;
+  if existe and p->>'documento' = '__manter__' then
+    select documento into doc from public.profissionais where id = auth.uid();
+  else
+    doc := public._digitos(p->>'documento');
+  end if;
+  if not (public.cpf_valido(doc) or public.cnpj_valido(doc)) then raise exception 'CPF ou CNPJ inválido.'; end if;
+  if exists (select 1 from public.profissionais where documento = doc and id <> auth.uid()) then
+    raise exception 'Já existe um anúncio com este CPF/CNPJ. Cada pessoa ou empresa tem um anúncio só.';
+  end if;
+  -- mantém a ordem escolhida (o 1º serviço forma o link do anúncio), sem repetidos
+  select array_agg(x order by o) into sv from (select x, min(o) as o
+    from jsonb_array_elements_text(coalesce(p->'servicos', '[]'::jsonb)) with ordinality t(x, o) group by x) y;
+  if sv is null or cardinality(sv) < 1 or cardinality(sv) > 3 then raise exception 'Escolha de 1 a 3 serviços da lista.'; end if;
+  if exists (select 1 from unnest(sv) s where not exists (select 1 from public.servicos where id = s and ativo)) then
+    raise exception 'Serviço fora da lista. Se o seu não está lá, use "Não achei meu serviço".';
+  end if;
+  select coalesce(array_agg(x), '{}') into fotos from (select x from jsonb_array_elements_text(coalesce(p->'fotos', '[]'::jsonb)) x limit 7) y;
+  if cardinality(fotos) > 6 then raise exception 'Envie no máximo 6 fotos de trabalhos.'; end if;
+  select coalesce(array_agg(distinct btrim(x)), '{}') into bairros from jsonb_array_elements_text(coalesce(p->'bairros', '[]'::jsonb)) x where btrim(x) <> '';
+  if not coalesce((p->>'toda_sinop')::boolean, true) and cardinality(bairros) = 0 then
+    raise exception 'Diga os bairros que você atende ou marque "Toda Sinop".';
+  end if;
+  if length(coalesce(p->>'descricao', '')) > 300 then raise exception 'Descrição com no máximo 300 caracteres.'; end if;
+  if nullif(p->>'preco_a_partir', '') is not null and (p->>'preco_a_partir')::numeric <= 0 then raise exception 'Preço inválido.'; end if;
+
+  insert into public.profissionais as t (id, slug, nome, foto_path, whatsapp, documento, descricao, servicos, toda_sinop,
+    bairros, lat, lng, preco_a_partir, fotos, fim_de_semana, urgencia, lgpd_aceite_em)
+  values (auth.uid(), public._prof_slug(p->>'nome', sv[1], auth.uid()), btrim(p->>'nome'), p->>'foto_path', zap, doc,
+    btrim(coalesce(p->>'descricao', '')), sv, coalesce((p->>'toda_sinop')::boolean, true), bairros,
+    nullif(p->>'lat', '')::float8, nullif(p->>'lng', '')::float8, nullif(p->>'preco_a_partir', '')::numeric, fotos,
+    coalesce((p->>'fim_de_semana')::boolean, false), coalesce((p->>'urgencia')::boolean, false), now())
+  on conflict (id) do update set nome = excluded.nome, foto_path = excluded.foto_path, whatsapp = excluded.whatsapp,
+    documento = case when t.verificado then t.documento else excluded.documento end,
+    descricao = excluded.descricao, servicos = excluded.servicos,
+    toda_sinop = excluded.toda_sinop, bairros = excluded.bairros, lat = excluded.lat, lng = excluded.lng,
+    preco_a_partir = excluded.preco_a_partir, fotos = excluded.fotos, fim_de_semana = excluded.fim_de_semana,
+    urgencia = excluded.urgencia
+  returning * into r;
+
+  if not existe then
+    -- trava para dois cadastros ao mesmo tempo não passarem do limite de fundadores
+    perform pg_advisory_xact_lock(hashtext('prof_fundador'));
+    select count(*) into n_fund from public.profissionais where fundador;
+    if n_fund < public._prof_vagas_fundador() then
+      update public.profissionais set fundador = true, plano = 'fundador',
+        pago_ate = public.hoje() + public._prof_dias_fundador() where id = r.id returning * into r;
+    end if;
+  end if;
+  return to_jsonb(r) || jsonb_build_object('fundador_vagas_restantes',
+    greatest(public._prof_vagas_fundador() - (select count(*) from public.profissionais where fundador), 0));
+end $$;
+
+create or replace function public.pausar_anuncio(p_pausar boolean) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare p public.profissionais;
+begin
+  p := public._exigir_prof();
+  if p.status in ('suspenso','banido') then raise exception 'Anúncio suspenso pela moderação.'; end if;
+  update public.profissionais set status = case when p_pausar then 'pausado' else 'ativo' end where id = p.id returning * into p;
+  return to_jsonb(p);
+end $$;
+
+-- Painel do profissional: anúncio, reputação, avaliações, documentos e pagamentos.
+create or replace function public.meu_anuncio() returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare p public.profissionais;
+begin
+  select * into p from public.profissionais where id = auth.uid();
+  if p.id is null then return jsonb_build_object('existe', false,
+    'fundador_vagas_restantes', greatest(public._prof_vagas_fundador() - (select count(*) from public.profissionais where fundador), 0)); end if;
+  return to_jsonb(p) - 'documento' || jsonb_build_object('existe', true,
+    'documento_final', right(p.documento, 4),
+    'visivel', public._prof_visivel(p), 'servicos_ok', public._prof_servicos_ok(p),
+    'reputacao', public._prof_reputacao(p.id),
+    'contatos_30d', (select count(*) from public.prof_contatos where profissional_id = p.id and created_at > now() - interval '30 days'),
+    'avaliacoes', coalesce((select jsonb_agg(to_jsonb(a) - 'cliente_id' order by a.created_at desc)
+       from public.prof_avaliacoes a where a.profissional_id = p.id), '[]'::jsonb),
+    'documentos', coalesce((select jsonb_agg(to_jsonb(d) order by d.created_at desc) from public.prof_documentos d where d.profissional_id = p.id), '[]'::jsonb),
+    'pagamentos', coalesce((select jsonb_agg(to_jsonb(g) order by g.created_at desc) from public.prof_pagamentos g where g.profissional_id = p.id), '[]'::jsonb),
+    'convite', (select token from public.prof_convites where profissional_id = p.id order by created_at desc limit 1),
+    'precos', jsonb_build_object('mensal', public._prof_preco('mensal'), 'anual', public._prof_preco('anual')));
+end $$;
+
+create or replace function public.gerar_convite_prof() returns text
+language plpgsql security definer set search_path = public as $$
+declare p public.profissionais; t text;
+begin
+  p := public._exigir_prof();
+  select token into t from public.prof_convites where profissional_id = p.id order by created_at desc limit 1;
+  if t is null then insert into public.prof_convites (profissional_id) values (p.id) returning token into t; end if;
+  return t;
+end $$;
+
+-- Resposta pública do profissional (uma vez por avaliação).
+create or replace function public.responder_avaliacao_prof(p_av uuid, p_texto text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare p public.profissionais; a public.prof_avaliacoes;
+begin
+  p := public._exigir_prof();
+  select * into a from public.prof_avaliacoes where id = p_av and profissional_id = p.id;
+  if a.id is null then raise exception 'Avaliação não encontrada.'; end if;
+  if a.resposta is not null then raise exception 'Você já respondeu esta avaliação.'; end if;
+  if length(btrim(coalesce(p_texto, ''))) < 5 or length(p_texto) > 600 then raise exception 'Resposta de 5 a 600 caracteres.'; end if;
+  update public.prof_avaliacoes set resposta = btrim(p_texto), resposta_em = now() where id = a.id returning * into a;
+  return to_jsonb(a) - 'cliente_id';
+end $$;
+
+create or replace function public.enviar_documento_prof(p_servico text, p_arquivos text[]) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare p public.profissionais; d public.prof_documentos;
+begin
+  p := public._exigir_prof();
+  if coalesce(cardinality(p_arquivos), 0) = 0 or cardinality(p_arquivos) > 5 then raise exception 'Envie de 1 a 5 arquivos.'; end if;
+  if p_servico is not null and not exists (select 1 from public.servicos where id = p_servico and exige_doc) then
+    raise exception 'Este serviço não precisa de documento.';
+  end if;
+  if exists (select 1 from public.prof_documentos where profissional_id = p.id and servico is not distinct from p_servico and status = 'pendente') then
+    raise exception 'Já há um documento em análise. Aguarde a moderação (até 72 h).';
+  end if;
+  insert into public.prof_documentos (profissional_id, servico, arquivos) values (p.id, p_servico, p_arquivos) returning * into d;
+  return to_jsonb(d);
+end $$;
+
+create or replace function public.pedir_servico_novo(p_texto text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare p public.profissionais; r public.prof_pedidos_servico;
+begin
+  if auth.uid() is null then raise exception 'Faça login para continuar.'; end if;
+  select * into p from public.profissionais where id = auth.uid();
+  if p.id is null then raise exception 'Salve o anúncio com um serviço da lista primeiro; depois peça a inclusão do seu.'; end if;
+  if length(btrim(coalesce(p_texto, ''))) < 3 or length(p_texto) > 200 then raise exception 'Descreva o serviço em até 200 caracteres.'; end if;
+  insert into public.prof_pedidos_servico (profissional_id, texto) values (p.id, btrim(p_texto)) returning * into r;
+  return to_jsonb(r);
+end $$;
+
+-- PIX manual (enquanto o Asaas não está ligado): cria a cobrança pendente; a moderação confirma.
+create or replace function public.criar_pagamento_prof(p_plano text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare p public.profissionais; g public.prof_pagamentos;
+begin
+  p := public._exigir_prof();
+  if p_plano not in ('mensal','anual') then raise exception 'Plano inválido.'; end if;
+  update public.prof_pagamentos set status = 'cancelado' where profissional_id = p.id and status = 'pendente' and metodo = 'manual';
+  insert into public.prof_pagamentos (profissional_id, plano, valor, metodo) values (p.id, p_plano, public._prof_preco(p_plano), 'manual')
+  returning * into g;
+  return to_jsonb(g);
+end $$;
+
+-- Pagamento recebido: soma 1 mês ou 1 ano a partir do que já estava pago (ou de hoje).
+-- Chamado pela moderação (PIX manual) ou pelo webhook do Asaas (service_role). Idempotente pelo id do Asaas.
+create or replace function public.confirmar_pagamento_prof(p_pag uuid default null, p_asaas_assinatura text default null,
+  p_asaas_payment text default null, p_valor numeric default null) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare g public.prof_pagamentos; p public.profissionais; pl text;
+begin
+  if not public._pode_admin() then raise exception 'Acesso restrito à administração.'; end if;
+  if p_pag is not null then
+    select * into g from public.prof_pagamentos where id = p_pag for update;
+    if g.id is null then raise exception 'Pagamento não encontrado.'; end if;
+    if g.status = 'pago' then raise exception 'Este pagamento já foi confirmado.'; end if;
+    if g.status = 'cancelado' then raise exception 'Este pagamento foi cancelado.'; end if;
+    update public.prof_pagamentos set status = 'pago', pago_em = now() where id = g.id returning * into g;
+    select * into p from public.profissionais where id = g.profissional_id for update;
+    pl := g.plano;
+  else
+    if exists (select 1 from public.prof_pagamentos where asaas_payment = p_asaas_payment) then
+      return jsonb_build_object('ok', true, 'repetido', true);
+    end if;
+    select * into p from public.profissionais where asaas_assinatura = p_asaas_assinatura for update;
+    if p.id is null then raise exception 'Assinatura % sem anúncio.', p_asaas_assinatura; end if;
+    pl := case when coalesce(p_valor, 0) >= public._prof_preco('anual') then 'anual' else 'mensal' end;
+    insert into public.prof_pagamentos (profissional_id, plano, valor, metodo, asaas_payment, status, pago_em)
+    values (p.id, pl, coalesce(p_valor, public._prof_preco(pl)), 'asaas', p_asaas_payment, 'pago', now()) returning * into g;
+  end if;
+  update public.profissionais set plano = pl,
+    pago_ate = (greatest(public.hoje(), coalesce(pago_ate, public.hoje())) + case when pl = 'anual' then interval '1 year' else interval '1 month' end)::date
+  where id = p.id returning * into p;
+  return jsonb_build_object('ok', true, 'pago_ate', p.pago_ate, 'pagamento', to_jsonb(g));
+end $$;
+
+-- Assinatura criada/cancelada no Asaas (chamada pela API do servidor com service_role).
+create or replace function public.registrar_assinatura_prof(p_prof uuid, p_assinatura text, p_cliente text, p_forma text, p_plano text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare p public.profissionais;
+begin
+  if auth.uid() is not null then raise exception 'Acesso restrito.'; end if;
+  update public.profissionais set asaas_assinatura = p_assinatura, asaas_cliente = coalesce(p_cliente, asaas_cliente),
+    forma = p_forma, renovar = p_assinatura is not null,
+    plano = case when p_assinatura is null then plano when plano = 'fundador' then plano else p_plano end
+  where id = p_prof returning * into p;
+  return to_jsonb(p) - 'documento';
+end $$;
+
+-- ---------------- moderação ----------------
+create or replace function public.admin_profissionais() returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not public.is_admin() then raise exception 'Acesso restrito à administração.'; end if;
+  return jsonb_build_object(
+    'documentos', coalesce((select jsonb_agg(to_jsonb(d) || jsonb_build_object('nome', p.nome, 'slug', p.slug,
+        'servico_nome', s.nome, 'doc_desc', s.doc_desc, 'documento', p.documento) order by d.created_at)
+      from public.prof_documentos d join public.profissionais p on p.id = d.profissional_id
+      left join public.servicos s on s.id = d.servico where d.status = 'pendente'), '[]'::jsonb),
+    'denuncias', coalesce((select jsonb_agg(to_jsonb(x) || jsonb_build_object('nome', p.nome, 'slug', p.slug,
+        'avaliacao', (select to_jsonb(a) - 'cliente_id' from public.prof_avaliacoes a where a.id = x.avaliacao_id)) order by x.created_at)
+      from public.prof_denuncias x join public.profissionais p on p.id = x.profissional_id where x.status = 'aberta'), '[]'::jsonb),
+    'pedidos', coalesce((select jsonb_agg(to_jsonb(r) || jsonb_build_object('nome', p.nome) order by r.created_at)
+      from public.prof_pedidos_servico r join public.profissionais p on p.id = r.profissional_id where r.status = 'aberto'), '[]'::jsonb),
+    'pagamentos', coalesce((select jsonb_agg(to_jsonb(g) || jsonb_build_object('nome', p.nome, 'whatsapp', p.whatsapp) order by g.created_at)
+      from public.prof_pagamentos g join public.profissionais p on p.id = g.profissional_id where g.status = 'pendente' and g.metodo = 'manual'), '[]'::jsonb),
+    'resumo', jsonb_build_object('total', (select count(*) from public.profissionais),
+      'visiveis', (select count(*) from public.profissionais p where public._prof_visivel(p)),
+      'fundadores', (select count(*) from public.profissionais where fundador)));
+end $$;
+
+create or replace function public.admin_decidir_documento(p_doc uuid, p_aprovar boolean, p_obs text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare d public.prof_documentos;
+begin
+  if not public.is_admin() then raise exception 'Acesso restrito à administração.'; end if;
+  update public.prof_documentos set status = case when p_aprovar then 'aprovado' else 'recusado' end,
+    obs = nullif(btrim(coalesce(p_obs, '')), ''), decidido_em = now()
+  where id = p_doc and status = 'pendente' returning * into d;
+  if d.id is null then raise exception 'Documento não encontrado ou já decidido.'; end if;
+  if p_aprovar and d.servico is null then update public.profissionais set verificado = true where id = d.profissional_id; end if;
+  return to_jsonb(d);
+end $$;
+
+-- Denúncia procedente: avaliação fica oculta; denúncia de perfil procedente suspende o anúncio.
+create or replace function public.admin_decidir_denuncia(p_den uuid, p_procedente boolean, p_obs text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare d public.prof_denuncias;
+begin
+  if not public.is_admin() then raise exception 'Acesso restrito à administração.'; end if;
+  update public.prof_denuncias set status = case when p_procedente then 'procedente' else 'improcedente' end,
+    obs = nullif(btrim(coalesce(p_obs, '')), '') where id = p_den and status = 'aberta' returning * into d;
+  if d.id is null then raise exception 'Denúncia não encontrada ou já decidida.'; end if;
+  if p_procedente and d.avaliacao_id is not null then update public.prof_avaliacoes set status = 'oculta' where id = d.avaliacao_id; end if;
+  if p_procedente and d.avaliacao_id is null then update public.profissionais set status = 'suspenso' where id = d.profissional_id; end if;
+  return to_jsonb(d);
+end $$;
+
+create or replace function public.admin_status_prof(p_prof uuid, p_status text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare p public.profissionais;
+begin
+  if not public.is_admin() then raise exception 'Acesso restrito à administração.'; end if;
+  if p_status not in ('ativo','suspenso','banido') then raise exception 'Situação inválida.'; end if;
+  update public.profissionais set status = p_status where id = p_prof returning * into p;
+  return to_jsonb(p) - 'documento';
+end $$;
+
+create or replace function public.admin_pedido_servico(p_ped uuid, p_incluido boolean) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare r public.prof_pedidos_servico;
+begin
+  if not public.is_admin() then raise exception 'Acesso restrito à administração.'; end if;
+  update public.prof_pedidos_servico set status = case when p_incluido then 'incluido' else 'recusado' end
+  where id = p_ped returning * into r;
+  return to_jsonb(r);
+end $$;
+
+-- Horários livres: o profissional divulga uma janela que vagou (cliente desmarcou, terminou antes etc.).
+create table if not exists public.prof_horarios (
+  id uuid primary key default gen_random_uuid(),
+  profissional_id uuid not null references public.profissionais(id) on delete cascade,
+  servico text not null references public.servicos(id),
+  inicio timestamptz not null,
+  fim timestamptz not null,
+  valor_hora numeric check (valor_hora is null or valor_hora > 0),
+  obs text,
+  status text not null default 'aberto' check (status in ('aberto','preenchido','cancelado')),
+  created_at timestamptz not null default now(),
+  check (fim > inicio)
+);
+create index if not exists prof_hor_idx on public.prof_horarios(status, fim);
+alter table public.prof_horarios enable row level security;
+revoke all on public.prof_horarios from anon, authenticated;
+grant all on public.prof_horarios to service_role;
+
+-- p_data (dia em Sinop) + horas locais. Até 10 horários abertos, até 14 dias à frente.
+create or replace function public.publicar_horario(p_servico text, p_data date, p_ini time, p_fim time,
+  p_valor_hora numeric default null, p_obs text default null) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare p public.profissionais; ini timestamptz; fi timestamptz; h public.prof_horarios;
+begin
+  p := public._exigir_prof();
+  if not public._prof_visivel(p) then raise exception 'Seu anúncio precisa estar ativo e em dia para divulgar horários.'; end if;
+  if not p_servico = any(public._prof_servicos_ok(p)) then raise exception 'Escolha um dos serviços do seu anúncio.'; end if;
+  ini := (p_data + p_ini) at time zone 'America/Cuiaba';
+  fi := (p_data + p_fim) at time zone 'America/Cuiaba';
+  if fi <= ini then raise exception 'O fim precisa ser depois do início.'; end if;
+  if fi <= now() then raise exception 'Esse horário já passou.'; end if;
+  if p_data > public.hoje() + 14 then raise exception 'Divulgue horários de até 14 dias à frente.'; end if;
+  if (select count(*) from public.prof_horarios where profissional_id = p.id and status = 'aberto' and fim > now()) >= 10 then
+    raise exception 'Você já tem 10 horários livres divulgados. Marque algum como preenchido ou cancele.';
+  end if;
+  if exists (select 1 from public.prof_horarios where profissional_id = p.id and status = 'aberto' and tstzrange(inicio, fim) && tstzrange(ini, fi)) then
+    raise exception 'Já existe um horário livre seu nesse período.';
+  end if;
+  if length(coalesce(p_obs, '')) > 200 then raise exception 'Observação com no máximo 200 caracteres.'; end if;
+  insert into public.prof_horarios (profissional_id, servico, inicio, fim, valor_hora, obs)
+  values (p.id, p_servico, ini, fi, p_valor_hora, nullif(btrim(coalesce(p_obs, '')), '')) returning * into h;
+  return to_jsonb(h);
+end $$;
+
+create or replace function public.fechar_horario(p_hor uuid, p_status text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare p public.profissionais; h public.prof_horarios;
+begin
+  p := public._exigir_prof();
+  if p_status not in ('preenchido','cancelado') then raise exception 'Situação inválida.'; end if;
+  update public.prof_horarios set status = p_status where id = p_hor and profissional_id = p.id and status = 'aberto' returning * into h;
+  if h.id is null then raise exception 'Horário não encontrado.'; end if;
+  return to_jsonb(h);
+end $$;
+
+create or replace function public.meus_horarios() returns setof jsonb
+language sql stable security definer set search_path = public as $$
+  select to_jsonb(h) || jsonb_build_object('servico_nome', s.nome)
+  from public.prof_horarios h join public.servicos s on s.id = h.servico
+  where h.profissional_id = auth.uid() and h.fim > now() - interval '1 day'
+  order by h.inicio
+$$;
+
+-- Vitrine "Horários livres": abertos e ainda não terminados, dos anúncios visíveis.
+create or replace function public.horarios_livres(p_servico text default null) returns setof jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object('id', h.id, 'servico', h.servico, 'servico_nome', s.nome, 'inicio', h.inicio, 'fim', h.fim,
+    'valor_hora', h.valor_hora, 'obs', h.obs, 'hoje', (h.inicio at time zone 'America/Cuiaba')::date = public.hoje(),
+    'profissional', jsonb_build_object('id', p.id, 'slug', p.slug, 'nome', p.nome, 'foto_path', p.foto_path,
+      'whatsapp', p.whatsapp, 'reputacao', public._prof_reputacao(p.id)))
+  from public.prof_horarios h join public.profissionais p on p.id = h.profissional_id join public.servicos s on s.id = h.servico
+  where h.status = 'aberto' and h.fim > now() and public._prof_visivel(p)
+    and h.servico = any(public._prof_servicos_ok(p))
+    and (p_servico is null or h.servico = p_servico)
+  order by h.inicio
+  limit 100
+$$;
+
 -- ---------------------------------------------------------------------
 -- Permissões das funções
 -- ---------------------------------------------------------------------
 revoke execute on all functions in schema public from public, anon;
 grant execute on all functions in schema public to authenticated, service_role;
+-- Vitrine de profissionais: leitura pública (sem login)
+grant execute on function public.servicos_lista(), public.listar_profissionais(text, text, float8, float8, text[]),
+  public.perfil_profissional(text), public.registrar_contato_prof(uuid, text), public.convite_prof(text),
+  public.horarios_livres(text) to anon;
 -- funções internas não ficam expostas a usuários logados
 revoke execute on function public._penalizar_trabalhador(uuid), public._penalizar_contratante(uuid),
   public._liberar(uuid, numeric), public._devolver(uuid), public._aplicar_avaliacao(uuid),

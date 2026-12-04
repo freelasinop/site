@@ -613,6 +613,124 @@ set role authenticated;
 select pg_temp.espera_erro(format('select ciente_alteracao(%L)', gen_random_uuid()), 'não encontrada');
 reset role;
 
+\echo '-- profissionais: anúncio, fundador, vitrine'
+\set P1 'a5555555-5555-5555-5555-555555555555'
+\set P2 'a6666666-6666-6666-6666-666666666666'
+\set CL 'a7777777-7777-7777-7777-777777777777'
+insert into auth.users values (:'P1','p1@t.com'), (:'P2','p2@t.com'), (:'CL','cl@t.com');
+select set_config('request.jwt.claim.sub', :'P1', false) as _sc \gset
+set role authenticated;
+select definir_tipo('profissional');
+select pg_temp.espera_erro($$select salvar_profissional('{"nome":"Carlos Souza","foto_path":"x/c.jpg","whatsapp":"66999112233","documento":"111.444.777-35","servicos":["cassino"],"lgpd":true}')$$, 'fora da lista');
+select pg_temp.espera_erro($$select salvar_profissional('{"nome":"Carlos Souza","foto_path":"x/c.jpg","whatsapp":"66999112233","documento":"111.444.777-35","servicos":["pedreiro","pintor","eletricista","encanador"],"lgpd":true}')$$, 'de 1 a 3');
+select pg_temp.espera_erro($$select salvar_profissional('{"nome":"Carlos Souza","foto_path":"x/c.jpg","whatsapp":"66999112233","documento":"111.444.777-00","servicos":["pedreiro"],"lgpd":true}')$$, 'CPF ou CNPJ inválido');
+select (x->>'fundador')::boolean and (x->>'pago_ate')::date = public.hoje() + 60 and x->>'slug' = 'carlos-pedreiro' as ok
+  from (select salvar_profissional('{"nome":"Carlos Souza","foto_path":"x/c.jpg","whatsapp":"(66) 99911-2233","documento":"111.444.777-35","servicos":["pedreiro","personal"],"descricao":"Reboco, contrapiso e muro.","toda_sinop":true,"lgpd":true}') x) s \gset
+\if :ok \echo 'ok anúncio criado: fundador com 60 dias grátis' \else \echo 'FALHOU salvar_profissional' \q \endif
+select meu_perfil()->>'tipo' = 'profissional' and meu_perfil()->'dados'->>'documento' is null as ok \gset
+\if :ok \echo 'ok perfil profissional sem expor documento' \else \echo 'FALHOU meu_perfil profissional' \q \endif
+select (publicar_horario('pedreiro', public.hoje() + 1, '13:00', '17:00', 40, 'Cliente desmarcou'))->>'status' = 'aberto' as ok \gset
+\if :ok \echo 'ok horário livre publicado' \else \echo 'FALHOU publicar_horario' \q \endif
+select pg_temp.espera_erro($$select publicar_horario('pedreiro', public.hoje() + 1, '14:00', '15:00')$$, 'nesse período');
+select pg_temp.espera_erro($$select publicar_horario('personal', public.hoje() + 1, '18:00', '19:00')$$, 'serviços do seu anúncio');
+select pg_temp.espera_erro($$select publicar_horario('pedreiro', public.hoje() + 20, '08:00', '09:00')$$, '14 dias');
+select gerar_convite_prof() as convite \gset
+reset role;
+select set_config('request.jwt.claim.sub', :'P2', false) as _sc \gset
+set role authenticated;
+select definir_tipo('profissional');
+select pg_temp.espera_erro($$select salvar_profissional('{"nome":"Outro","foto_path":"x/o.jpg","whatsapp":"66999000222","documento":"11144477735","servicos":["pintor"],"lgpd":true}')$$, 'Já existe um anúncio');
+reset role;
+
+select set_config('request.jwt.claim.sub', '', false) as _sc \gset
+set role anon;
+select count(*) = 1 and bool_and(x->'servicos' = '["pedreiro"]'::jsonb) as ok from listar_profissionais('pedreiro') x \gset
+\if :ok \echo 'ok vitrine pública mostra o profissional (serviço com documento fica de fora)' \else \echo 'FALHOU vitrine' \q \endif
+select count(*) = 0 as ok from listar_profissionais('personal') x \gset
+\if :ok \echo 'ok personal sem CREF não aparece' \else \echo 'FALHOU exige_doc' \q \endif
+select count(*) = 1 as ok from horarios_livres(null) \gset
+\if :ok \echo 'ok horários livres públicos' \else \echo 'FALHOU horarios_livres' \q \endif
+select count(*) = 1 as ok from listar_profissionais(null, null, null, null, array['horario_livre']) \gset
+\if :ok \echo 'ok filtro "tem horário livre"' \else \echo 'FALHOU filtro horario_livre' \q \endif
+select (perfil_profissional('carlos-pedreiro'))->>'nome' = 'Carlos Souza' as ok \gset
+\if :ok \echo 'ok página pública do profissional' \else \echo 'FALHOU perfil público' \q \endif
+select pg_temp.espera_erro($$select avaliar_profissional('a5555555-5555-5555-5555-555555555555', '{}')$$, 'permission denied');
+reset role;
+
+\echo '-- avaliações verificadas'
+select set_config('request.jwt.claim.sub', :'CL', false) as _sc \gset
+set role authenticated;
+select pg_temp.espera_erro(format($q$select avaliar_profissional(%L, '{"pontualidade":"no_horario","qualidade":5,"preco":"sim","atendimento":5,"contrataria":true}')$q$, :'P1'), '24 h');
+select registrar_contato_prof(:'P1', 'pedreiro');
+select pg_temp.espera_erro(format($q$select avaliar_profissional(%L, '{"pontualidade":"no_horario","qualidade":5,"preco":"sim","atendimento":5,"contrataria":true}')$q$, :'P1'), '24 h');
+reset role;
+update prof_contatos set created_at = now() - interval '25 hours' where cliente_id = :'CL';
+select set_config('request.jwt.claim.sub', :'CL', false) as _sc \gset
+set role authenticated;
+select pg_temp.espera_erro(format($q$select avaliar_profissional(%L, '{"pontualidade":"no_horario"}')$q$, :'P1'), 'qualidade');
+select (avaliar_profissional(:'P1', '{"pontualidade":"pouco","qualidade":5,"preco":"sim","limpeza":4,"atendimento":5,"contrataria":true,"comentario":"Ótimo serviço."}'))->>'origem' = 'verificado' as ok \gset
+\if :ok \echo 'ok avaliação verificada depois de 24 h do contato' \else \echo 'FALHOU avaliar' \q \endif
+select pg_temp.espera_erro(format($q$select avaliar_profissional(%L, '{"pontualidade":"no_horario","qualidade":5,"preco":"sim","atendimento":5}')$q$, :'P1'), '30 dias');
+reset role;
+select nota = 4.6 as ok from prof_avaliacoes where cliente_id = :'CL' \gset
+\if :ok \echo 'ok nota da avaliação = média das 5 perguntas' \else \echo 'FALHOU nota' \q \endif
+select set_config('request.jwt.claim.sub', :'P1', false) as _sc \gset
+set role authenticated;
+select pg_temp.espera_erro(format('select avaliar_profissional(%L, %L, %L)', :'P1', '{"pontualidade":"no_horario","qualidade":5,"preco":"sim","atendimento":5}', :'convite'), 'próprio anúncio');
+reset role;
+select set_config('request.jwt.claim.sub', :'C1', false) as _sc \gset
+set role authenticated;
+select (avaliar_profissional(:'P1', '{"pontualidade":"faltou"}', :'convite'))->>'origem' = 'indicado' as ok \gset
+\if :ok \echo 'ok avaliação pelo link do profissional = indicada' \else \echo 'FALHOU convite' \q \endif
+reset role;
+select (r->>'n')::int = 2 and (r->>'ajustada')::numeric < 4.0 and (r->>'pontual_pct')::int = 0 as ok
+  from (select _prof_reputacao(:'P1') r) x \gset
+\if :ok \echo 'ok média ajustada (não apareceu pesa e indicada pesa metade)' \else \echo 'FALHOU reputação' \q \endif
+
+\echo '-- resposta, denúncia, documentos e pagamentos'
+select id as av_falta from prof_avaliacoes where origem = 'indicado' \gset
+select set_config('request.jwt.claim.sub', :'P1', false) as _sc \gset
+set role authenticated;
+select (responder_avaliacao_prof(:'av_falta', 'Nunca atendi esta pessoa.'))->>'resposta' is not null as ok \gset
+\if :ok \echo 'ok profissional responde publicamente' \else \echo 'FALHOU responder' \q \endif
+select denunciar_prof(:'P1', :'av_falta', 'Avaliação falsa', 'Não conheço');
+select enviar_documento_prof('personal', array['a5555555-5555-5555-5555-555555555555/cref.pdf']);
+select (criar_pagamento_prof('anual'))->>'id' as pagp1 \gset
+reset role;
+select set_config('request.jwt.claim.sub', :'AD', false) as _sc \gset
+set role authenticated;
+select jsonb_array_length(admin_profissionais()->'denuncias') = 1 as ok \gset
+\if :ok \echo 'ok moderação vê denúncia' \else \echo 'FALHOU admin_profissionais' \q \endif
+select admin_decidir_denuncia((select (admin_profissionais()->'denuncias'->0->>'id')::uuid), true, 'Sem contato no app');
+select admin_decidir_documento((select (admin_profissionais()->'documentos'->0->>'id')::uuid), true, null);
+select ((confirmar_pagamento_prof(:'pagp1'))->>'pago_ate')::date = (public.hoje() + 60 + interval '1 year')::date as ok \gset
+\if :ok \echo 'ok anual soma 1 ano depois do período grátis' \else \echo 'FALHOU confirmar_pagamento_prof' \q \endif
+reset role;
+select count(*) = 1 as ok from prof_avaliacoes where status = 'oculta' \gset
+\if :ok \echo 'ok denúncia procedente oculta a avaliação' \else \echo 'FALHOU ocultar' \q \endif
+set role anon;
+select count(*) = 1 as ok from listar_profissionais('personal') \gset
+\if :ok \echo 'ok CREF aprovado: aparece em Personal' \else \echo 'FALHOU documento aprovado' \q \endif
+reset role;
+-- webhook do Asaas (sem usuário = service_role)
+select set_config('request.jwt.claim.sub', '', false) as _sc \gset
+select registrar_assinatura_prof(:'P1', 'sub_teste', 'cus_teste', 'cartao', 'mensal');
+select (confirmar_pagamento_prof(null, 'sub_teste', 'pay_1', 10))->>'ok' = 'true' as ok \gset
+\if :ok \echo 'ok webhook confirma mensalidade' \else \echo 'FALHOU webhook prof' \q \endif
+select (confirmar_pagamento_prof(null, 'sub_teste', 'pay_1', 10))->>'repetido' = 'true' as ok \gset
+\if :ok \echo 'ok evento repetido não soma duas vezes' \else \echo 'FALHOU idempotência' \q \endif
+select set_config('request.jwt.claim.sub', :'CL', false) as _sc \gset
+set role authenticated;
+select pg_temp.espera_erro(format('select confirmar_pagamento_prof(%L)', :'pagp1'), 'restrito');
+select pg_temp.espera_erro($$select registrar_assinatura_prof('a5555555-5555-5555-5555-555555555555', 'x', 'y', 'cartao', 'mensal')$$, 'restrito');
+reset role;
+-- anúncio vencido some da vitrine (3 dias de tolerância)
+update profissionais set pago_ate = public.hoje() - 4 where id = :'P1';
+set role anon;
+select count(*) = 0 as ok from listar_profissionais(null) \gset
+\if :ok \echo 'ok anúncio vencido sai da vitrine' \else \echo 'FALHOU vencido' \q \endif
+reset role;
+
 \echo '-- anon não executa nada'
 select set_config('request.jwt.claim.sub', '', false) as _sc \gset
 set role anon;
