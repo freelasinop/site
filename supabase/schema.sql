@@ -1438,7 +1438,7 @@ begin
 end $$;
 
 -- =====================================================================
--- PROFISSIONAIS: vitrine de serviços (R$ 10/mês ou R$ 100/ano) com reputação verificada
+-- PROFISSIONAIS: vitrine de serviços (R$ 9,90/mês ou R$ 100/ano) com reputação verificada
 -- =====================================================================
 alter table public.profiles drop constraint if exists profiles_tipo_check;
 alter table public.profiles add constraint profiles_tipo_check check (tipo in ('trabalhador','contratante','admin','profissional'));
@@ -1638,7 +1638,7 @@ grant select on public.prof_pagamentos to authenticated;
 
 -- Preços e lançamento
 create or replace function public._prof_preco(p_plano text) returns numeric
-language sql immutable as $$ select case p_plano when 'anual' then 100 else 10 end::numeric $$;
+language sql immutable as $$ select case p_plano when 'anual' then 100 else 9.90 end::numeric $$;
 create or replace function public._prof_vagas_fundador() returns int language sql immutable as $$ select 50 $$;
 create or replace function public._prof_dias_fundador() returns int language sql immutable as $$ select 60 $$;
 
