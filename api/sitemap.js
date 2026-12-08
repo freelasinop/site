@@ -2,7 +2,7 @@
 import { sbRpc } from './_lib.js';
 
 const BASE = 'https://www.freelasinop.com.br';
-const FIXAS = [['/', 'weekly', '1.0'], ['/profissionais', 'daily', '0.9'], ['/legal/termos', 'yearly', '0.2'], ['/legal/privacidade', 'yearly', '0.2']];
+const FIXAS = [['/', 'weekly', '1.0'], ['/profissionais', 'daily', '0.9'], ['/fale-conosco', 'yearly', '0.3'], ['/legal/termos', 'yearly', '0.2'], ['/legal/privacidade', 'yearly', '0.2']];
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 export default async function handler(req, res) {
