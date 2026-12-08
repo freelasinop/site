@@ -862,6 +862,83 @@ select (admin_fale_resolver(:'fc1', 'Respondido no WhatsApp'))->>'status' = 'res
 \if :ok \echo 'ok moderação vê e resolve o fale conosco' \else \echo 'FALHOU admin fale conosco' \q \endif
 reset role;
 
+\echo '-- moderação de conteúdo'
+update vagas set status = 'encerrada' where contratante_id = :'C1';
+select set_config('request.jwt.claim.sub', :'C1', false) as _sc \gset
+set role authenticated;
+select r->>'id' as vgrave, r->>'moderacao' = 'analise' and r->'alertas' ? 'garota de programa' as ok
+  from (select criar_vaga(jsonb_build_object('funcao','Recepcionista','dias',jsonb_build_array(public.hoje()+5),'valor_diaria',150,
+  'endereco','Rua X, 1','bairro','Centro','lat',-11.86,'lng',-55.50,'info','Procuro Garota de Programa discreta')) r) x \gset
+\if :ok \echo 'ok vaga com palavra grave fica oculta para análise' \else \echo 'FALHOU vaga grave' \q \endif
+select r->>'id' as vzap, r->>'moderacao' = 'ok' and r->'alertas' ? 'whatsapp' and r->'alertas' ? 'telefone no texto' and not (r->>'alertas_revisado')::boolean as ok
+  from (select criar_vaga(jsonb_build_object('funcao','Garçom','dias',jsonb_build_array(public.hoje()+5),'valor_diaria',150,
+  'endereco','Rua X, 1','bairro','Centro','lat',-11.86,'lng',-55.50,'info','Me chama no WhatsApp 66 99999-0000')) r) x \gset
+\if :ok \echo 'ok vaga com atenção continua no ar e vai para conferência' \else \echo 'FALHOU vaga atenção' \q \endif
+select r->>'moderacao' = 'ok' and r->'alertas' = '[]'::jsonb as ok
+  from (select criar_vaga(jsonb_build_object('funcao','Coleta de lixo e limpeza de terreno','dias',jsonb_build_array(public.hoje()+5),'valor_diaria',150,
+  'endereco','Rua X, 1','bairro','Centro','lat',-11.86,'lng',-55.50,'info','Drogaria precisa de ajudante')) r) x \gset
+\if :ok \echo 'ok texto comum não gera alerta' \else \echo 'FALHOU falso positivo' \q \endif
+select pg_temp.espera_erro('select admin_moderacao()', 'restrito');
+select pg_temp.espera_erro(format('select admin_moderar(%L, %L, %L, %L)', 'vaga', :'vgrave', 'liberar', null), 'restrito');
+reset role;
+select set_config('request.jwt.claim.sub', :'AD', false) as _sc \gset
+set role authenticated;
+select exists (select 1 from jsonb_array_elements(admin_moderacao()->'analise') x where x->>'id' = :'vgrave' and x->'graves' ? 'garota de programa')
+  and exists (select 1 from jsonb_array_elements(admin_moderacao()->'atencao') x where x->>'id' = :'vzap') as ok \gset
+\if :ok \echo 'ok moderação vê itens em análise e de atenção' \else \echo 'FALHOU admin_moderacao' \q \endif
+select pg_temp.espera_erro(format('select admin_moderar(%L, %L, %L)', 'vaga', :'vgrave', 'ocultar'), 'motivo');
+select (admin_moderar('vaga', :'vgrave', 'ocultar', 'Exploração sexual'))->>'ok' = 'true' as ok \gset
+select (admin_moderar('vaga', :'vzap', 'revisado'))->>'ok' = 'true' as ok \gset
+select not exists (select 1 from jsonb_array_elements(admin_moderacao()->'atencao') x where x->>'id' = :'vzap')
+  and exists (select 1 from jsonb_array_elements(admin_moderacao()->'ocultas') x where x->>'id' = :'vgrave' and x->>'motivo' = 'Exploração sexual') as ok \gset
+\if :ok \echo 'ok ocultar e marcar como conferido' \else \echo 'FALHOU admin_moderar' \q \endif
+select jsonb_array_length(admin_buscar_conteudo('programa')) >= 1 as ok \gset
+\if :ok \echo 'ok busca livre de conteúdo' \else \echo 'FALHOU admin_buscar_conteudo' \q \endif
+select (admin_termo('Rinha de Galo', 'grave', 'crime'))->>'termo' = 'rinha de galo' as ok \gset
+\if :ok \echo 'ok moderação inclui palavra' \else \echo 'FALHOU admin_termo' \q \endif
+select pg_temp.espera_erro($$select admin_termo('a<b>', 'grave')$$, 'letras');
+select admin_termo('sexo') is not null as _x \gset
+select not exists (select 1 from jsonb_array_elements(admin_moderacao()->'termos') x where x->>'termo' = 'sexo') as ok \gset
+\if :ok \echo 'ok moderação tira palavra da lista' \else \echo 'FALHOU remover termo' \q \endif
+reset role;
+select set_config('request.jwt.claim.sub', :'C1', false) as _sc \gset
+set role authenticated;
+select (criar_vaga(jsonb_build_object('funcao','Tratador de galo para rinha de galo','dias',jsonb_build_array(public.hoje()+5),'valor_diaria',150,
+  'endereco','Rua X, 1','bairro','Centro','lat',-11.86,'lng',-55.50)))->>'moderacao' = 'analise' as ok \gset
+\if :ok \echo 'ok palavra nova já vale' \else \echo 'FALHOU palavra nova' \q \endif
+select (select m->>'moderacao' from minhas_vagas() m where m->>'id' = :'vgrave') = 'oculta' as ok \gset
+\if :ok \echo 'ok contratante vê a vaga oculta' \else \echo 'FALHOU minhas_vagas oculta' \q \endif
+reset role;
+update vagas set info = 'Recepcionista para clínica' where id = :'vgrave';
+select moderacao = 'oculta' as ok from vagas where id = :'vgrave' \gset
+\if :ok \echo 'ok vaga oculta pela moderação continua oculta depois de editada' \else \echo 'FALHOU oculta editada' \q \endif
+-- bloqueio de conta
+select set_config('request.jwt.claim.sub', :'AD', false) as _sc \gset
+set role authenticated;
+select pg_temp.espera_erro(format('select admin_bloquear(%L, %L, true)', 'contratante', :'C1'), 'motivo');
+select admin_bloquear('contratante', :'C1', true, 'Vagas ilegais') is not null as _x \gset
+reset role;
+select (select status from contratantes where id = :'C1') = 'banida'
+  and not exists (select 1 from vagas where contratante_id = :'C1' and status = 'aberta' and moderacao = 'ok') as ok \gset
+\if :ok \echo 'ok bloquear contratante oculta todas as vagas' \else \echo 'FALHOU bloquear contratante' \q \endif
+select set_config('request.jwt.claim.sub', :'AD', false) as _sc \gset
+set role authenticated;
+select admin_bloquear('contratante', :'C1', false) is not null as _x \gset
+select admin_bloquear('trabalhador', :'W2', true, 'Mini currículo ofensivo') is not null as _x \gset
+reset role;
+select (select status from contratantes where id = :'C1') = 'ativa'
+  and (select moderacao from vagas where id = :'vzap') = 'ok' and (select moderacao from vagas where id = :'vgrave') = 'oculta'
+  and _trabalhador_bloqueio(t) like '%moderação: Mini currículo ofensivo' as ok from trabalhadores t where t.id = :'W2' \gset
+\if :ok \echo 'ok desbloquear devolve as vagas; trabalhador bloqueado vê o motivo' \else \echo 'FALHOU desbloquear' \q \endif
+select set_config('request.jwt.claim.sub', :'AD', false) as _sc \gset
+set role authenticated;
+select admin_bloquear('trabalhador', :'W2', false) is not null as _x \gset
+reset role;
+-- anúncio de profissional com palavra grave some da vitrine
+update profissionais set descricao = 'Faço massagem tântrica a domicílio' where id = :'P2';
+select moderacao = 'analise' and not _prof_visivel(p) as ok from profissionais p where id = :'P2' \gset
+\if :ok \echo 'ok anúncio com palavra grave sai da vitrine' \else \echo 'FALHOU anúncio grave' \q \endif
+
 \echo '-- anon não executa nada'
 select set_config('request.jwt.claim.sub', '', false) as _sc \gset
 set role anon;

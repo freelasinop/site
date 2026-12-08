@@ -92,6 +92,10 @@ create table if not exists public.trabalhadores (
   banido boolean not null default false,
   created_at timestamptz not null default now()
 );
+-- Moderação de conteúdo: palavras de alerta no mini currículo e motivo de banimento manual
+alter table public.trabalhadores add column if not exists alertas text[] not null default '{}';
+alter table public.trabalhadores add column if not exists alertas_revisado boolean not null default true;
+alter table public.trabalhadores add column if not exists banido_motivo text;
 
 create table if not exists public.contratantes (
   id uuid primary key references public.profiles(id) on delete cascade,
@@ -181,6 +185,13 @@ alter table public.candidaturas add column if not exists alteracao_pendente bool
 alter table public.candidaturas add column if not exists alteracao_txt text;
 alter table public.candidaturas add column if not exists alteracao_em timestamptz;
 alter table public.vagas add column if not exists alterada_em timestamptz;
+-- Moderação: ok = no ar | analise = oculta automaticamente (palavra grave) até a moderação ver | oculta = escondida pela moderação
+alter table public.vagas add column if not exists moderacao text not null default 'ok';
+alter table public.vagas drop constraint if exists vagas_moderacao_check;
+alter table public.vagas add constraint vagas_moderacao_check check (moderacao in ('ok','analise','oculta'));
+alter table public.vagas add column if not exists moderacao_motivo text;
+alter table public.vagas add column if not exists alertas text[] not null default '{}';
+alter table public.vagas add column if not exists alertas_revisado boolean not null default true;
 -- sem_resposta: liberada e não confirmada em 12 h | ocorrencia: pedido de crédito em análise
 -- justificada: faltou com justificativa aceita | encerrada: pedido de crédito negado
 alter table public.candidaturas drop constraint if exists candidaturas_status_check;
@@ -427,7 +438,7 @@ end $$;
 create or replace function public._trabalhador_bloqueio(t public.trabalhadores) returns text
 language sql stable as $$
   select case
-    when t.banido then 'Sua conta foi banida por faltas repetidas.'
+    when t.banido then coalesce('Sua conta foi bloqueada pela moderação: ' || t.banido_motivo, 'Sua conta foi banida por faltas repetidas.')
     when t.suspenso_ate is not null and t.suspenso_ate > now()
       then 'Conta suspensa até ' || to_char(t.suspenso_ate at time zone 'America/Cuiaba', 'DD/MM/YYYY') || '.'
     else null end
@@ -699,7 +710,7 @@ begin
       case when p_lat is not null and p_lng is not null and v.lat is not null and v.lng is not null
         then round(public._dist_m(p_lat, p_lng, v.lat, v.lng) / 1000.0, 1) end as dist_km
     from public.vagas v join public.contratantes c on c.id = v.contratante_id
-    where v.status = 'aberta' and c.status <> 'banida' and v.contratante_id <> t.id
+    where v.status = 'aberta' and v.moderacao = 'ok' and c.status <> 'banida' and v.contratante_id <> t.id
       and not exists (select 1 from public.candidaturas x where x.vaga_id = v.id and x.trabalhador_id = t.id)
       and exists (select 1 from unnest(v.dias) d
                   where (d > public.hoje() or (d = public.hoje() and v.hora_inicio > public.agora_local()::time))
@@ -730,7 +741,7 @@ begin
   bloq := public._trabalhador_bloqueio(t);
   if bloq is not null then raise exception '%', bloq; end if;
   select * into v from public.vagas where id = p_vaga;
-  if v.id is null or v.status <> 'aberta' then raise exception 'Vaga não disponível.'; end if;
+  if v.id is null or v.status <> 'aberta' or v.moderacao <> 'ok' then raise exception 'Vaga não disponível.'; end if;
   select * into c from public.contratantes where id = v.contratante_id;
   if c.status = 'banida' then raise exception 'Vaga não disponível.'; end if;
   if v.contratante_id = t.id then raise exception 'Você não pode se candidatar à sua própria vaga.'; end if;
@@ -1572,6 +1583,12 @@ create index if not exists prof_servicos_idx on public.profissionais using gin (
 -- "Outro serviço": a pessoa digita o que faz; só aparece no anúncio depois que a moderação libera.
 alter table public.profissionais add column if not exists servico_outro text;
 alter table public.profissionais add column if not exists servico_outro_ok boolean not null default false;
+alter table public.profissionais add column if not exists moderacao text not null default 'ok';
+alter table public.profissionais drop constraint if exists profissionais_moderacao_check;
+alter table public.profissionais add constraint profissionais_moderacao_check check (moderacao in ('ok','analise','oculta'));
+alter table public.profissionais add column if not exists moderacao_motivo text;
+alter table public.profissionais add column if not exists alertas text[] not null default '{}';
+alter table public.profissionais add column if not exists alertas_revisado boolean not null default true;
 
 -- Documentos: identidade (servico null) ou documento exigido por um serviço da lista.
 create table if not exists public.prof_documentos (
@@ -1692,7 +1709,7 @@ create or replace function public._prof_dias_fundador() returns int language sql
 -- Aparece na vitrine: ativo e pago (3 dias de tolerância se a cobrança atrasar).
 create or replace function public._prof_visivel(p public.profissionais) returns boolean
 language sql stable as $$
-  select p.status = 'ativo' and p.pago_ate is not null and p.pago_ate >= public.hoje() - 3
+  select p.status = 'ativo' and p.moderacao = 'ok' and p.pago_ate is not null and p.pago_ate >= public.hoje() - 3
 $$;
 
 -- Nota de uma avaliação: média das notas dadas (pontualidade e preço convertidos para 1–5).
@@ -2594,6 +2611,341 @@ begin
 end $$;
 
 -- ---------------------------------------------------------------------
+-- Moderação de conteúdo: palavras monitoradas em vagas, anúncios e mini currículos.
+-- grave   = a vaga/anúncio fica oculto na hora, até a moderação liberar
+-- atencao = continua no ar, mas aparece na lista da moderação para conferir
+-- ---------------------------------------------------------------------
+create table if not exists public.moderacao_termos (
+  termo text primary key check (termo ~ '^[a-z0-9]+( [a-z0-9]+)*$' and length(termo) between 2 and 40),
+  gravidade text not null check (gravidade in ('grave','atencao')),
+  categoria text not null default 'outros',
+  padrao boolean not null default false,
+  created_at timestamptz not null default now()
+);
+-- termo da lista padrão que a moderação tirou: fica desligado (não volta ao rodar o schema de novo)
+alter table public.moderacao_termos add column if not exists ativo boolean not null default true;
+alter table public.moderacao_termos enable row level security;
+revoke all on public.moderacao_termos from anon, authenticated;
+grant all on public.moderacao_termos to service_role;
+
+insert into public.moderacao_termos (termo, gravidade, categoria, padrao)
+select x.termo, x.g, x.c, true from (values
+  -- conteúdo sexual / exploração
+  ('acompanhante de luxo','grave','sexual'), ('garota de programa','grave','sexual'), ('garoto de programa','grave','sexual'),
+  ('fazer programa','grave','sexual'), ('programa sexual','grave','sexual'), ('massagem tantrica','grave','sexual'),
+  ('massagem erotica','grave','sexual'), ('massagem sensual','grave','sexual'), ('sexo','atencao','sexual'), ('sexual','atencao','sexual'),
+  ('nudes','grave','sexual'), ('nude','atencao','sexual'), ('conteudo adulto','grave','sexual'), ('striptease','grave','sexual'),
+  ('stripper','grave','sexual'), ('onlyfans','grave','sexual'), ('webcam','atencao','sexual'), ('casa de massagem','grave','sexual'),
+  ('boate','atencao','sexual'), ('sugar daddy','grave','sexual'), ('sem roupa','grave','sexual'), ('lingerie','atencao','sexual'),
+  ('acompanhante','atencao','sexual'), ('discreta','atencao','sexual'), ('discricao','atencao','sexual'),
+  -- menores de idade
+  ('menor de idade','grave','menores'), ('menores de idade','grave','menores'), ('aceita menor','grave','menores'),
+  ('aceitamos menor','grave','menores'), ('aceitamos menores','grave','menores'), ('crianca','atencao','menores'),
+  ('criancas','atencao','menores'), ('adolescente','atencao','menores'), ('adolescentes','atencao','menores'),
+  ('14 anos','atencao','menores'), ('15 anos','atencao','menores'), ('16 anos','atencao','menores'), ('17 anos','atencao','menores'),
+  -- drogas
+  ('droga','grave','drogas'), ('drogas','grave','drogas'), ('maconha','grave','drogas'), ('cocaina','grave','drogas'),
+  ('crack','grave','drogas'), ('entorpecente','grave','drogas'), ('trafico','grave','drogas'), ('aviaozinho','grave','drogas'),
+  ('biqueira','grave','drogas'), ('boca de fumo','grave','drogas'), ('lanca perfume','grave','drogas'), ('ecstasy','grave','drogas'),
+  ('skunk','grave','drogas'), ('haxixe','grave','drogas'),
+  -- armas, violência e crime
+  ('arma de fogo','grave','crime'), ('pistola','atencao','crime'), ('revolver','atencao','crime'), ('municao','grave','crime'),
+  ('matar','atencao','crime'), ('pistoleiro','grave','crime'), ('capanga','grave','crime'),
+  ('jagunco','grave','crime'), ('cobrar divida','atencao','crime'), ('cobranca de divida','atencao','crime'),
+  ('agiota','grave','crime'), ('agiotagem','grave','crime'), ('jogo do bicho','grave','crime'), ('cassino','grave','crime'),
+  ('apostas','atencao','crime'), ('bet','atencao','crime'), ('contrabando','grave','crime'), ('descaminho','grave','crime'),
+  ('clonar','grave','crime'), ('clonagem','grave','crime'), ('lavagem de dinheiro','grave','crime'), ('emprestar conta','grave','crime'),
+  ('emprestar cpf','grave','crime'), ('alugar conta','grave','crime'), ('conta laranja','grave','crime'), ('receber pix','atencao','crime'),
+  ('carro roubado','grave','crime'), ('desmanche','atencao','crime'), ('documento falso','grave','crime'), ('atestado falso','grave','crime'),
+  ('sem nota','atencao','crime'),
+  -- golpe de vaga falsa / cobrança do trabalhador
+  ('taxa de inscricao','grave','golpe'), ('taxa de cadastro','grave','golpe'), ('pagar taxa','grave','golpe'), ('pague a taxa','grave','golpe'),
+  ('deposito antecipado','grave','golpe'), ('pagar para trabalhar','grave','golpe'), ('pagamento antecipado','atencao','golpe'),
+  ('kit de trabalho','atencao','golpe'), ('comprar o kit','grave','golpe'), ('investimento inicial','atencao','golpe'),
+  ('dinheiro facil','grave','golpe'), ('renda garantida','atencao','golpe'), ('piramide','grave','golpe'),
+  ('marketing multinivel','atencao','golpe'), ('curtir videos','grave','golpe'), ('avaliar produtos','atencao','golpe'),
+  ('tarefas pelo celular','atencao','golpe'), ('trabalho em casa','atencao','golpe'), ('criptomoeda','atencao','golpe'),
+  ('cripto','atencao','golpe'), ('forex','atencao','golpe'), ('day trade','atencao','golpe'),
+  -- trabalho degradante / ilegal
+  ('trabalho escravo','grave','trabalho'), ('sem pagamento','grave','trabalho'), ('sem receber','grave','trabalho'),
+  ('reter documento','grave','trabalho'), ('reter documentos','grave','trabalho'), ('ficar com seus documentos','grave','trabalho'),
+  ('ficar com o documento','grave','trabalho'), ('pagar com comida','grave','trabalho'), ('so pela comida','grave','trabalho'),
+  ('troca de comida','grave','trabalho'), ('pagamento em produto','atencao','trabalho'), ('sem folga','atencao','trabalho'),
+  ('dormir no local','atencao','trabalho'), ('alojamento','atencao','trabalho'), ('divida','atencao','trabalho'),
+  ('agrotoxico','atencao','trabalho'), ('veneno','atencao','trabalho'), ('sem epi','atencao','trabalho'), ('altura','atencao','trabalho'),
+  ('sem registro','atencao','trabalho'), ('clandestino','grave','trabalho'),
+  -- serviços que a plataforma não aceita
+  ('remedio','atencao','proibido'), ('injecao','atencao','proibido'), ('aplicar injecao','atencao','proibido'),
+  ('enfermagem','atencao','proibido'), ('aborto','grave','proibido'), ('seguranca armada','grave','proibido'),
+  ('vigilante armado','grave','proibido'), ('transporte de passageiros','atencao','proibido'), ('motorista de aplicativo','atencao','proibido'),
+  ('emprestimo','atencao','proibido'), ('cartao de credito','atencao','proibido'),
+  -- discriminação
+  ('boa aparencia','atencao','discriminacao'), ('somente brancos','grave','discriminacao'), ('so brancos','grave','discriminacao'),
+  ('nao aceitamos negros','grave','discriminacao'), ('sem negros','grave','discriminacao'), ('apenas homens','atencao','discriminacao'),
+  ('apenas mulheres','atencao','discriminacao'), ('somente homens','atencao','discriminacao'), ('somente mulheres','atencao','discriminacao'),
+  ('so homens','atencao','discriminacao'), ('so mulheres','atencao','discriminacao'), ('sem filhos','atencao','discriminacao'),
+  ('gravida','atencao','discriminacao'), ('gravidas','atencao','discriminacao'), ('idade maxima','atencao','discriminacao'),
+  ('ate 25 anos','atencao','discriminacao'), ('ate 30 anos','atencao','discriminacao'), ('solteira','atencao','discriminacao'),
+  ('evangelico','atencao','discriminacao'), ('catolico','atencao','discriminacao'), ('gay','atencao','discriminacao'),
+  ('travesti','atencao','discriminacao'), ('deficiente','atencao','discriminacao'), ('gordo','atencao','discriminacao'),
+  ('gorda','atencao','discriminacao'), ('macaco','atencao','discriminacao'), ('nordestino','atencao','discriminacao'),
+  ('paraguaio','atencao','discriminacao'), ('haitiano','atencao','discriminacao'), ('venezuelano','atencao','discriminacao'),
+  -- ofensas
+  ('porra','atencao','ofensa'), ('caralho','atencao','ofensa'), ('merda','atencao','ofensa'), ('puta','atencao','ofensa'),
+  ('viado','atencao','ofensa'), ('vagabundo','atencao','ofensa'), ('vagabunda','atencao','ofensa'), ('vadia','atencao','ofensa'),
+  ('idiota','atencao','ofensa'),
+  -- contato fora do app (driblar o pagamento do contato)
+  ('whatsapp','atencao','contato'), ('zap','atencao','contato'), ('wpp','atencao','contato'), ('me chama','atencao','contato'),
+  ('ligue','atencao','contato'), ('instagram','atencao','contato'), ('insta','atencao','contato'), ('facebook','atencao','contato'),
+  ('telegram','atencao','contato')
+) x(termo, g, c)
+on conflict (termo) do update set gravidade = excluded.gravidade, categoria = excluded.categoria
+  where public.moderacao_termos.padrao and public.moderacao_termos.ativo;
+
+-- texto em minúsculas e sem acento, para comparar com os termos
+create or replace function public._norm(t text) returns text
+language sql immutable as $$
+  select lower(translate(coalesce(t, ''),
+    'áàâãäéèêëíìîïóòôõöúùûüçñÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇÑ',
+    'aaaaaeeeeiiiiooooouuuucnaaaaaeeeeiiiiooooouuuucn'))
+$$;
+
+-- termos encontrados no texto (palavra inteira); "telefone no texto" entra como alerta de atenção
+create or replace function public._alertas(t text) returns text[]
+language sql stable security definer set search_path = public as $$
+  select coalesce(array_agg(x order by x), '{}') from (
+    select m.termo as x from public.moderacao_termos m
+      where m.ativo and public._norm(t) ~ ('(^|[^a-z0-9])' || m.termo || '($|[^a-z0-9])')
+    union
+    select 'telefone no texto' where coalesce(t, '') ~ '(\d[\s.()/-]*){8,}\d' or coalesce(t, '') ~ '\S+@\S+\.\S+'
+  ) y
+$$;
+
+create or replace function public._tem_grave(a text[]) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.moderacao_termos m where m.ativo and m.termo = any(coalesce(a, '{}')) and m.gravidade = 'grave')
+$$;
+
+create or replace function public._texto_vaga(v public.vagas) returns text
+language sql immutable as $$
+  select concat_ws(' · ', nullif(v.funcao, ''), nullif(v.info, ''), nullif(v.pagamento, ''), nullif(array_to_string(v.extras, ', '), ''))
+$$;
+create or replace function public._texto_prof(p public.profissionais) returns text
+language sql immutable as $$
+  select concat_ws(' · ', nullif(p.nome, ''), nullif(p.descricao, ''), nullif(p.servico_outro, ''))
+$$;
+
+-- vaga nova ou com texto mudado: confere as palavras; termo grave oculta até a moderação liberar
+create or replace function public.trg_vaga_moderacao() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if tg_op = 'INSERT' or public._texto_vaga(new) is distinct from public._texto_vaga(old) then
+    new.alertas := public._alertas(public._texto_vaga(new));
+    new.alertas_revisado := cardinality(new.alertas) = 0;
+    if public._tem_grave(new.alertas) and new.moderacao = 'ok' then new.moderacao := 'analise';
+    elsif not public._tem_grave(new.alertas) and new.moderacao = 'analise' then new.moderacao := 'ok';  -- tirou a palavra grave
+    end if;
+  end if;
+  return new;
+end $$;
+drop trigger if exists vaga_moderacao on public.vagas;
+create trigger vaga_moderacao before insert or update of funcao, info, pagamento, extras
+  on public.vagas for each row execute function public.trg_vaga_moderacao();
+
+create or replace function public.trg_prof_moderacao() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if tg_op = 'INSERT' or public._texto_prof(new) is distinct from public._texto_prof(old) then
+    new.alertas := public._alertas(public._texto_prof(new));
+    new.alertas_revisado := cardinality(new.alertas) = 0;
+    if public._tem_grave(new.alertas) and new.moderacao = 'ok' then new.moderacao := 'analise';
+    elsif not public._tem_grave(new.alertas) and new.moderacao = 'analise' then new.moderacao := 'ok';  -- tirou a palavra grave
+    end if;
+  end if;
+  return new;
+end $$;
+drop trigger if exists prof_moderacao on public.profissionais;
+create trigger prof_moderacao before insert or update of nome, descricao, servico_outro
+  on public.profissionais for each row execute function public.trg_prof_moderacao();
+
+create or replace function public.trg_trab_moderacao() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if tg_op = 'INSERT' or new.apresentacao is distinct from old.apresentacao then
+    new.alertas := public._alertas(new.apresentacao);
+    new.alertas_revisado := cardinality(new.alertas) = 0;
+  end if;
+  return new;
+end $$;
+drop trigger if exists trab_moderacao on public.trabalhadores;
+create trigger trab_moderacao before insert or update of apresentacao
+  on public.trabalhadores for each row execute function public.trg_trab_moderacao();
+
+-- Reconfere tudo (depois de mudar a lista de palavras). Não oculta nada já publicado: só marca para conferir.
+create or replace function public._reanalisar_conteudo() returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  update public.vagas v set alertas = x.a, alertas_revisado = alertas_revisado and x.a <@ v.alertas
+    from (select id, public._alertas(public._texto_vaga(v2)) a from public.vagas v2 where v2.status = 'aberta') x
+    where v.id = x.id and v.alertas is distinct from x.a;
+  update public.profissionais p set alertas = x.a, alertas_revisado = alertas_revisado and x.a <@ p.alertas
+    from (select id, public._alertas(public._texto_prof(p2)) a from public.profissionais p2) x
+    where p.id = x.id and p.alertas is distinct from x.a;
+  update public.trabalhadores t set alertas = x.a, alertas_revisado = alertas_revisado and x.a <@ t.alertas
+    from (select id, public._alertas(t2.apresentacao) a from public.trabalhadores t2 where not t2.banido) x
+    where t.id = x.id and t.alertas is distinct from x.a;
+end $$;
+select public._reanalisar_conteudo();
+
+-- Itens para a tela de moderação
+create or replace function public._mod_item_vaga(v public.vagas) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object('tipo', 'vaga', 'id', v.id, 'titulo', v.funcao, 'texto', public._texto_vaga(v),
+    'alertas', v.alertas, 'graves', (select coalesce(array_agg(termo), '{}') from public.moderacao_termos where termo = any(v.alertas) and gravidade = 'grave'),
+    'moderacao', v.moderacao, 'motivo', v.moderacao_motivo, 'revisado', v.alertas_revisado, 'situacao', v.status,
+    'detalhe', v.bairro || ' · R$ ' || replace(to_char(v.valor_diaria, 'FM999G990D00'), '.', ',') || ' · '
+      || (select string_agg(to_char(d, 'DD/MM'), ', ' order by d) from unnest(v.dias) d),
+    'created_at', v.created_at, 'dono_tipo', 'contratante', 'dono_id', c.id, 'dono_nome', c.nome,
+    'dono_whatsapp', c.whatsapp, 'dono_bloqueado', c.status = 'banida')
+  from public.contratantes c where c.id = v.contratante_id
+$$;
+create or replace function public._mod_item_prof(p public.profissionais) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object('tipo', 'anuncio', 'id', p.id, 'titulo', p.nome, 'texto', public._texto_prof(p),
+    'alertas', p.alertas, 'graves', (select coalesce(array_agg(termo), '{}') from public.moderacao_termos where termo = any(p.alertas) and gravidade = 'grave'),
+    'moderacao', p.moderacao, 'motivo', p.moderacao_motivo, 'revisado', p.alertas_revisado, 'situacao', p.status,
+    'detalhe', '/p/' || p.slug, 'slug', p.slug, 'created_at', p.created_at, 'dono_tipo', 'profissional', 'dono_id', p.id,
+    'dono_nome', p.nome, 'dono_whatsapp', p.whatsapp, 'dono_bloqueado', p.status = 'banido')
+$$;
+create or replace function public._mod_item_trab(t public.trabalhadores) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object('tipo', 'curriculo', 'id', t.id, 'titulo', t.nome, 'texto', t.apresentacao,
+    'alertas', t.alertas, 'graves', (select coalesce(array_agg(termo), '{}') from public.moderacao_termos where termo = any(t.alertas) and gravidade = 'grave'),
+    'moderacao', 'ok', 'revisado', t.alertas_revisado, 'detalhe', coalesce(t.bairro, ''), 'created_at', t.created_at,
+    'dono_tipo', 'trabalhador', 'dono_id', t.id, 'dono_nome', t.nome, 'dono_whatsapp', t.whatsapp, 'dono_bloqueado', t.banido)
+$$;
+
+create or replace function public.admin_moderacao() returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not public.is_admin() then raise exception 'Acesso restrito à administração.'; end if;
+  return jsonb_build_object(
+    'analise', coalesce((select jsonb_agg(x order by x->>'created_at') from (
+        select public._mod_item_vaga(v) x from public.vagas v where v.moderacao = 'analise' and v.status = 'aberta'
+        union all select public._mod_item_prof(p) from public.profissionais p where p.moderacao = 'analise') y), '[]'::jsonb),
+    'atencao', coalesce((select jsonb_agg(x order by x->>'created_at' desc) from (
+        select public._mod_item_vaga(v) x from public.vagas v where v.moderacao = 'ok' and v.status = 'aberta' and not v.alertas_revisado
+        union all select public._mod_item_prof(p) from public.profissionais p where p.moderacao = 'ok' and not p.alertas_revisado
+        union all select public._mod_item_trab(t) from public.trabalhadores t where not t.banido and not t.alertas_revisado) y), '[]'::jsonb),
+    'ocultas', coalesce((select jsonb_agg(x order by x->>'created_at' desc) from (
+        select public._mod_item_vaga(v) x from public.vagas v where v.moderacao = 'oculta' and v.status = 'aberta'
+        union all select public._mod_item_prof(p) from public.profissionais p where p.moderacao = 'oculta') y), '[]'::jsonb),
+    'bloqueados', coalesce((select jsonb_agg(x) from (
+        select jsonb_build_object('dono_tipo', 'contratante', 'dono_id', c.id, 'dono_nome', c.nome, 'dono_whatsapp', c.whatsapp) x
+          from public.contratantes c where c.status = 'banida'
+        union all select jsonb_build_object('dono_tipo', 'trabalhador', 'dono_id', t.id, 'dono_nome', t.nome, 'dono_whatsapp', t.whatsapp, 'motivo', t.banido_motivo)
+          from public.trabalhadores t where t.banido
+        union all select jsonb_build_object('dono_tipo', 'profissional', 'dono_id', p.id, 'dono_nome', p.nome, 'dono_whatsapp', p.whatsapp)
+          from public.profissionais p where p.status = 'banido') y), '[]'::jsonb),
+    'termos', coalesce((select jsonb_agg(to_jsonb(m) order by m.gravidade desc, m.categoria, m.termo) from public.moderacao_termos m where m.ativo), '[]'::jsonb));
+end $$;
+
+-- Busca livre em vagas abertas, anúncios e mini currículos (para achar conteúdo que a lista de palavras não pegou)
+create or replace function public.admin_buscar_conteudo(p_q text) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare q text := public._norm(btrim(coalesce(p_q, '')));
+begin
+  if not public.is_admin() then raise exception 'Acesso restrito à administração.'; end if;
+  if length(q) < 2 then raise exception 'Digite pelo menos 2 letras.'; end if;
+  return coalesce((select jsonb_agg(x) from (
+    (select public._mod_item_vaga(v) x from public.vagas v
+      join public.contratantes c on c.id = v.contratante_id
+      where v.status = 'aberta' and (strpos(public._norm(public._texto_vaga(v)), q) > 0 or strpos(public._norm(c.nome), q) > 0)
+      order by v.created_at desc limit 40)
+    union all
+    (select public._mod_item_prof(p) from public.profissionais p
+      where strpos(public._norm(public._texto_prof(p)), q) > 0 order by p.created_at desc limit 40)
+    union all
+    (select public._mod_item_trab(t) from public.trabalhadores t
+      where strpos(public._norm(t.apresentacao || ' ' || t.nome), q) > 0 order by t.created_at desc limit 40)) y), '[]'::jsonb);
+end $$;
+
+-- liberar | ocultar | revisado (ok, conferido)
+create or replace function public.admin_moderar(p_tipo text, p_id uuid, p_acao text, p_motivo text default null) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare mot text := left(nullif(btrim(coalesce(p_motivo, '')), ''), 300);
+begin
+  if not public.is_admin() then raise exception 'Acesso restrito à administração.'; end if;
+  if p_acao not in ('liberar','ocultar','revisado') then raise exception 'Ação inválida.'; end if;
+  if p_acao = 'ocultar' and mot is null then raise exception 'Escreva o motivo (o dono do anúncio vê).'; end if;
+  if p_tipo = 'vaga' then
+    update public.vagas set alertas_revisado = true,
+      moderacao = case p_acao when 'ocultar' then 'oculta' when 'liberar' then 'ok' else moderacao end,
+      moderacao_motivo = case p_acao when 'ocultar' then mot when 'liberar' then null else moderacao_motivo end
+    where id = p_id;
+  elsif p_tipo = 'anuncio' then
+    update public.profissionais set alertas_revisado = true,
+      moderacao = case p_acao when 'ocultar' then 'oculta' when 'liberar' then 'ok' else moderacao end,
+      moderacao_motivo = case p_acao when 'ocultar' then mot when 'liberar' then null else moderacao_motivo end
+    where id = p_id;
+  elsif p_tipo = 'curriculo' and p_acao = 'revisado' then
+    update public.trabalhadores set alertas_revisado = true where id = p_id;
+  else raise exception 'Ação inválida para este item.';
+  end if;
+  if not found then raise exception 'Item não encontrado.'; end if;
+  return jsonb_build_object('ok', true);
+end $$;
+
+-- Bloqueia (ou desbloqueia) a conta inteira: some tudo que a pessoa publicou e ela não publica mais.
+create or replace function public.admin_bloquear(p_tipo text, p_id uuid, p_bloquear boolean, p_motivo text default null) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare mot text := left(nullif(btrim(coalesce(p_motivo, '')), ''), 300);
+begin
+  if not public.is_admin() then raise exception 'Acesso restrito à administração.'; end if;
+  if p_bloquear and mot is null then raise exception 'Escreva o motivo do bloqueio.'; end if;
+  if p_tipo = 'contratante' then
+    update public.contratantes set status = case when p_bloquear then 'banida' else 'ativa' end where id = p_id;
+    if not found then raise exception 'Conta não encontrada.'; end if;
+    if p_bloquear then
+      update public.vagas set moderacao = 'oculta', moderacao_motivo = 'Conta bloqueada: ' || mot, alertas_revisado = true
+      where contratante_id = p_id and status = 'aberta' and moderacao <> 'oculta';
+    else
+      update public.vagas set moderacao = case when public._tem_grave(alertas) then 'analise' else 'ok' end, moderacao_motivo = null
+      where contratante_id = p_id and moderacao = 'oculta' and moderacao_motivo like 'Conta bloqueada: %';
+    end if;
+  elsif p_tipo = 'trabalhador' then
+    update public.trabalhadores set banido = p_bloquear, banido_motivo = case when p_bloquear then mot end,
+      alertas_revisado = true where id = p_id;
+    if not found then raise exception 'Conta não encontrada.'; end if;
+  elsif p_tipo = 'profissional' then
+    update public.profissionais set status = case when p_bloquear then 'banido' else 'ativo' end,
+      moderacao_motivo = case when p_bloquear then mot else moderacao_motivo end, alertas_revisado = true where id = p_id;
+    if not found then raise exception 'Conta não encontrada.'; end if;
+  else raise exception 'Tipo inválido.';
+  end if;
+  return jsonb_build_object('ok', true);
+end $$;
+
+create or replace function public.admin_termo(p_termo text, p_gravidade text default null, p_categoria text default null) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare t text := regexp_replace(public._norm(btrim(coalesce(p_termo, ''))), '\s+', ' ', 'g');
+begin
+  if not public.is_admin() then raise exception 'Acesso restrito à administração.'; end if;
+  if p_gravidade is null then
+    update public.moderacao_termos set ativo = false, padrao = false where termo = t;
+  else
+    if t !~ '^[a-z0-9]+( [a-z0-9]+)*$' or length(t) not between 2 and 40 then
+      raise exception 'Use só letras, números e espaços (de 2 a 40 caracteres).';
+    end if;
+    if p_gravidade not in ('grave','atencao') then raise exception 'Gravidade inválida.'; end if;
+    insert into public.moderacao_termos (termo, gravidade, categoria) values (t, p_gravidade, coalesce(nullif(btrim(p_categoria), ''), 'outros'))
+    on conflict (termo) do update set gravidade = excluded.gravidade, ativo = true, padrao = false;
+  end if;
+  perform public._reanalisar_conteudo();
+  return jsonb_build_object('ok', true, 'termo', t);
+end $$;
+
+-- ---------------------------------------------------------------------
 -- Permissões das funções
 -- ---------------------------------------------------------------------
 revoke execute on all functions in schema public from public, anon;
@@ -2608,7 +2960,8 @@ revoke execute on function public._penalizar_trabalhador(uuid), public._penaliza
   public._decidir_ocorrencia(uuid, text, text, boolean),
   public._codigo_presenca(text, bigint), public._codigo_confere(text, timestamptz, text),
   public._efetivar_pagamento(uuid), public._efetivar_pagamento_prof(uuid), public._validar_cupom(text, text, uuid),
-  public._cupom_usos(uuid, uuid)
+  public._cupom_usos(uuid, uuid), public._reanalisar_conteudo(), public._mod_item_vaga(public.vagas),
+  public._mod_item_prof(public.profissionais), public._mod_item_trab(public.trabalhadores)
   from authenticated;
 
 -- ---------------------------------------------------------------------
