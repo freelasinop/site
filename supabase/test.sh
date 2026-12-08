@@ -731,6 +731,74 @@ select count(*) = 0 as ok from listar_profissionais(null) \gset
 \if :ok \echo 'ok anúncio vencido sai da vitrine' \else \echo 'FALHOU vencido' \q \endif
 reset role;
 
+\echo '-- cupons de desconto'
+select set_config('request.jwt.claim.sub', :'AD', false) as _sc \gset
+set role authenticated;
+select (admin_salvar_cupom('{"codigo":"promo50","tipo":"percentual","valor":50,"aplica":["contato","plano"]}'))->>'codigo' = 'PROMO50' as ok \gset
+\if :ok \echo 'ok moderação cria cupom (código em maiúsculas)' \else \echo 'FALHOU admin_salvar_cupom' \q \endif
+select admin_salvar_cupom('{"codigo":"VITRINE100","tipo":"percentual","valor":100,"aplica":["vitrine"],"max_usos":1}');
+select admin_salvar_cupom('{"codigo":"VELHO","tipo":"valor","valor":5,"aplica":["plano"],"valido_ate":"2020-01-01"}');
+select pg_temp.espera_erro($$select admin_salvar_cupom('{"codigo":"PROMO50","tipo":"valor","valor":5,"aplica":["plano"]}')$$, 'Já existe');
+select pg_temp.espera_erro($$select admin_salvar_cupom('{"codigo":"com espaço","tipo":"valor","valor":5,"aplica":["plano"]}')$$, 'Código');
+select pg_temp.espera_erro($$select admin_salvar_cupom('{"codigo":"MUITO","tipo":"percentual","valor":150,"aplica":["plano"]}')$$, 'até 100');
+select jsonb_array_length(admin_cupons()) = 3 as ok \gset
+\if :ok \echo 'ok lista de cupons' \else \echo 'FALHOU admin_cupons' \q \endif
+reset role;
+select set_config('request.jwt.claim.sub', :'C1', false) as _sc \gset
+set role authenticated;
+select pg_temp.espera_erro('select admin_cupons()', 'restrito');
+select r->>'pagamento_id' as pagc, (r->>'valor')::numeric as base from assinar_plano() r \gset
+select pg_temp.espera_erro(format('select aplicar_cupom(%L, %L)', :'pagc', 'NAOEXISTE'), 'inválido');
+select pg_temp.espera_erro(format('select aplicar_cupom(%L, %L)', :'pagc', 'VELHO'), 'expirou');
+select pg_temp.espera_erro(format('select aplicar_cupom(%L, %L)', :'pagc', 'VITRINE100'), 'não vale');
+select (r->>'valor')::numeric = round(:base / 2, 2) and (r->>'liberado')::boolean = false as ok
+  from aplicar_cupom(:'pagc', ' promo50 ') r \gset
+\if :ok \echo 'ok cupom de 50% no plano' \else \echo 'FALHOU aplicar_cupom' \q \endif
+select (r->>'valor')::numeric = round(:base / 2, 2) as ok from aplicar_cupom(:'pagc', 'PROMO50') r \gset
+\if :ok \echo 'ok reaplicar não dá desconto em cima de desconto' \else \echo 'FALHOU reaplicar' \q \endif
+reset role;
+select set_config('request.jwt.claim.sub', :'W1', false) as _sc \gset
+set role authenticated;
+select pg_temp.espera_erro(format('select aplicar_cupom(%L, %L)', :'pagc', 'PROMO50'), 'encontrad');
+reset role;
+select set_config('request.jwt.claim.sub', '', false) as _sc \gset
+select (confirmar_pagamento(:'pagc'))->>'status' = 'pago' as ok \gset
+\if :ok \echo 'ok webhook confirma o valor com desconto' \else \echo 'FALHOU confirmar com cupom' \q \endif
+update contratantes set plano_ate = null where id = :'C1';
+select set_config('request.jwt.claim.sub', :'C1', false) as _sc \gset
+set role authenticated;
+select r->>'pagamento_id' as pagc2 from assinar_plano() r \gset
+select pg_temp.espera_erro(format('select aplicar_cupom(%L, %L)', :'pagc2', 'PROMO50'), 'já usou');
+reset role;
+select pago_ate as antes from profissionais where id = :'P1' \gset
+select set_config('request.jwt.claim.sub', :'P1', false) as _sc \gset
+set role authenticated;
+select (criar_pagamento_prof('mensal'))->>'id' as pagv \gset
+select (r->>'liberado')::boolean and (r->>'valor')::numeric = 0 as ok from aplicar_cupom_prof(:'pagv', 'vitrine100') r \gset
+\if :ok \echo 'ok cupom de 100% libera o anúncio sem cobrar' \else \echo 'FALHOU aplicar_cupom_prof' \q \endif
+reset role;
+select status = 'pago' and valor_original = 9.90 as ok from prof_pagamentos where id = :'pagv' \gset
+\if :ok \echo 'ok pagamento registrado com valor original' \else \echo 'FALHOU registro cupom prof' \q \endif
+select pago_ate > :'antes'::date as ok from profissionais where id = :'P1' \gset
+\if :ok \echo 'ok período somado ao anúncio' \else \echo 'FALHOU período cupom' \q \endif
+select set_config('request.jwt.claim.sub', :'P1', false) as _sc \gset
+set role authenticated;
+select (criar_pagamento_prof('mensal'))->>'id' as pagv2 \gset
+select pg_temp.espera_erro(format('select aplicar_cupom_prof(%L, %L)', :'pagv2', 'VITRINE100'), 'esgotou');
+reset role;
+select set_config('request.jwt.claim.sub', :'AD', false) as _sc \gset
+set role authenticated;
+select (admin_cupons()->0->>'usos')::int + (admin_cupons()->1->>'usos')::int + (admin_cupons()->2->>'usos')::int = 2 as ok \gset
+\if :ok \echo 'ok contagem de usos' \else \echo 'FALHOU usos' \q \endif
+select (admin_cupom_ativo((select (x->>'id')::uuid from jsonb_array_elements(admin_cupons()) x where x->>'codigo' = 'PROMO50'), false))->>'ativo' = 'false' as ok \gset
+\if :ok \echo 'ok desativar cupom' \else \echo 'FALHOU desativar' \q \endif
+reset role;
+select set_config('request.jwt.claim.sub', :'C1', false) as _sc \gset
+set role authenticated;
+select pg_temp.espera_erro(format('select aplicar_cupom(%L, %L)', :'pagc2', 'PROMO50'), 'inválido');
+select pg_temp.espera_erro('select _efetivar_pagamento(gen_random_uuid())', 'permission denied');
+reset role;
+
 \echo '-- anon não executa nada'
 select set_config('request.jwt.claim.sub', '', false) as _sc \gset
 set role anon;

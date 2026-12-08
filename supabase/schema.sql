@@ -206,6 +206,9 @@ create index if not exists pag_contr_idx on public.pagamentos(contratante_id);
 alter table public.pagamentos add column if not exists gateway_id text;
 alter table public.pagamentos drop constraint if exists pagamentos_metodo_check;
 alter table public.pagamentos add constraint pagamentos_metodo_check check (metodo in ('manual','asaas','mp'));
+-- cupom de desconto (valor_original = preço antes do cupom)
+alter table public.pagamentos add column if not exists cupom_id uuid;
+alter table public.pagamentos add column if not exists valor_original numeric;
 
 create table if not exists public.avaliacoes (
   id uuid primary key default gen_random_uuid(),
@@ -1300,11 +1303,11 @@ end $$;
 -- ---------------------------------------------------------------------
 -- RPC: pagamento confirmado (webhook Asaas com service_role, ou admin)
 -- ---------------------------------------------------------------------
-create or replace function public.confirmar_pagamento(p_pag uuid) returns jsonb
+-- Efetiva um pagamento do contratante (interna: webhook, moderação ou cupom de 100%).
+create or replace function public._efetivar_pagamento(p_pag uuid) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare pg public.pagamentos; c public.contratantes; ca public.candidaturas;
 begin
-  if not public._pode_admin() then raise exception 'Acesso restrito à administração.'; end if;
   select * into pg from public.pagamentos where id = p_pag for update;
   if pg.id is null then raise exception 'Pagamento não encontrado.'; end if;
   if pg.status = 'pago' then raise exception 'Este pagamento já foi confirmado.'; end if;
@@ -1312,7 +1315,8 @@ begin
   update public.pagamentos set status = 'pago', pago_em = now() where id = pg.id returning * into pg;
   select * into c from public.contratantes where id = pg.contratante_id;
   if pg.tipo = 'contato' then
-    if pg.valor = 10 then
+    -- primeiro contato (R$ 10): vale uma vez por documento, mesmo se pago com cupom
+    if coalesce(pg.valor_original, pg.valor) = 10 then
       insert into public.documentos_bonus (documento) values (c.documento) on conflict do nothing;
     end if;
     select * into ca from public.candidaturas where id = pg.candidatura_id;
@@ -1327,6 +1331,13 @@ begin
     where id = c.id;
   end if;
   return to_jsonb(pg);
+end $$;
+
+create or replace function public.confirmar_pagamento(p_pag uuid) returns jsonb
+language plpgsql security definer set search_path = public as $$
+begin
+  if not public._pode_admin() then raise exception 'Acesso restrito à administração.'; end if;
+  return public._efetivar_pagamento(p_pag);
 end $$;
 
 -- ---------------------------------------------------------------------
@@ -1628,6 +1639,8 @@ alter table public.prof_pagamentos add column if not exists pix_copia_cola text;
 alter table public.prof_pagamentos add column if not exists pix_qr_base64 text;
 alter table public.prof_pagamentos drop constraint if exists prof_pagamentos_metodo_check;
 alter table public.prof_pagamentos add constraint prof_pagamentos_metodo_check check (metodo in ('asaas','manual','mp'));
+alter table public.prof_pagamentos add column if not exists cupom_id uuid;
+alter table public.prof_pagamentos add column if not exists valor_original numeric;
 
 alter table public.servicos enable row level security;
 alter table public.profissionais enable row level security;
@@ -2103,14 +2116,10 @@ declare g public.prof_pagamentos; p public.profissionais; pl text;
 begin
   if not public._pode_admin() then raise exception 'Acesso restrito à administração.'; end if;
   if p_pag is not null then
-    select * into g from public.prof_pagamentos where id = p_pag for update;
-    if g.id is null then raise exception 'Pagamento não encontrado.'; end if;
-    if g.status = 'pago' then raise exception 'Este pagamento já foi confirmado.'; end if;
-    if g.status = 'cancelado' then raise exception 'Este pagamento foi cancelado.'; end if;
-    update public.prof_pagamentos set status = 'pago', pago_em = now() where id = g.id returning * into g;
-    select * into p from public.profissionais where id = g.profissional_id for update;
-    pl := g.plano;
-  else
+    return public._efetivar_pagamento_prof(p_pag);   -- PIX (moderação ou webhook)
+  end if;
+  -- cobrança da assinatura no cartão
+  begin
     if exists (select 1 from public.prof_pagamentos where asaas_payment = p_asaas_payment) then
       return jsonb_build_object('ok', true, 'repetido', true);
     end if;
@@ -2119,7 +2128,7 @@ begin
     pl := case when coalesce(p_valor, 0) >= public._prof_preco('anual') then 'anual' else 'mensal' end;
     insert into public.prof_pagamentos (profissional_id, plano, valor, metodo, asaas_payment, status, pago_em)
     values (p.id, pl, coalesce(p_valor, public._prof_preco(pl)), 'mp', p_asaas_payment, 'pago', now()) returning * into g;
-  end if;
+  end;
   update public.profissionais set plano = pl,
     pago_ate = (greatest(public.hoje(), coalesce(pago_ate, public.hoje())) + case when pl = 'anual' then interval '1 year' else interval '1 month' end)::date
   where id = p.id returning * into p;
@@ -2291,6 +2300,168 @@ language sql stable security definer set search_path = public as $$
 $$;
 
 -- ---------------------------------------------------------------------
+-- Cupons de desconto (criados pela moderação; valem no PIX)
+-- ---------------------------------------------------------------------
+create table if not exists public.cupons (
+  id uuid primary key default gen_random_uuid(),
+  codigo text not null unique check (codigo ~ '^[A-Z0-9_-]{3,20}$'),
+  descricao text,
+  tipo text not null check (tipo in ('percentual','valor')),
+  valor numeric not null check (valor > 0),
+  aplica text[] not null default '{contato,plano,vitrine}' check (aplica <@ array['contato','plano','vitrine'] and cardinality(aplica) > 0),
+  valido_ate date,
+  max_usos int check (max_usos is null or max_usos > 0),
+  um_por_pessoa boolean not null default true,
+  ativo boolean not null default true,
+  created_at timestamptz not null default now(),
+  check (tipo <> 'percentual' or valor <= 100)
+);
+alter table public.cupons enable row level security;
+revoke all on public.cupons from anon, authenticated;
+grant all on public.cupons to service_role;
+
+-- Usos = pagamentos já pagos com o cupom (contratantes + profissionais).
+create or replace function public._cupom_usos(p_cupom uuid, p_usuario uuid default null) returns int
+language sql stable security definer set search_path = public as $$
+  select (select count(*) from public.pagamentos where cupom_id = p_cupom and status = 'pago'
+            and (p_usuario is null or contratante_id = p_usuario))::int
+       + (select count(*) from public.prof_pagamentos where cupom_id = p_cupom and status = 'pago'
+            and (p_usuario is null or profissional_id = p_usuario))::int
+$$;
+
+create or replace function public._validar_cupom(p_codigo text, p_alvo text, p_usuario uuid) returns public.cupons
+language plpgsql stable security definer set search_path = public as $$
+declare k public.cupons;
+begin
+  select * into k from public.cupons where codigo = upper(btrim(coalesce(p_codigo, '')));
+  if k.id is null or not k.ativo then raise exception 'Cupom inválido.'; end if;
+  if k.valido_ate is not null and public.hoje() > k.valido_ate then raise exception 'Este cupom expirou.'; end if;
+  if not p_alvo = any(k.aplica) then
+    raise exception 'Este cupom não vale para %.', case p_alvo when 'contato' then 'liberação de contato'
+      when 'plano' then 'o Plano Mensal' else 'anúncio de profissional' end;
+  end if;
+  if k.max_usos is not null and public._cupom_usos(k.id) >= k.max_usos then raise exception 'Este cupom já esgotou.'; end if;
+  if k.um_por_pessoa and public._cupom_usos(k.id, p_usuario) > 0 then raise exception 'Você já usou este cupom.'; end if;
+  return k;
+end $$;
+
+create or replace function public._valor_com_cupom(p_base numeric, k public.cupons) returns numeric
+language sql immutable as $$
+  select greatest(0, round(case when k.tipo = 'percentual' then p_base * (1 - k.valor / 100) else p_base - k.valor end, 2))
+$$;
+
+-- Contratante: aplica no pagamento pendente (contato ou plano). Se zerar, já libera.
+create or replace function public.aplicar_cupom(p_pag uuid, p_codigo text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare c public.contratantes; pg public.pagamentos; k public.cupons; base numeric; novo numeric;
+begin
+  c := public._exigir_contratante();
+  select * into pg from public.pagamentos where id = p_pag and contratante_id = c.id for update;
+  if pg.id is null then raise exception 'Pagamento não encontrado.'; end if;
+  if pg.status <> 'pendente' then raise exception 'Este pagamento não está mais pendente.'; end if;
+  k := public._validar_cupom(p_codigo, pg.tipo, c.id);
+  base := coalesce(pg.valor_original, pg.valor);
+  novo := public._valor_com_cupom(base, k);
+  -- o PIX antigo (valor cheio) é descartado; /api/pix gera outro com o valor novo
+  update public.pagamentos set valor = novo, valor_original = base, cupom_id = k.id,
+    gateway_id = null, pix_copia_cola = null, pix_qr_base64 = null
+  where id = pg.id returning * into pg;
+  if novo = 0 then
+    perform public._efetivar_pagamento(pg.id);
+    return jsonb_build_object('valor', 0, 'valor_original', base, 'cupom', k.codigo, 'liberado', true);
+  end if;
+  return jsonb_build_object('valor', novo, 'valor_original', base, 'cupom', k.codigo, 'liberado', false);
+end $$;
+
+-- Profissional: efetiva o PIX do anúncio (interna: webhook, moderação ou cupom de 100%).
+create or replace function public._efetivar_pagamento_prof(p_pag uuid) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare g public.prof_pagamentos; p public.profissionais;
+begin
+  select * into g from public.prof_pagamentos where id = p_pag for update;
+  if g.id is null then raise exception 'Pagamento não encontrado.'; end if;
+  if g.status = 'pago' then raise exception 'Este pagamento já foi confirmado.'; end if;
+  if g.status = 'cancelado' then raise exception 'Este pagamento foi cancelado.'; end if;
+  update public.prof_pagamentos set status = 'pago', pago_em = now() where id = g.id returning * into g;
+  update public.profissionais set plano = g.plano,
+    pago_ate = (greatest(public.hoje(), coalesce(pago_ate, public.hoje())) + case when g.plano = 'anual' then interval '1 year' else interval '1 month' end)::date
+  where id = g.profissional_id returning * into p;
+  return jsonb_build_object('ok', true, 'pago_ate', p.pago_ate, 'pagamento', to_jsonb(g));
+end $$;
+
+create or replace function public.aplicar_cupom_prof(p_pag uuid, p_codigo text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare p public.profissionais; g public.prof_pagamentos; k public.cupons; base numeric; novo numeric;
+begin
+  p := public._exigir_prof();
+  select * into g from public.prof_pagamentos where id = p_pag and profissional_id = p.id for update;
+  if g.id is null then raise exception 'Pagamento não encontrado.'; end if;
+  if g.status <> 'pendente' then raise exception 'Este pagamento não está mais pendente.'; end if;
+  k := public._validar_cupom(p_codigo, 'vitrine', p.id);
+  base := coalesce(g.valor_original, g.valor);
+  novo := public._valor_com_cupom(base, k);
+  update public.prof_pagamentos set valor = novo, valor_original = base, cupom_id = k.id,
+    gateway_id = null, pix_copia_cola = null, pix_qr_base64 = null
+  where id = g.id returning * into g;
+  if novo = 0 then
+    perform public._efetivar_pagamento_prof(g.id);
+    return jsonb_build_object('valor', 0, 'valor_original', base, 'cupom', k.codigo, 'liberado', true);
+  end if;
+  return jsonb_build_object('valor', novo, 'valor_original', base, 'cupom', k.codigo, 'liberado', false);
+end $$;
+
+-- Moderação
+create or replace function public.admin_cupons() returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not public._pode_admin() then raise exception 'Acesso restrito à administração.'; end if;
+  return coalesce((select jsonb_agg(to_jsonb(k) || jsonb_build_object('usos', public._cupom_usos(k.id),
+      'vencido', k.valido_ate is not null and public.hoje() > k.valido_ate) order by k.ativo desc, k.created_at desc)
+    from public.cupons k), '[]'::jsonb);
+end $$;
+
+create or replace function public.admin_salvar_cupom(p jsonb) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare k public.cupons; cod text; tp text; v numeric; ap text[];
+begin
+  if not public._pode_admin() then raise exception 'Acesso restrito à administração.'; end if;
+  cod := upper(btrim(coalesce(p->>'codigo', '')));
+  if cod !~ '^[A-Z0-9_-]{3,20}$' then raise exception 'Código com 3 a 20 letras, números, - ou _ (sem espaço nem acento).'; end if;
+  tp := p->>'tipo';
+  if tp not in ('percentual','valor') then raise exception 'Escolha desconto em %% ou em R$.'; end if;
+  v := nullif(p->>'valor', '')::numeric;
+  if v is null or v <= 0 then raise exception 'Informe o valor do desconto.'; end if;
+  if tp = 'percentual' and v > 100 then raise exception 'O desconto em %% vai até 100.'; end if;
+  select coalesce(array_agg(x), '{}') into ap from jsonb_array_elements_text(coalesce(p->'aplica', '[]'::jsonb)) x
+    where x in ('contato','plano','vitrine');
+  if cardinality(ap) = 0 then raise exception 'Marque em que o cupom vale.'; end if;
+  if nullif(p->>'id', '') is null then
+    if exists (select 1 from public.cupons where codigo = cod) then raise exception 'Já existe um cupom com esse código.'; end if;
+    insert into public.cupons (codigo, descricao, tipo, valor, aplica, valido_ate, max_usos, um_por_pessoa)
+    values (cod, nullif(btrim(coalesce(p->>'descricao', '')), ''), tp, v, ap, nullif(p->>'valido_ate', '')::date,
+      nullif(p->>'max_usos', '')::int, coalesce((p->>'um_por_pessoa')::boolean, true))
+    returning * into k;
+  else
+    update public.cupons set descricao = nullif(btrim(coalesce(p->>'descricao', '')), ''), tipo = tp, valor = v, aplica = ap,
+      valido_ate = nullif(p->>'valido_ate', '')::date, max_usos = nullif(p->>'max_usos', '')::int,
+      um_por_pessoa = coalesce((p->>'um_por_pessoa')::boolean, true)
+    where id = (p->>'id')::uuid returning * into k;
+    if k.id is null then raise exception 'Cupom não encontrado.'; end if;
+  end if;
+  return to_jsonb(k);
+end $$;
+
+create or replace function public.admin_cupom_ativo(p_cupom uuid, p_ativo boolean) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare k public.cupons;
+begin
+  if not public._pode_admin() then raise exception 'Acesso restrito à administração.'; end if;
+  update public.cupons set ativo = p_ativo where id = p_cupom returning * into k;
+  if k.id is null then raise exception 'Cupom não encontrado.'; end if;
+  return to_jsonb(k);
+end $$;
+
+-- ---------------------------------------------------------------------
 -- Permissões das funções
 -- ---------------------------------------------------------------------
 revoke execute on all functions in schema public from public, anon;
@@ -2303,7 +2474,9 @@ grant execute on function public.servicos_lista(), public.listar_profissionais(t
 revoke execute on function public._penalizar_trabalhador(uuid), public._penalizar_contratante(uuid),
   public._liberar(uuid, numeric), public._devolver(uuid), public._aplicar_avaliacao(uuid),
   public._decidir_ocorrencia(uuid, text, text, boolean),
-  public._codigo_presenca(text, bigint), public._codigo_confere(text, timestamptz, text)
+  public._codigo_presenca(text, bigint), public._codigo_confere(text, timestamptz, text),
+  public._efetivar_pagamento(uuid), public._efetivar_pagamento_prof(uuid), public._validar_cupom(text, text, uuid),
+  public._cupom_usos(uuid, uuid)
   from authenticated;
 
 -- ---------------------------------------------------------------------
