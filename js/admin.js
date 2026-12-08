@@ -81,7 +81,7 @@ async function vPagamentos(root, ctx, topo) {
   root.innerHTML = topo + `<h2>PIX aguardando confirmação</h2>
   <p class="mut" style="margin-top:0">Confira no extrato do banco se o PIX caiu antes de confirmar. A confirmação libera o contato ou ativa o plano na hora.</p>` +
     (L.length ? L.map(p => `<div class="item"><div class="ih"><b>${u.esc(p.contratante_nome || 'Contratante')}</b><span class="price sm">${u.brl(p.valor)}</span></div>
-    <div class="mut">${u.esc(p.tipo === 'plano' ? 'Plano Mensal' : 'Liberação de contato')}${p.trabalhador_nome ? ' – ' + u.esc(p.trabalhador_nome) : ''} · ${u.esc(dataHora(p.created_at))} · código ${u.esc(String(p.id).slice(0, 8))}${p.metodo === 'asaas' ? ' · Asaas' : ''}</div>
+    <div class="mut">${u.esc(p.tipo === 'plano' ? 'Plano Mensal' : 'Liberação de contato')}${p.trabalhador_nome ? ' – ' + u.esc(p.trabalhador_nome) : ''} · ${u.esc(dataHora(p.created_at))} · código ${u.esc(String(p.id).slice(0, 8))}${p.metodo === 'mp' ? ' · Mercado Pago' : p.metodo === 'asaas' ? ' · Asaas' : ''}</div>
     <button class="btn" data-act="confirmar" data-id="${u.esc(p.id)}" data-valor="${num(p.valor)}" data-nome="${u.esc(p.contratante_nome || '')}">Confirmar PIX recebido</button></div>`).join('') +
       `<p class="mut">Total pendente: <b>${u.brl(tot)}</b></p>` : u.empty('Nenhum PIX aguardando confirmação.'));
 }

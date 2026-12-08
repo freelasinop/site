@@ -23,7 +23,11 @@ export async function render(rota, root, ctx) {
   if (!a || !a.existe || rota === 'perfil') return vAnuncio(root, ctx, a || {}, sv);
   if (rota === 'horarios') return vHorarios(root, ctx, a, sv);
   if (rota === 'avaliacoes') return vAvaliacoes(root, ctx, a, sv);
-  if (rota === 'assinatura') return vAssinatura(root, ctx, a);
+  if (rota === 'assinatura') {
+    let cfg = {};
+    try { cfg = await fetch('/api/config').then(r => r.json()); } catch (e) { /* sem config: só PIX */ }
+    return vAssinatura(root, ctx, a, !!cfg.pagamentoAuto);
+  }
   return vAnuncio(root, ctx, a, sv);
 }
 
@@ -34,7 +38,13 @@ function situacao(u, a) {
   let txt, cls = 'pbar';
   if (a.status === 'suspenso' || a.status === 'banido') txt = `<b>Anúncio ${a.status === 'banido' ? 'banido' : 'suspenso'} pela moderação</b><span>Ele não aparece para os clientes. Dúvidas: fale com o freelaSinop.</span>`;
   else if (a.status === 'pausado') txt = `<b>Anúncio pausado</b><span>Você escondeu o anúncio. Toque em "Reativar" quando quiser voltar.</span>`;
-  else if (a.visivel) { cls = 'pbar on'; txt = `<b>Seu anúncio está no ar</b><span>${a.plano === 'fundador' ? 'Fundador: grátis' : 'Pago'} até ${pago}${a.renovar ? ' · renova sozinho' : ''}</span>`; }
+  else if (a.visivel) {
+    const dias = Math.round((new Date(a.pago_ate + 'T12:00:00') - new Date(u.hoje() + 'T12:00:00')) / 864e5);
+    const vence = !a.renovar && dias <= 5;
+    cls = vence ? 'pbar' : 'pbar on';
+    txt = `<b>${vence ? (dias < 0 ? 'Pagamento atrasado: o anúncio sai do ar em breve' : dias === 0 ? 'Seu anúncio vence hoje' : `Seu anúncio vence em ${dias} dia(s)`) : 'Seu anúncio está no ar'}</b><span>${a.plano === 'fundador' ? 'Fundador: grátis' : 'Pago'} até ${pago}${a.renovar ? ' · renova sozinho no cartão' : ''}</span>`;
+    if (vence) return `<div class="${cls}"><div>${txt}</div><button class="btn" data-act="go" data-h="#p/assinatura">Renovar</button></div>`;
+  }
   else txt = `<b>Anúncio fora do ar</b><span>${a.pago_ate ? 'O período pago acabou em ' + pago + '.' : 'Falta ativar a assinatura.'} Assine para voltar a aparecer.</span>`;
   const btn = a.status === 'pausado' ? `<button class="btn" data-act="reativar">Reativar</button>`
     : !a.visivel && a.status === 'ativo' ? `<button class="btn" data-act="go" data-h="#p/assinatura">Assinar</button>`
@@ -344,27 +354,28 @@ async function api(ctx, corpo) {
   return d;
 }
 
-function vAssinatura(root, ctx, a) {
+function vAssinatura(root, ctx, a, cartaoOk) {
   const u = ctx.ui, pr = a.precos || { mensal: 9.9, anual: 100 };
   const pago = a.pago_ate ? new Date(a.pago_ate + 'T12:00:00').toLocaleDateString('pt-BR') : null;
   const pags = (a.pagamentos || []).filter(g => g.status === 'pago');
+  const cartaoAtivo = a.renovar && a.forma === 'cartao';
   root.innerHTML = `${situacao(u, a)}
   <h2>Assinatura</h2>
-  ${a.plano === 'fundador' ? `<p class="note">⭐ Você é Fundador: anúncio grátis até <b>${u.esc(pago)}</b>. Para não sair do ar depois, deixe a assinatura ativada: a 1ª cobrança só vence no fim do período grátis.</p>` : ''}
-  ${a.renovar ? `<p class="note">Assinatura ${a.plano === 'anual' ? 'anual' : 'mensal'} ativa no ${a.forma === 'pix' ? 'PIX (Pix Automático)' : 'cartão'}. Pago até <b>${u.esc(pago || '')}</b>.</p>` : ''}
+  ${a.plano === 'fundador' ? `<p class="note">⭐ Você é Fundador: anúncio grátis até <b>${u.esc(pago)}</b>. Para não sair do ar depois, cadastre o cartão agora: a 1ª cobrança só acontece no fim do período grátis. Ou pague pelo PIX quando estiver perto de vencer.</p>` : ''}
+  ${cartaoAtivo ? `<p class="note">Renovação automática no cartão ativa (${a.plano === 'anual' ? 'anual' : 'mensal'}). Pago até <b>${u.esc(pago || '')}</b>.</p>` : ''}
   <form class="form" data-f>
     <fieldset><legend>Plano</legend><div class="plans">
       <label class="plan cur" data-pl="mensal"><span class="ck"><input type="radio" name="pl" value="mensal" checked> <b>Mensal</b></span><div class="price sm">${u.brl(pr.mensal)} <small>por mês</small></div><span class="mut small">Cancele quando quiser.</span></label>
       <label class="plan" data-pl="anual"><span class="ck"><input type="radio" name="pl" value="anual"> <b>Anual</b></span><div class="price sm">${u.brl(pr.anual)} <small>por ano</small></div><span class="mut small">Economize ${u.brl(pr.mensal * 12 - pr.anual)} (quase 2 meses grátis).</span></label>
     </div></fieldset>
     <fieldset><legend>Forma de pagamento</legend>
-      <label class="ck"><input type="radio" name="fm" value="cartao" checked> <span><b>Cartão de crédito</b> – cobrado sozinho todo ${'mês'}/ano. Você digita o cartão na página segura do Asaas, não no freelaSinop.</span></label>
-      <label class="ck"><input type="radio" name="fm" value="pix"> <span><b>PIX</b> – no 1º pagamento seu banco oferece o <b>Pix Automático</b>: autorizando, as próximas cobranças são debitadas sozinhas.</span></label>
+      <label class="ck"><input type="radio" name="fm" value="cartao" ${cartaoOk ? 'checked' : 'disabled'}> <span><b>Cartão de crédito</b>${cartaoOk ? '' : ' <span class="tag">em breve</span>'} – renova sozinho a cada mês ou ano. Você digita o cartão na página segura do Mercado Pago, não no freelaSinop.</span></label>
+      <label class="ck"><input type="radio" name="fm" value="pix" ${cartaoOk ? '' : 'checked'}> <span><b>PIX</b> – você paga o período (1 mês ou 1 ano) agora. Perto do vencimento, o painel avisa para pagar o próximo.</span></label>
     </fieldset>
     <p class="err" data-err></p>
-    <button class="btn full">${a.renovar ? 'Trocar plano ou forma de pagamento' : 'Ativar assinatura'}</button>
+    <button class="btn full">Continuar para o pagamento</button>
   </form>
-  ${a.renovar ? '<button class="btn ghost full" data-cancelar style="margin-top:10px">Cancelar renovação</button><p class="mut small">Ao cancelar, o anúncio continua no ar até o fim do período já pago. Sem multa.</p>' : ''}
+  ${cartaoAtivo ? '<button class="btn ghost full" data-cancelar style="margin-top:10px">Cancelar renovação no cartão</button><p class="mut small">Ao cancelar, o anúncio continua no ar até o fim do período já pago. Sem multa.</p>' : ''}
   <h2 style="margin-top:20px">Pagamentos</h2>
   ${pags.length ? `<table class="stack"><thead><tr><th>Data</th><th>Plano</th><th class="n">Valor</th></tr></thead><tbody>${pags.map(g => `<tr><td data-l="Data">${u.esc(new Date(g.pago_em).toLocaleDateString('pt-BR'))}</td><td data-l="Plano">${g.plano === 'anual' ? 'Anual' : 'Mensal'}</td><td class="n" data-l="Valor">${u.brl(g.valor)}</td></tr>`).join('')}</tbody></table>` : '<p class="mut">Nenhum pagamento ainda.</p>'}`;
   const f = root.querySelector('[data-f]');
@@ -372,41 +383,51 @@ function vAssinatura(root, ctx, a) {
   f.onsubmit = e => {
     e.preventDefault();
     const err = f.querySelector('[data-err]'); err.textContent = '';
+    if (f.fm.value === 'pix') return pixPeriodo(ctx, f.pl.value);
     u.busy(f.querySelector('button'), async () => {
       try {
-        const d = await api(ctx, { acao: 'assinar', plano: f.pl.value, forma: f.fm.value });
-        if (d.modo === 'manual') return pixManual(ctx, f.pl.value);
-        if (d.fatura) {
-          const box = u.openModal(`<h3>Falta pagar</h3><p>Abra a página segura do Asaas para ${f.fm.value === 'pix' ? 'pagar com PIX e autorizar o Pix Automático' : 'cadastrar o cartão'}.${d.vence && d.vence > u.hoje() ? ` A cobrança vence em ${u.esc(new Date(d.vence + 'T12:00:00').toLocaleDateString('pt-BR'))}: pagar antes não perde dias.` : ''}</p>
-            <a class="btn full" href="${u.esc(d.fatura)}" target="_blank" rel="noopener">Abrir pagamento</a><p class="mut small">Depois de pagar, a confirmação chega em alguns minutos e o anúncio é atualizado sozinho.</p>
-            <div class="mact"><button class="btn ghost" data-close>Fechar</button></div>`);
-          box.querySelector('[data-close]').onclick = () => { u.closeModal(); ctx.refresh(); };
-        } else { u.toast('Assinatura ativada. A cobrança chega no seu e-mail.'); ctx.refresh(); }
+        const d = await api(ctx, { acao: 'assinar', plano: f.pl.value });
+        const box = u.openModal(`<h3>Cadastre o cartão</h3><p>Abra a página segura do Mercado Pago para cadastrar o cartão.${d.inicio ? ` A 1ª cobrança só acontece em ${u.esc(new Date(d.inicio + 'T12:00:00').toLocaleDateString('pt-BR'))}, no fim do seu período atual.` : ' A 1ª cobrança é feita agora e depois renova sozinha.'}</p>
+          <a class="btn full" href="${u.esc(d.link)}" target="_blank" rel="noopener">Abrir o Mercado Pago</a><p class="mut small">Depois de cadastrar, a confirmação chega em alguns minutos e esta tela é atualizada sozinha.</p>
+          <div class="mact"><button class="btn ghost" data-close>Fechar</button></div>`);
+        box.querySelector('[data-close]').onclick = () => { u.closeModal(); ctx.refresh(); };
       } catch (er) { err.textContent = er.message; }
     });
   };
   const c = root.querySelector('[data-cancelar]');
   if (c) c.onclick = async () => {
-    if (!await u.confirmar('Cancelar a renovação?', `O anúncio fica no ar até ${pago || 'o fim do período pago'} e depois sai da lista.`, 'Cancelar renovação')) return;
+    if (!await u.confirmar('Cancelar a renovação?', `O anúncio fica no ar até ${u.esc(pago || 'o fim do período pago')} e depois sai da lista.`, 'Cancelar renovação')) return;
     u.busy(c, async () => { try { await api(ctx, { acao: 'cancelar' }); u.toast('Renovação cancelada.'); ctx.refresh(); } catch (er) { u.toast(er.message); } });
   };
 }
 
-// Enquanto a cobrança automática não está ligada: PIX copia e cola, confirmado pela moderação.
-async function pixManual(ctx, plano) {
+// PIX de 1 mês ou 1 ano. Com o Mercado Pago ligado, a confirmação é automática; sem ele, PIX na chave da dona
+// e a moderação confirma.
+async function pixPeriodo(ctx, plano) {
   const u = ctx.ui;
   const box = u.openModal(`<h3>Pagamento PIX</h3><div data-area>${u.spinner()}</div><div class="mact"><button class="btn ghost" data-close>Fechar</button></div>`);
-  box.querySelector('[data-close]').onclick = () => { u.closeModal(); ctx.refresh(); };
+  let timer = null;
+  const fechar = () => { if (timer) clearInterval(timer); u.closeModal(); ctx.refresh(); };
+  box.querySelector('[data-close]').onclick = fechar;
   const area = box.querySelector('[data-area]');
   try {
     const g = await ctx.rpc('criar_pagamento_prof', { p_plano: plano });
-    const d = await api(ctx, { acao: 'pix_manual', pagamento_id: g.id });
+    const d = await api(ctx, { acao: 'pix', pagamento_id: g.id });
+    const auto = d.modo === 'mp';
+    const img = auto && /^[A-Za-z0-9+/=]+$/.test(d.qr_base64 || '') ? `<img src="data:image/png;base64,${d.qr_base64}" width="220" height="220" alt="QR Code PIX">` : '';
     area.innerHTML = `<p>Valor: <b>${u.brl(d.valor)}</b> (${plano === 'anual' ? '1 ano' : '1 mês'}). Abra o app do banco em <b>PIX › Ler QR Code</b> ou use o copia e cola.</p>
-      <div class="pix" data-qr>${u.spinner()}</div>
+      <div class="pix" data-qr>${img || u.spinner()}</div>
       <label class="small" style="display:grid;gap:4px">PIX copia e cola<textarea readonly rows="3" data-cc>${u.esc(d.copia_cola)}</textarea></label>
       <button class="btn full" data-copy>Copiar código PIX</button>
-      <p class="mut small">Chave: <b>${u.esc(d.chave)}</b> · ${u.esc(d.recebedor || '')}. A moderação confirma o pagamento (normalmente no mesmo dia) e o período é somado ao seu anúncio. Neste modo a renovação não é automática.</p>`;
-    u.desenharQr(area.querySelector('[data-qr]'), d.copia_cola);
+      <p class="mut small" data-st>${auto ? 'Aguardando o pagamento… esta tela atualiza sozinha.' : `Chave: <b>${u.esc(d.chave)}</b> · ${u.esc(d.recebedor || '')}. A moderação confirma o pagamento (normalmente no mesmo dia) e o período é somado ao seu anúncio.`}</p>`;
+    if (!img) u.desenharQr(area.querySelector('[data-qr]'), d.copia_cola);
     area.querySelector('[data-copy]').onclick = async () => { try { await navigator.clipboard.writeText(d.copia_cola); u.toast('Copiado.'); } catch { area.querySelector('[data-cc]').select(); } };
+    timer = setInterval(async () => {
+      if (!area.isConnected) { clearInterval(timer); return; }
+      try {
+        const { data } = await ctx.sb.from('prof_pagamentos').select('status').eq('id', g.id).single();
+        if (data && data.status === 'pago') { clearInterval(timer); u.closeModal(); u.toast('Pagamento confirmado! Período somado ao seu anúncio.'); ctx.refresh(); }
+      } catch { /* tenta no próximo ciclo */ }
+    }, 4000);
   } catch (e) { area.innerHTML = `<p class="err">${u.esc(e.message)}</p>`; }
 }

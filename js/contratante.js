@@ -323,8 +323,8 @@ export async function pagar(ctx, pagamentoId, valor, aoPagar) {
     ${d.copia_cola ? `<div class="pix" data-qr>${img || u.spinner()}</div>
     <label class="small" style="display:grid;gap:4px">PIX copia e cola<textarea readonly rows="3" data-cc>${u.esc(d.copia_cola)}</textarea></label>
     <button class="btn full" data-copy>Copiar código PIX</button>` : ''}
-    ${d.modo !== 'asaas' && d.chave ? `<p class="mut small" style="margin:0">Chave PIX: <b>${u.esc(d.chave)}</b>${d.recebedor ? ` · ${u.esc(d.recebedor)}` : ''}</p>` : ''}
-    <p class="mut small" data-st>${d.modo === 'asaas' ? 'Aguardando o pagamento… a tela atualiza sozinha.' : `Código do pagamento: ${u.esc(String(pagamentoId).slice(0, 8))}. Depois de pagar, aguarde a confirmação (normalmente em minutos). Esta tela atualiza sozinha.`}</p>`;
+    ${d.modo === 'manual' && d.chave ? `<p class="mut small" style="margin:0">Chave PIX: <b>${u.esc(d.chave)}</b>${d.recebedor ? ` · ${u.esc(d.recebedor)}` : ''}</p>` : ''}
+    <p class="mut small" data-st>${d.modo !== 'manual' ? 'Aguardando o pagamento… a tela atualiza sozinha.' : `Código do pagamento: ${u.esc(String(pagamentoId).slice(0, 8))}. Depois de pagar, aguarde a confirmação (normalmente em minutos). Esta tela atualiza sozinha.`}</p>`;
   if (d.copia_cola && !img) desenharQr(area.querySelector('[data-qr]'), d.copia_cola);
   const cp = area.querySelector('[data-copy]');
   if (cp) cp.onclick = async () => { const txt = area.querySelector('[data-cc]').value; try { await navigator.clipboard.writeText(txt); u.toast('Copiado.'); } catch { area.querySelector('[data-cc]').select(); u.toast('Selecione e copie o código.'); } };
