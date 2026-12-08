@@ -52,9 +52,17 @@ async function chamar(p, servico, texto) {
   };
 }
 
+// Endereço oficial da página (Google): a lista e cada perfil têm o seu.
+function canonical(caminho) {
+  let l = document.querySelector('link[rel=canonical]');
+  if (!l) { l = document.createElement('link'); l.rel = 'canonical'; document.head.appendChild(l); }
+  l.href = 'https://www.freelasinop.com.br' + caminho;
+}
+
 /* ---------------- Lista ---------------- */
 async function lista() {
   document.title = 'Profissionais em Sinop-MT com avaliações reais | freelaSinop';
+  canonical('/profissionais');
   const grupos = [...new Set(servicos.map(s => s.grupo))];
   view.innerHTML = `<div class="vhero"><h1>Profissionais em Sinop</h1><p>Notas de quem realmente contratou, selo de pontualidade e contato direto no WhatsApp.</p></div>
   <div data-avaliar></div>
@@ -146,6 +154,7 @@ async function perfil(slug) {
   catch (e) { view.innerHTML = ui.empty(`<b>${ui.esc(ui.traduzErro(e))}</b><a class="btn" href="/profissionais">Ver outros profissionais</a>`); return; }
   const r = p.reputacao || {}, avs = p.avaliacoes || [];
   document.title = `${p.nome} – ${(p.servicos || []).map(nomeSv).join(', ')} em Sinop | freelaSinop`;
+  canonical('/p/' + encodeURIComponent(p.slug || slug));
   const onde = p.toda_sinop ? 'Atende toda Sinop' : 'Atende: ' + (p.bairros || []).join(', ');
   view.innerHTML = `<p><a href="/profissionais" class="mut small">‹ Todos os profissionais</a></p>
   ${p.meu && !p.visivel ? '<p class="note warn">Seu anúncio está fora do ar: só você está vendo esta página.</p>' : ''}
