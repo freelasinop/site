@@ -414,7 +414,8 @@ function vNova(root, ctx, ed) {
         if (end.bairro && f.bairro.value.trim() !== end.bairro) { f.bairro.value = end.bairro; mudou.push('bairro'); }
         f.endereco.dispatchEvent(new Event('input', { bubbles: true }));
         txt.textContent = `Ponto marcado onde você está (precisão de ${p.precisao} m).` +
-          (mudou.length ? ` Preenchemos ${mudou.join(' e ')}: confira${end.numero ? '' : ' e coloque o número'}.` : ' O endereço já confere.');
+          (mudou.length ? ` Preenchemos ${mudou.join(' e ')}: confira${end.numero ? '' : ' e coloque o número'}.` : ' O endereço já confere.') +
+          (end.bairro ? '' : ' Preencha o bairro.');
         if (!end.numero) f.endereco.focus();
       }).catch(er => { txt.textContent = er.message; });
     }

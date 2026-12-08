@@ -68,7 +68,15 @@ export async function enderecoDoPonto(lat, lng) {
   if (!a) return null;
   const rua = a.road || a.pedestrian || a.residential || a.footway || '';
   const endereco = rua ? rua + (a.house_number ? ', ' + a.house_number : '') : '';
-  const bairro = a.suburb || a.neighbourhood || a.quarter || a.city_district || a.hamlet || '';
+  let bairro = a.suburb || a.neighbourhood || a.quarter || a.city_district || a.hamlet || '';
+  // Em Sinop o mapa quase nunca tem o bairro: busca pelo CEP do ponto (ViaCEP).
+  const cep = String(a.postcode || '').replace(/\D/g, '');
+  if (!bairro && cep.length === 8 && !cep.endsWith('000')) {
+    try {
+      const v = await fetch(`https://viacep.com.br/ws/${cep}/json/`).then(x => x.ok ? x.json() : null);
+      if (v && !v.erro && v.bairro) bairro = v.bairro;
+    } catch (e) { /* sem bairro: a pessoa preenche */ }
+  }
   return endereco || bairro ? { endereco, bairro, numero: !!a.house_number } : null;
 }
 
