@@ -111,7 +111,7 @@ function card(v, ui, ocup) {
   const vd = (v.dias || []).map(dia).filter(d => !ocup.has(d) && d >= ui.hoje());
   return `<article class="vcard" aria-label="${ui.esc(v.funcao)}">
     <div class="vtop">${logo}<div><b>${ui.esc(v.contratante_nome)}</b>
-      <span class="mut small">${ui.stars(v.contratante_nota)} ${Number(v.contratante_nota || 5).toFixed(1).replace('.', ',')} · ${Number(v.contratante_n || 0)} avaliação(ões)${v.contratante_pf ? ' · Pessoa física' : ''}</span>
+      <span class="mut small">${ui.notaOuNova(v.contratante_nota, v.contratante_n, true)}${v.contratante_pf ? ' · Pessoa física' : ''}</span>
       ${v.contratante_plano ? '<span class="selo">Contratante Plano · contrata com frequência</span>' : ''}</div></div>
     ${v.sos ? `<span class="sos" title="Serviço imediato">SOS · serviço imediato, começa ${ui.esc(quandoComeca(v.proximo_inicio))}</span>` : ''}
     <div class="ih"><h3>${ui.esc(v.funcao)}</h3><div class="price sm">${ui.brl(v.valor_diaria)}<small>/dia</small></div></div>
@@ -354,7 +354,7 @@ async function perfil(root, ctx) {
   const foto = fotoUrl(d.foto_path);
   root.innerHTML = `${novo ? '<div class="note" style="margin-bottom:12px">Complete seu cadastro para ver as vagas. CPF e endereço nunca aparecem para quem contrata.</div>' : ''}
   <div class="phead"><span id="pv">${ui.avatar(d.nome || 'Você', foto, 72)}</span><div><h2>${ui.esc(d.nome || 'Meu cadastro')}</h2>
-    ${novo ? '' : `<span class="mut">${ui.stars(d.nota)} ${Number(d.nota || 5).toFixed(1).replace('.', ',')} · ${ui.esc(sit.txt)}</span>`}</div></div>
+    ${novo ? '' : `<span class="mut">${ui.notaOuNova(d.nota, d.n_avaliacoes)} · ${ui.esc(sit.txt)}</span>`}</div></div>
   ${novo ? '' : `<div class="stats"><div class="stat"><b>${Number(d.presencas || 0)}</b><span>diárias</span></div><div class="stat"><b>${Number(d.faltas || 0)}</b><span>faltas</span></div><div class="stat"><b>${Number(d.strikes || 0)}</b><span>ocorrências</span></div><div class="stat"><b>${Number(d.n_avaliacoes || 0)}</b><span>avaliações</span></div></div>`}
   <form id="fTrab" class="form" novalidate>
     ${sug ? `<p class="note" style="margin:0">Trouxemos ${['nome', 'whatsapp', 'cpf', 'foto_path'].filter(k => sug[k]).map(k => ({ nome: 'nome', whatsapp: 'WhatsApp', cpf: 'CPF', foto_path: 'foto' })[k]).join(', ')} do seu outro cadastro. Confira e complete o resto.</p>` : ''}

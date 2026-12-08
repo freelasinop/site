@@ -93,6 +93,9 @@ export const fmtCep = s => digits(s).slice(0, 8).replace(/(\d{5})(\d)/, '$1-$2')
 export const waLink = (numero, texto = '') => 'https://wa.me/55' + digits(numero) + (texto ? '?text=' + encodeURIComponent(texto) : '');
 
 // ---------- componentes ----------
+// Nota com estrelas; quem ainda não foi avaliado aparece como "Sem avaliação" (e não 5 estrelas).
+export const notaOuNova = (nota, n, comContagem = false) => !Number(n) ? '<span class="sem-aval">Sem avaliação ainda</span>'
+  : `${stars(nota)} ${(Number(nota) || 0).toFixed(1).replace('.', ',')}${comContagem ? ` · ${Number(n)} avaliação(ões)` : ''}`;
 export const stars = n => { const r = Math.max(0, Math.min(5, Math.round(Number(n) || 0))); return '★'.repeat(r) + '☆'.repeat(5 - r); };
 const COLS = ['#FF7900', '#003F4B', '#1d7437', '#8a4baf', '#b7791f'];
 export const ini = n => String(n || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(p => p[0]).join('').toUpperCase();

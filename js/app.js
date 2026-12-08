@@ -186,6 +186,8 @@ async function route() {
     if (location.hash !== '#' + pre + '/' + rota) history.replaceState(null, '', '#' + pre + '/' + rota);
     tabs.innerHTML = abas.map(([k, t]) => `<button type="button" data-tab="${ui.esc(k)}" class="${k === rota ? 'on' : ''}" ${k === rota ? 'aria-current="page"' : ''}>${ui.esc(t)}</button>`).join('');
     tabs.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => go('#' + pre + '/' + b.dataset.tab)));
+    // no celular as abas rolam para o lado: deixa a aba atual sempre à vista
+    const atual = tabs.querySelector('.on'); if (atual) tabs.scrollLeft = Math.max(0, atual.offsetLeft - (tabs.clientWidth - atual.offsetWidth) / 2);
     // Cada tela desenha num contêiner próprio: se a pessoa trocar de aba antes de uma tela lenta terminar
     // de carregar, a tela antiga escreve num elemento que já saiu da página e não sobrescreve a nova.
     const alvo = document.createElement('div');

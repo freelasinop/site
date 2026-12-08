@@ -147,7 +147,7 @@ function candCard(u, ctx, a, preco) {
   <div class="ih"><b>${u.esc(a.nome)}</b><span class="tag ${tag}">${u.esc(STE[a.status] || a.status)}</span></div>
   ${a.alteracao_pendente && ['enviada', 'liberada', 'confirmada'].includes(a.status) ? `<p class="note small">Avisado da alteração da vaga. Ainda não respondeu: pode continuar ou desistir sem penalidade até o início.</p>` : ''}
   <span class="mut">${a.idade != null ? u.esc(a.idade) + ' anos · ' : ''}${u.esc(a.bairro || '')}</span>
-  <span class="small">${u.stars(num(a.nota) || 5)} ${num(a.nota || 5).toFixed(1).replace('.', ',')} · ${num(a.presencas)} diárias · ${num(a.faltas)} falta(s)</span>
+  <span class="small">${u.notaOuNova(a.nota, a.n_avaliacoes)} · ${num(a.presencas)} diárias · ${num(a.faltas)} falta(s)</span>
   <p class="apres" style="margin:0">${u.esc(a.apresentacao || '')}</p>
   ${u.daysChips(a.dias || [], new Set())}${act}</div></div>`;
 }
@@ -473,7 +473,7 @@ async function vPerfil(root, ctx, novo) {
   const pl = isPlano(c), pf = c.tipo_doc === 'pf';
   const total = pags.filter(p => p.status === 'pago').reduce((s, p) => s + num(p.valor), 0);
   root.innerHTML = `${novo ? `<p class="note" style="margin-bottom:12px">Complete seu cadastro para publicar vagas. Empresas entram com CNPJ; casas, produtores rurais e autônomos, com CPF.</p>` : `
-  <div class="stats">${stat(u, num(c.nota || 5).toFixed(1).replace('.', ','), 'nota')}${stat(u, num(c.n_avaliacoes), 'avaliações')}${stat(u, u.brl(c.credito || 0), 'crédito')}${stat(u, num(c.strikes), 'ocorrências')}</div>
+  <div class="stats">${stat(u, num(c.n_avaliacoes) ? num(c.nota).toFixed(1).replace('.', ',') : '–', 'nota')}${stat(u, num(c.n_avaliacoes), 'avaliações')}${stat(u, u.brl(c.credito || 0), 'crédito')}${stat(u, num(c.strikes), 'ocorrências')}</div>
   <h2>Plano</h2><div class="plans">
    <div class="plan"${pl ? '' : ' style="border-color:var(--acc,#FF7900)"'}><b>Avulso</b><div class="price sm">${u.brl(20)} <small>por contato</small></div>
     <span class="mut">1º contato: <b>${u.brl(10)}</b>, uma vez por CNPJ ou CPF${pl ? '' : preco === 10 ? ' (disponível)' : ' (já usado)'}. Se a pessoa desistir, o valor volta como crédito. Até 5 vagas ativas. Sem mensalidade.</span>${pl ? '' : '<span class="tag">Seu plano</span>'}</div>
