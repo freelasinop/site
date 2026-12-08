@@ -233,3 +233,4 @@ input::-ms-reveal{display:none}
 @media(max-width:420px){.modos .buscar{padding:0 7px;font-size:12px}}
 .modos .buscar.on{background:var(--pet);color:#fff}
 .sem-aval{color:var(--mut,#667);font-style:italic}
+mark{background:#ffd9b0;color:#4a1d00;border-radius:3px;padding:0 2px}
