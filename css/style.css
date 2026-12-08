@@ -212,8 +212,8 @@ input::-ms-reveal{display:none}
   .tabs{padding-inline:12px}
 }
 /* cupom de desconto na tela do PIX */
-.cupom{border:1px dashed var(--line);border-radius:12px;padding:8px 12px}
-.cupom summary{cursor:pointer;font-weight:600;font-size:14px}
+.cupom{border:1.5px dashed var(--acc);border-radius:12px;padding:8px 12px}
+.cupom summary{cursor:pointer;font-weight:700;font-size:15px;color:var(--acc)}
 .cupom-l{display:flex;gap:8px;margin-top:8px}
 .cupom-l input{flex:1;min-width:0;text-transform:uppercase}
 /* celular: só o símbolo da logo quando há os botões Trabalhar/Contratar/Anunciar */
