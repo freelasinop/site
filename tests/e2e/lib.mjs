@@ -75,6 +75,7 @@ export async function novaPagina(nome, { mobile = false, geo = true, nominatim =
       return route.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify(n) });
     }
     if (/wa\.me|whatsapp/.test(u)) return route.fulfill({ status: 200, contentType: 'text/html', body: 'whatsapp' });
+    if (u.startsWith('https://sdk.mercadopago.com/js/v2')) return route.fulfill({ status: 200, contentType: 'text/javascript', headers: cors, body: FAKE('mercadopago.js') });
     R.errosJs.push(`[${nome}] requisição externa inesperada: ${u}`);
     return route.abort('blockedbyclient');
   });

@@ -1788,6 +1788,26 @@ await cenario('Cupons: moderação cria e edita, profissional usa no PIX (50% e 
   await page.click('#who [data-modo="profissional"]');
   await page.waitForFunction(() => location.pathname.startsWith('/app') && location.hash.startsWith('#p/'), null, { timeout: 8000 });
   check(true, 'Anunciar volta para o app no modo certo');
+
+  // cartão dentro do site, sem conta no Mercado Pago (SDK imitado)
+  await page.request.get(BASE + '/__e2e/mp?on=1');
+  await irHash(page, '#p/assinatura');
+  await page.waitForSelector('form[data-f] [name=fm][value=cartao]:not([disabled])', { timeout: 8000 });
+  check(/Não precisa ter conta no Mercado Pago/.test(await textoView(page)), 'cartão: avisa que não precisa de conta no Mercado Pago');
+  await page.check('form[data-f] [name=fm][value=cartao]');
+  await page.click('form[data-f] button');
+  await page.waitForSelector('#modal [data-fake-brick]', { timeout: 8000 });
+  check(await page.evaluate(() => window.__mpChave) === 'TEST-chave-publica' && await page.evaluate(() => window.__mpCfg.initialization.amount) === 9.9, 'abre os campos do cartão com a chave pública e R$ 9,90');
+  check(await page.evaluate(() => window.__mpCfg.customization.paymentMethods.maxInstallments) === 1, 'sem parcelamento');
+  await page.click('#modal [data-fake-ruim]');
+  await page.waitForFunction(() => /Cartão inválido/.test(document.querySelector('#modal [data-err]')?.textContent || ''), null, { timeout: 8000 });
+  check(true, 'cartão recusado mostra o erro sem fechar');
+  await limparToasts(page); await page.click('#modal [data-fake-pagar]');
+  check(await toast(page, 'Cartão cadastrado'), 'cartão aceito: assinatura feita sem sair do site');
+  await semSpinner(page);
+  check(/Renovação automática no cartão ativa/.test(await textoView(page)), 'tela mostra a renovação automática ativa');
+  await tela(page, 'Profissional - cartão no site');
+  await page.request.get(BASE + '/__e2e/mp?on=0');
 });
 
 // ======================================================================

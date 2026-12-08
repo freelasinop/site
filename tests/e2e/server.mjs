@@ -35,11 +35,14 @@ const senhaHash = s => crypto.createHash('sha256').update('e2e:' + s).digest('he
 
 async function usuario(uid) { return q1(`select to_jsonb(u) - 'senha' - 'confirmado' from auth.users u where id = ${lit(uid)}`); }
 
+let MP_LIGADO = false; // liga a imitação do Mercado Pago (cartão no site) para um roteiro
 async function rota(req, res) {
   const url = new URL(req.url, 'http://x');
   const p = decodeURIComponent(url.pathname);
 
-  if (p === '/api/config') return json(res, 200, { url: `http://${req.headers.host}`, anonKey: 'anon-e2e' });
+  if (p === '/__e2e/mp') { MP_LIGADO = url.searchParams.get('on') === '1'; return json(res, 200, { MP_LIGADO }); }
+  if (p === '/api/config') return json(res, 200, { url: `http://${req.headers.host}`, anonKey: 'anon-e2e',
+    ...(MP_LIGADO ? { pagamentoAuto: true, mpPublicKey: 'TEST-chave-publica' } : {}) });
 
   // ---------- auth ----------
   if (p === '/auth/signup' && req.method === 'POST') {
@@ -143,6 +146,12 @@ async function rota(req, res) {
     if (!pr) return json(res, 400, { erro: 'Salve o seu anúncio antes de assinar.' });
     if (corpo.acao === 'assinar') return json(res, 503, { erro: 'O pagamento no cartão ainda não está disponível. Por enquanto, pague pelo PIX.' });
     if (corpo.acao === 'cancelar') return json(res, 200, { ok: true });
+    if (corpo.acao === 'assinar_cartao') {
+      if (!MP_LIGADO) return json(res, 503, { erro: 'O pagamento no cartão ainda não está disponível.' });
+      if (!/^[A-Za-z0-9_-]{16,64}$/.test(String(corpo.token || ''))) return json(res, 400, { erro: 'Cartão inválido. Confira os dados e tente de novo.' });
+      await psql(`update public.profissionais set asaas_assinatura = 'pre_e2e', forma = 'cartao', renovar = true where id = ${lit(uid)}`);
+      return json(res, 200, { modo: 'mp', ok: true, inicio: pr.pago_ate > new Date().toISOString().slice(0, 10) ? pr.pago_ate : null });
+    }
     if (corpo.acao === 'pix_manual' || corpo.acao === 'pix') {
       const g = await q1(`select to_jsonb(g) from public.prof_pagamentos g where id = ${lit(corpo.pagamento_id)}`);
       if (!g || g.profissional_id !== uid) return json(res, 404, { erro: 'Pagamento não encontrado.' });
