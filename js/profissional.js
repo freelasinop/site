@@ -26,7 +26,7 @@ export async function render(rota, root, ctx) {
   if (rota === 'assinatura') {
     let cfg = {};
     try { cfg = await fetch('/api/config').then(r => r.json()); } catch (e) { /* sem config: só PIX */ }
-    return vAssinatura(root, ctx, a, !!cfg.pagamentoAuto);
+    return vAssinatura(root, ctx, a, !!cfg.pagamentoAuto, cfg.mpPublicKey || '');
   }
   return vAnuncio(root, ctx, a, sv);
 }
@@ -354,7 +354,7 @@ async function api(ctx, corpo) {
   return d;
 }
 
-function vAssinatura(root, ctx, a, cartaoOk) {
+function vAssinatura(root, ctx, a, cartaoOk, chavePublica = '') {
   const u = ctx.ui, pr = a.precos || { mensal: 9.9, anual: 100 };
   const pago = a.pago_ate ? new Date(a.pago_ate + 'T12:00:00').toLocaleDateString('pt-BR') : null;
   const pags = (a.pagamentos || []).filter(g => g.status === 'pago');
@@ -369,7 +369,7 @@ function vAssinatura(root, ctx, a, cartaoOk) {
       <label class="plan" data-pl="anual"><span class="ck"><input type="radio" name="pl" value="anual"> <b>Anual</b></span><div class="price sm">${u.brl(pr.anual)} <small>por ano</small></div><span class="mut small">Economize ${u.brl(pr.mensal * 12 - pr.anual)} (quase 2 meses grátis).</span></label>
     </div></fieldset>
     <fieldset><legend>Forma de pagamento</legend>
-      <label class="ck"><input type="radio" name="fm" value="cartao" ${cartaoOk ? 'checked' : 'disabled'}> <span><b>Cartão de crédito</b>${cartaoOk ? '' : ' <span class="tag">em breve</span>'} – renova sozinho a cada mês ou ano. Você digita o cartão na página segura do Mercado Pago, não no freelaSinop.</span></label>
+      <label class="ck"><input type="radio" name="fm" value="cartao" ${cartaoOk ? 'checked' : 'disabled'}> <span><b>Cartão de crédito</b>${cartaoOk ? '' : ' <span class="tag">em breve</span>'} – renova sozinho a cada mês ou ano. Não precisa ter conta no Mercado Pago: o cartão vai direto para ele, e o freelaSinop não vê o número.</span></label>
       <label class="ck"><input type="radio" name="fm" value="pix" ${cartaoOk ? '' : 'checked'}> <span><b>PIX</b> – você paga o período (1 mês ou 1 ano) agora. Perto do vencimento, o painel avisa para pagar o próximo.</span></label>
     </fieldset>
     <p class="err" data-err></p>
@@ -384,6 +384,7 @@ function vAssinatura(root, ctx, a, cartaoOk) {
     e.preventDefault();
     const err = f.querySelector('[data-err]'); err.textContent = '';
     if (f.fm.value === 'pix') return pixPeriodo(ctx, f.pl.value);
+    if (chavePublica) return cartaoNoSite(ctx, f.pl.value, Number(pr[f.pl.value]), a.pago_ate, chavePublica);
     u.busy(f.querySelector('button'), async () => {
       try {
         const d = await api(ctx, { acao: 'assinar', plano: f.pl.value });
@@ -399,6 +400,61 @@ function vAssinatura(root, ctx, a, cartaoOk) {
     if (!await u.confirmar('Cancelar a renovação?', `O anúncio fica no ar até ${u.esc(pago || 'o fim do período pago')} e depois sai da lista.`, 'Cancelar renovação')) return;
     u.busy(c, async () => { try { await api(ctx, { acao: 'cancelar' }); u.toast('Renovação cancelada.'); ctx.refresh(); } catch (er) { u.toast(er.message); } });
   };
+}
+
+// Cartão sem conta no Mercado Pago: os campos do cartão são do próprio Mercado Pago (Card Payment Brick), dentro do site.
+// Eles devolvem só um token; o servidor cria a assinatura com esse token (status "authorized").
+let sdkMP = null;
+function carregarSdkMP() {
+  if (window.MercadoPago) return Promise.resolve();
+  if (!sdkMP) sdkMP = new Promise((ok, falha) => {
+    const s = document.createElement('script'); s.src = 'https://sdk.mercadopago.com/js/v2';
+    s.onload = () => ok(); s.onerror = () => { sdkMP = null; falha(new Error('Não foi possível abrir o formulário do cartão. Confira a internet e tente de novo.')); };
+    document.head.appendChild(s);
+  });
+  return sdkMP;
+}
+async function cartaoNoSite(ctx, plano, preco, pagoAte, chave) {
+  const u = ctx.ui;
+  const hoje = new Date().toISOString().slice(0, 10);
+  const inicio = pagoAte && pagoAte > hoje ? new Date(pagoAte + 'T12:00:00').toLocaleDateString('pt-BR') : null;
+  const box = u.openModal(`<h3>Cartão de crédito</h3>
+    <p class="small" style="margin:0">Plano ${plano === 'anual' ? 'anual' : 'mensal'}: <b>${u.brl(preco)}</b> ${plano === 'anual' ? 'por ano' : 'por mês'}, renova sozinho.
+    ${inicio ? `A 1ª cobrança só acontece em <b>${u.esc(inicio)}</b>, no fim do seu período atual.` : 'A 1ª cobrança é feita agora.'}
+    Não precisa ter conta no Mercado Pago.</p>
+    <div id="mp-cartao" style="min-height:120px">${u.spinner()}</div>
+    <p class="err" data-err></p>
+    <p class="mut small" style="margin:0">Os dados do cartão vão direto para o Mercado Pago. O freelaSinop não vê nem guarda o número do cartão.</p>
+    <div class="mact"><button class="btn ghost" data-close>Fechar</button></div>`);
+  const err = box.querySelector('[data-err]');
+  let ctrl = null, feito = false;
+  const fechar = () => { try { ctrl && ctrl.unmount(); } catch (e) { /* já saiu */ } u.closeModal(); if (feito) ctx.refresh(); };
+  box.querySelector('[data-close]').onclick = fechar;
+  try {
+    await carregarSdkMP();
+    const mp = new window.MercadoPago(chave, { locale: 'pt-BR' });
+    ctrl = await mp.bricks().create('cardPayment', 'mp-cartao', {
+      initialization: { amount: preco, payer: { email: ctx.user?.email || '' } },
+      customization: {
+        paymentMethods: { minInstallments: 1, maxInstallments: 1, types: { excluded: ['debit_card', 'prepaid_card'] } },
+        visual: { texts: { formSubmit: inicio ? 'Cadastrar cartão' : 'Assinar' } },
+      },
+      callbacks: {
+        onReady: () => {},
+        onSubmit: dados => new Promise((ok, falha) => {
+          err.textContent = '';
+          api(ctx, { acao: 'assinar_cartao', plano, token: dados.token, email: dados.payer && dados.payer.email })
+            .then(() => {
+              feito = true; ok();
+              u.toast(inicio ? `Cartão cadastrado. A 1ª cobrança será em ${inicio}.` : 'Assinatura ativa! A confirmação do pagamento chega em instantes.');
+              fechar();
+            })
+            .catch(e => { err.textContent = e.message; falha(e); });
+        }),
+        onError: () => { err.textContent = 'Confira os dados do cartão.'; },
+      },
+    });
+  } catch (e) { err.textContent = e.message || 'Não foi possível abrir o formulário do cartão.'; box.querySelector('#mp-cartao').innerHTML = ''; }
 }
 
 // PIX de 1 mês ou 1 ano. Com o Mercado Pago ligado, a confirmação é automática; sem ele, PIX na chave da dona
