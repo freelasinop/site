@@ -1780,6 +1780,14 @@ await cenario('Cupons: moderação cria e edita, profissional usa no PIX (50% e 
   check(/GRATIS[\s\S]*Esgotado/.test(tv) && /1\/1 uso/.test(tv), 'cupom de 1 uso aparece como Esgotado');
   await adm.locator('.item', { hasText: 'NATAL50' }).locator('[data-act=cativo]').click(); await adm.click('#cfok');
   check(await toast(adm, 'Cupom desativado'), 'desativa cupom');
+  // Buscar (vitrine) mantém Trabalhar / Contratar / Anunciar no topo
+  await page.click('#who .buscar');
+  await page.waitForURL(/\/profissionais/, { waitUntil: 'commit' });
+  await page.waitForSelector('#who .modos [data-modo="profissional"]', { timeout: 8000 });
+  check(await page.locator('#who .modos [data-modo]').count() === 3 && await page.locator('#who .buscar.on').count() === 1, 'na vitrine, o topo mantém Trabalhar, Contratar, Anunciar e Buscar marcado');
+  await page.click('#who [data-modo="profissional"]');
+  await page.waitForFunction(() => location.pathname.startsWith('/app') && location.hash.startsWith('#p/'), null, { timeout: 8000 });
+  check(true, 'Anunciar volta para o app no modo certo');
 });
 
 // ======================================================================
