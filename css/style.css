@@ -215,3 +215,13 @@ input::-ms-reveal{display:none}
 .cupom summary{cursor:pointer;font-weight:600;font-size:14px}
 .cupom-l{display:flex;gap:8px;margin-top:8px}
 .cupom-l input{flex:1;min-width:0;text-transform:uppercase}
+/* celular: só o símbolo da logo quando há os botões Trabalhar/Contratar/Anunciar */
+.modos{flex:none}.modos button{white-space:nowrap}
+@media(max-width:600px){.hdr:has(.modos) .brand>div{display:none}.hdr{gap:8px;padding:10px 12px}}
+/* rodapé: Instalar o app em destaque no topo, links alinhados embaixo */
+.foot{align-items:center;row-gap:10px;column-gap:16px}
+.foot a,.foot span,.foot .linkbtn{line-height:1.4}
+.foot .linkbtn{min-height:0;padding:0}
+.foot .instalar{order:-1;flex:1 1 100%;display:flex;align-items:center;justify-content:center;gap:8px;min-height:46px;max-width:420px;margin:0 auto 4px;border:0;border-radius:12px;background:var(--acc);color:var(--on);font-family:inherit;font-weight:600;font-size:15px;line-height:1;cursor:pointer;text-decoration:none}
+.foot .instalar svg{flex:none}
+.foot .instalar:focus-visible{outline:3px solid var(--brand);outline-offset:2px}
