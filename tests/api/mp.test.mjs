@@ -44,7 +44,11 @@ globalThis.fetch = async (url, op = {}) => {
     let mm;
     if ((mm = u.pathname.match(/^\/v1\/payments\/(\w+)$/))) return mpPagamentos[mm[1]] ? resp(200, mpPagamentos[mm[1]]) : resp(404, { message: 'not found' });
     if ((mm = u.pathname.match(/^\/authorized_payments\/(\w+)$/))) return resp(200, mpAuthorized[mm[1]]);
-    if (u.pathname === '/preapproval' && m === 'POST') { mpPreapproval.criada = body; return resp(201, { id: 'pre_1', init_point: 'https://www.mercadopago.com.br/subscriptions/checkout?preapproval_id=pre_1', status: 'pending' }); }
+    if (u.pathname === '/preapproval' && m === 'POST') {
+      mpPreapproval.criada = body;
+      if (body.card_token_id === 'tokenrecusado0000000') return resp(400, { message: 'Card token invalid' });
+      return resp(201, { id: 'pre_1', init_point: 'https://www.mercadopago.com.br/subscriptions/checkout?preapproval_id=pre_1', status: body.status || 'pending' });
+    }
     if ((mm = u.pathname.match(/^\/preapproval\/(\w+)$/))) { if (m === 'PUT') return resp(200, { id: mm[1], ...body }); return resp(200, mpPreapproval[mm[1]]); }
   }
   return resp(500, { message: 'rota não simulada ' + url });
@@ -146,6 +150,20 @@ r = await chamar(assinar, { body: { acao: 'cancelar' } });
 const put = chamadas.find(c => c.path === '/preapproval/pre_1' && c.m === 'PUT');
 rp = rpcs().pop();
 check(put && put.body.status === 'cancelled' && rp.body.p_ativa === false, 'cancelar renovação cancela no Mercado Pago', put && put.body);
+
+// 6) cartão dentro do site (sem conta no Mercado Pago): token dos campos seguros
+reset();
+r = await chamar(assinar, { body: { acao: 'assinar_cartao', plano: 'mensal', token: 'x' } });
+check(r.status === 400 && /Cartão inválido/.test(r.json.erro), 'token inválido é recusado', r.json);
+r = await chamar(assinar, { body: { acao: 'assinar_cartao', plano: 'mensal', token: 'tokenrecusado0000000' } });
+check(r.status === 400 && /recusou o cartão/.test(r.json.erro), 'cartão recusado pelo Mercado Pago: mensagem clara', r.json);
+reset();
+r = await chamar(assinar, { body: { acao: 'assinar_cartao', plano: 'mensal', token: 'abcdef0123456789abcdef', email: 'outro@teste.com' } });
+const preC = mpPreapproval.criada;
+check(r.status === 200 && r.json.ok && r.json.inicio === '2099-01-10', 'assinatura no cartão sem conta no Mercado Pago', r.json);
+check(preC && preC.card_token_id === 'abcdef0123456789abcdef' && preC.status === 'authorized' && preC.payer_email === 'outro@teste.com' && preC.auto_recurring.transaction_amount === 9.9, 'usa o token do cartão e já autoriza (R$ 9,90/mês)', preC);
+rp = rpcs().pop();
+check(rp && rp.body.p_ativa === true && rp.body.p_forma === 'cartao' && rp.body.p_plano === 'mensal', 'renovação automática ligada na hora', rp && rp.body);
 
 console.log(`\n${ok} ok, ${falhas} falha(s)`);
 process.exit(falhas ? 1 : 0);
