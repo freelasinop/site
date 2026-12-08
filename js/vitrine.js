@@ -25,11 +25,27 @@ const diaTxt = ts => {
 const nomeSv = id => ui.nomeServico(servicos, id);
 const notaTxt = r => r && r.n ? `<span class="nota"><b>★ ${ui.notaBr(r.ajustada)}</b> <span class="mut small">(${r.n} ${r.n === 1 ? 'avaliação' : 'avaliações'})</span></span>` : '<span class="mut small">Sem avaliações ainda</span>';
 
-function cabecalho() {
-  who.innerHTML = user
-    ? `<a class="linkbtn" href="/app.html">Minha conta</a>`
-    : `<a class="btn ghost sm" href="/app.html#entrar" data-login>Entrar</a>`;
-  const l = who.querySelector('[data-login]'); if (l) l.addEventListener('click', voltarDepois);
+// Logado: mesmos botões do app (Trabalhar, Contratar, Anunciar) com "Buscar" marcado.
+const PREFIXO = { trabalhador: 't', contratante: 'c', profissional: 'p' };
+async function cabecalho() {
+  if (!user) {
+    who.innerHTML = `<a class="btn ghost sm" href="/app.html#entrar" data-login>Entrar</a>`;
+    who.querySelector('[data-login]').addEventListener('click', voltarDepois);
+    return;
+  }
+  let perfil = null;
+  try { perfil = await rpc('meu_perfil'); } catch (e) { perfil = null; }
+  const tipo = perfil && perfil.tipo;
+  if (!PREFIXO[tipo]) { who.innerHTML = `<a class="linkbtn" href="/app.html">Minha conta</a>`; return; }
+  const bt = (t, txt) => `<button type="button" data-modo="${t}" aria-pressed="false">${txt}</button>`;
+  who.innerHTML = `<div class="modos" role="group" aria-label="Modo da conta">${bt('trabalhador', 'Trabalhar')}${bt('contratante', 'Contratar')}${bt('profissional', 'Anunciar')}<a class="buscar on" href="/profissionais" aria-current="page">Buscar</a></div>
+    <button class="linkbtn" type="button" data-sair>Sair</button>`;
+  who.querySelectorAll('[data-modo]').forEach(b => b.addEventListener('click', () => ui.busy(b, async () => {
+    const t = b.dataset.modo;
+    if (t !== tipo) await rpc('definir_tipo', { p_tipo: t });
+    location.href = '/app.html#' + PREFIXO[t] + '/';
+  })));
+  who.querySelector('[data-sair]').addEventListener('click', async () => { try { await sb.auth.signOut(); } catch (e) {} location.reload(); });
 }
 function voltarDepois() { try { localStorage.setItem('fs-voltar', location.pathname + location.search + location.hash); } catch (e) {} }
 
