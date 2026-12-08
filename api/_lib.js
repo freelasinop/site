@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 // Helpers compartilhados pelas funções da pasta /api (Vercel Serverless, Node 18+, sem dependências).
 // Arquivos que começam com "_" não viram rota no Vercel.
 
@@ -96,21 +97,47 @@ export async function sbRpc(funcao, params = {}) {
   return corpo;
 }
 
-// Chamada à API do Asaas.
-export async function asaas(caminho, { method = 'GET', body } = {}) {
-  const key = env('ASAAS_API_KEY');
-  const base = env('ASAAS_BASE_URL', 'https://api.asaas.com/v3').replace(/\/+$/, '');
-  const r = await fetch(`${base}${caminho}`, {
-    method,
-    headers: { access_token: key, 'Content-Type': 'application/json', 'User-Agent': 'freelaSinop' },
-    body: body ? JSON.stringify(body) : undefined,
-  });
+// Chamada à API do Mercado Pago (MP_ACCESS_TOKEN = Access Token de produção da aplicação).
+export async function mp(caminho, { method = 'GET', body, idem } = {}) {
+  const token = env('MP_ACCESS_TOKEN');
+  const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+  if (idem) headers['X-Idempotency-Key'] = String(idem);
+  const r = await fetch(`https://api.mercadopago.com${caminho}`, { method, headers, body: body ? JSON.stringify(body) : undefined });
   const corpo = await lerResposta(r);
   if (!r.ok) {
-    const det = corpo && Array.isArray(corpo.errors) && corpo.errors.length ? corpo.errors.map((e) => e.description).join(' ') : mensagemDe(corpo, '');
-    throw new Error(`Asaas recusou a operação${det ? ': ' + det : '.'}`);
+    const det = corpo && Array.isArray(corpo.cause) && corpo.cause.length ? corpo.cause.map((c) => c.description || c.code).join(' ') : mensagemDe(corpo, '');
+    throw new Error(`Mercado Pago recusou a operação${det ? ': ' + det : '.'}`);
   }
   return corpo;
+}
+
+// Confere a assinatura x-signature das notificações do Mercado Pago (HMAC-SHA256 com a "assinatura secreta"
+// da aplicação, guardada em MP_WEBHOOK_SECRET). Modelo: id:<data.id>;request-id:<x-request-id>;ts:<ts>;
+export function assinaturaMPValida(req, dataId) {
+  const segredo = env('MP_WEBHOOK_SECRET');
+  const xs = String(req.headers?.['x-signature'] || '');
+  const reqId = String(req.headers?.['x-request-id'] || '');
+  if (!segredo || !xs) return false;
+  const partes = Object.fromEntries(xs.split(',').map((p) => p.split('=').map((x) => x.trim())).filter((p) => p.length === 2));
+  if (!partes.ts || !partes.v1) return false;
+  let id = String(dataId || '');
+  if (/^[a-z0-9]+$/i.test(id)) id = id.toLowerCase();
+  let manifesto = '';
+  if (id) manifesto += `id:${id};`;
+  if (reqId) manifesto += `request-id:${reqId};`;
+  manifesto += `ts:${partes.ts};`;
+  const esperado = crypto.createHmac('sha256', segredo).update(manifesto).digest('hex');
+  const a = Buffer.from(esperado), b = Buffer.from(String(partes.v1));
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+// Endereço público do site (para notificações e retorno do checkout).
+export const siteUrl = () => env('SITE_URL', 'https://www.freelasinop.com.br').replace(/\/+$/, '');
+
+// Data/hora no formato que o Mercado Pago aceita (yyyy-MM-ddTHH:mm:ss.SSS-04:00), em Sinop.
+export function dataMP(d) {
+  const local = new Date(d.getTime() - 4 * 3600e3);
+  return local.toISOString().replace('Z', '-04:00');
 }
 
 // Data de hoje no fuso de Sinop-MT, no formato AAAA-MM-DD.

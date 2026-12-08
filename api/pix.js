@@ -1,7 +1,8 @@
 // POST /api/pix  { pagamento_id }  com  Authorization: Bearer <access_token do Supabase>
 // Gera (ou reaproveita) a cobrança PIX de um pagamento pendente do contratante logado.
-// Com ASAAS_API_KEY: cobrança automática no Asaas. Sem a chave: PIX manual na chave da dona.
-import { env, json, erro, lerJson, usuarioDoToken, sbSelect, sbUpdate, asaas, hojeSinop, soDigitos, uuidValido } from './_lib.js';
+// Com MP_ACCESS_TOKEN: PIX do Mercado Pago, confirmado sozinho pelo /api/mp-webhook.
+// Sem a chave: PIX manual na chave da dona (a moderação confirma).
+import { env, json, erro, lerJson, usuarioDoToken, sbSelect, sbUpdate, mp, siteUrl, dataMP, soDigitos, uuidValido } from './_lib.js';
 
 export default async function handler(req, res) {
   if (req.method === 'OPTIONS') { res.statusCode = 204; return res.end(); }
@@ -23,7 +24,7 @@ export default async function handler(req, res) {
 
     const valor = Number(pag.valor);
 
-    if (!env('ASAAS_API_KEY')) {
+    if (!env('MP_ACCESS_TOKEN')) {
       const chave = env('PIX_CHAVE_MANUAL');
       if (!chave) return erro(res, 503, 'Pagamento por PIX ainda não configurado. Fale com o freelaSinop pelo WhatsApp.');
       const recebedor = env('PIX_NOME', 'FREELASINOP');
@@ -31,49 +32,48 @@ export default async function handler(req, res) {
       return json(res, 200, { modo: 'manual', chave, recebedor, copia_cola: copiaCola, valor, pagamento_id: pag.id });
     }
 
-    // Já existe cobrança no Asaas para este pagamento: reaproveita.
-    if (pag.asaas_id && pag.pix_copia_cola) {
-      return json(res, 200, { modo: 'asaas', copia_cola: pag.pix_copia_cola, qr_base64: pag.pix_qr_base64, valor });
-    }
-
-    let asaasId = pag.asaas_id;
-    if (!asaasId) {
-      const [c] = await sbSelect('contratantes', `id=eq.${pag.contratante_id}&select=nome,documento,whatsapp`);
-      if (!c) return erro(res, 400, 'Complete o cadastro do contratante antes de pagar.');
-      const doc = soDigitos(c.documento);
-      if (doc.length !== 11 && doc.length !== 14) return erro(res, 400, 'CPF ou CNPJ do cadastro inválido.');
-
-      const busca = await asaas(`/customers?cpfCnpj=${doc}&limit=1`);
-      let clienteId = busca && Array.isArray(busca.data) && busca.data[0] ? busca.data[0].id : null;
-      if (!clienteId) {
-        const novo = await asaas('/customers', {
-          method: 'POST',
-          body: { name: c.nome, cpfCnpj: doc, mobilePhone: soDigitos(c.whatsapp) || undefined, notificationDisabled: true },
-        });
-        clienteId = novo.id;
-      }
-
-      const descricao = pag.tipo === 'plano' ? 'freelaSinop – Plano Mensal' : 'freelaSinop – liberação de contato';
-      const cobranca = await asaas('/payments', {
-        method: 'POST',
-        body: { customer: clienteId, billingType: 'PIX', value: valor, dueDate: hojeSinop(), description: descricao, externalReference: pag.id },
-      });
-      asaasId = cobranca.id;
-      // Grava o id logo, para não duplicar a cobrança se o QR falhar.
-      await sbUpdate('pagamentos', `id=eq.${pag.id}`, { asaas_id: asaasId, metodo: 'asaas' });
-    }
-
-    const qr = await asaas(`/payments/${asaasId}/pixQrCode`);
-    const copiaCola = qr && qr.payload;
-    const qrBase64 = qr && qr.encodedImage;
-    if (!copiaCola) return erro(res, 502, 'O Asaas não devolveu o código PIX. Tente de novo em instantes.');
-
-    await sbUpdate('pagamentos', `id=eq.${pag.id}`, { asaas_id: asaasId, metodo: 'asaas', pix_copia_cola: copiaCola, pix_qr_base64: qrBase64 });
-    return json(res, 200, { modo: 'asaas', copia_cola: copiaCola, qr_base64: qrBase64, valor });
+    const [c] = await sbSelect('contratantes', `id=eq.${pag.contratante_id}&select=nome,documento`);
+    if (!c) return erro(res, 400, 'Complete o cadastro do contratante antes de pagar.');
+    const r = await pixMercadoPago({
+      ref: 'c:' + pag.id, valor, email: user.email, nome: c.nome, documento: c.documento,
+      descricao: pag.tipo === 'plano' ? 'freelaSinop – Plano Mensal' : 'freelaSinop – liberação de contato',
+      anterior: pag.gateway_id ? { id: pag.gateway_id, copia_cola: pag.pix_copia_cola, qr_base64: pag.pix_qr_base64 } : null,
+    });
+    await sbUpdate('pagamentos', `id=eq.${pag.id}`, { gateway_id: r.id, metodo: 'mp', pix_copia_cola: r.copia_cola, pix_qr_base64: r.qr_base64 });
+    return json(res, 200, { modo: 'mp', copia_cola: r.copia_cola, qr_base64: r.qr_base64, valor });
   } catch (e) {
     console.error('api/pix', e);
     return erro(res, 500, e && e.message ? e.message : 'Erro ao gerar o PIX.');
   }
+}
+
+// Cria (ou reaproveita, se ainda estiver valendo) um PIX no Mercado Pago. Vale 24 h.
+// ref vai em external_reference: "c:<pagamento do contratante>" ou "p:<pagamento do profissional>".
+export async function pixMercadoPago({ ref, valor, email, nome, documento, descricao, anterior }) {
+  if (anterior && anterior.id && anterior.copia_cola) {
+    try {
+      const atual = await mp(`/v1/payments/${encodeURIComponent(anterior.id)}`);
+      if (atual && atual.status === 'pending' && (!atual.date_of_expiration || new Date(atual.date_of_expiration) > new Date(Date.now() + 10 * 60e3))) {
+        return { id: String(atual.id), copia_cola: anterior.copia_cola, qr_base64: anterior.qr_base64 };
+      }
+    } catch (e) { /* gera outro */ }
+  }
+  const doc = soDigitos(documento);
+  const payer = { email };
+  if (nome) payer.first_name = String(nome).slice(0, 60);
+  if (doc.length === 11 || doc.length === 14) payer.identification = { type: doc.length === 11 ? 'CPF' : 'CNPJ', number: doc };
+  const cobranca = await mp('/v1/payments', {
+    method: 'POST',
+    idem: ref + ':' + Math.floor(Date.now() / 3600e3), // repetir no mesmo minuto/hora não cria PIX duplicado
+    body: {
+      transaction_amount: Number(Number(valor).toFixed(2)), description: descricao, payment_method_id: 'pix', payer,
+      external_reference: ref, notification_url: siteUrl() + '/api/mp-webhook',
+      date_of_expiration: dataMP(new Date(Date.now() + 24 * 3600e3)),
+    },
+  });
+  const td = cobranca && cobranca.point_of_interaction && cobranca.point_of_interaction.transaction_data;
+  if (!td || !td.qr_code) throw new Error('O Mercado Pago não devolveu o código PIX. Tente de novo em instantes.');
+  return { id: String(cobranca.id), copia_cola: td.qr_code, qr_base64: td.qr_code_base64 || null };
 }
 
 // ---------------------------------------------------------------------
