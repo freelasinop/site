@@ -1593,6 +1593,7 @@ await cenario('Profissionais: anúncio, horário livre, vitrine, avaliação ver
 
   await aba(page, 'Assinatura');
   await tela(page, 'Profissional - assinatura');
+  check(await page.locator('form[data-f] [name=fm][value=cartao]').isDisabled() && await page.locator('form[data-f] [name=fm][value=pix]').isChecked(), 'sem o Mercado Pago ligado: cartão "em breve" e PIX marcado');
   await page.click('form[data-f] button');
   await page.waitForSelector('#modal [data-cc]', { timeout: 8000 });
   check(/^000201/.test(await page.locator('#modal [data-cc]').inputValue()), 'sem Asaas: PIX manual com copia e cola');

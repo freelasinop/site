@@ -119,7 +119,7 @@ async function rota(req, res) {
     res.writeHead(200, { 'Content-Type': a.tipo }); return res.end(a.dados);
   }
 
-  // ---------- /api/pix (modo manual, como na produção sem ASAAS_API_KEY) ----------
+  // ---------- /api/pix (modo manual, como na produção sem MP_ACCESS_TOKEN) ----------
   if (p === '/api/pix') {
     if (req.method !== 'POST') return json(res, 405, { erro: 'Use o método POST.' });
     const { pagamento_id } = await corpoJson(req), uid = uidDe(req);
@@ -134,16 +134,16 @@ async function rota(req, res) {
     return json(res, 200, { modo: 'manual', chave: PIX_CHAVE, recebedor: 'FREELASINOP', copia_cola, valor, pagamento_id: pag.id });
   }
 
-  // ---------- /api/profissional-assinar (modo manual: sem ASAAS_API_KEY) ----------
+  // ---------- /api/profissional-assinar (modo manual: sem MP_ACCESS_TOKEN) ----------
   if (p === '/api/profissional-assinar') {
     if (req.method !== 'POST') return json(res, 405, { erro: 'Use o método POST.' });
     const corpo = await corpoJson(req), uid = uidDe(req);
     if (!uid) return json(res, 401, { erro: 'Sessão expirada. Entre novamente.' });
     const pr = await q1(`select to_jsonb(p) from public.profissionais p where id = ${lit(uid)}`);
     if (!pr) return json(res, 400, { erro: 'Salve o seu anúncio antes de assinar.' });
-    if (corpo.acao === 'assinar') return json(res, 200, { modo: 'manual' });
+    if (corpo.acao === 'assinar') return json(res, 503, { erro: 'O pagamento no cartão ainda não está disponível. Por enquanto, pague pelo PIX.' });
     if (corpo.acao === 'cancelar') return json(res, 200, { ok: true });
-    if (corpo.acao === 'pix_manual') {
+    if (corpo.acao === 'pix_manual' || corpo.acao === 'pix') {
       const g = await q1(`select to_jsonb(g) from public.prof_pagamentos g where id = ${lit(corpo.pagamento_id)}`);
       if (!g || g.profissional_id !== uid) return json(res, 404, { erro: 'Pagamento não encontrado.' });
       const valor = Number(g.valor);
