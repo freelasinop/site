@@ -262,7 +262,7 @@ export function limparErrosAoDigitar() {
 
 // Campo "Tem cupom de desconto?" (fechado por padrão) nas telas de PIX. aplicar(codigo) chama a RPC e redesenha.
 export function campoCupom() {
-  return `<details class="cupom" data-cupom><summary>Tem cupom de desconto?</summary>
+  return `<details class="cupom" data-cupom><summary>🏷️ Tem cupom de desconto? Toque aqui</summary>
     <div class="cupom-l"><input data-cupcod maxlength="20" placeholder="Código do cupom" autocomplete="off" autocapitalize="characters" aria-label="Código do cupom">
     <button type="button" class="btn ghost" data-cupok>Aplicar</button></div></details>`;
 }

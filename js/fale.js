@@ -44,10 +44,16 @@ f.addEventListener('submit', async e => {
     }
     f.hidden = true;
     ok.hidden = false;
-    ok.textContent = `Mensagem enviada, ${nome.split(' ')[0]}! A equipe do freelaSinop vai ler e responder pelo telefone${mail ? ' ou e-mail' : ''} que você informou.`;
-    ok.scrollIntoView({ block: 'center' });
+    ok.textContent = `Mensagem enviada, ${nome.split(' ')[0]}! A equipe do freelaSinop vai responder pelo telefone${mail ? ' ou e-mail' : ''} que você informou. Voltando para a página inicial…`;
+    scrollTo({ top: 0, behavior: 'smooth' });
+    // volta para onde a pessoa estava no site (ou para o início)
+    let volta = '/';
+    try { const r = document.referrer && new URL(document.referrer); if (r && r.origin === location.origin && !r.pathname.startsWith('/fale-conosco')) volta = r.pathname + r.search + r.hash; } catch (e) { /* início */ }
+    setTimeout(() => { location.href = volta; }, 3500);
   } catch (er) {
     err.textContent = er.message;
     btn.disabled = false; btn.textContent = 'Enviar mensagem';
   }
 });
+
+document.documentElement.dataset.pronto = '1';
