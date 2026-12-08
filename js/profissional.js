@@ -100,7 +100,11 @@ function vAnuncio(root, ctx, a, sv) {
     <fieldset><legend>Serviços que você faz (escolha até 3)</legend>
       ${grupos.map(g => `<p class="mut small" style="margin:8px 0 4px"><b>${u.esc(g)}</b></p><div class="chips">${sv.filter(s => s.grupo === g).map(s =>
         `<button type="button" class="chip pick${marcados.has(s.id) ? ' on' : ''}" data-sv="${u.esc(s.id)}" aria-pressed="${marcados.has(s.id)}">${u.esc(s.nome)}${s.exige_doc ? ' 📄' : ''}</button>`).join('')}</div>`).join('')}
-      <p class="mut small" style="margin:8px 0 0">📄 = precisa de documento conferido pela moderação para aparecer. ${a.existe ? `<button type="button" class="linkbtn" data-naoachei>Não achei meu serviço</button>` : 'Não achou o seu? Salve com o mais parecido e depois peça a inclusão.'}</p>
+      <div data-outro ${marcados.has('outros') ? '' : 'hidden'}>
+        <label>Qual é o seu serviço?<input name="outro" maxlength="60" value="${u.esc(a.servico_outro || '')}" placeholder="Ex.: Afiação de facas e tesouras"></label>
+        <p class="mut small" style="margin:-6px 0 0">${a.servico_outro && a.servico_outro_ok ? '✔ Liberado pela moderação.' : a.servico_outro ? '⏳ Aguardando a moderação liberar (até 72 h). Os outros serviços já aparecem.' : 'A moderação confere antes de aparecer no anúncio. Saúde, segurança armada, transporte de passageiros, empréstimos e atividades ilegais não são aceitos.'}</p>
+      </div>
+      <p class="mut small" style="margin:8px 0 0">📄 = precisa de documento conferido pela moderação para aparecer. Não achou o seu? Marque "Outro serviço (digite qual)".</p>
     </fieldset>
     <label>Sobre o seu trabalho<textarea name="descricao" rows="3" maxlength="300" placeholder="Ex.: Reboco, contrapiso, muro e pequenas reformas. 10 anos de experiência. Orçamento sem compromisso.">${u.esc(a.descricao || '')}</textarea><span class="mut small" data-cont></span></label>
     <fieldset><legend>Onde você atende</legend>
@@ -173,6 +177,7 @@ function vAnuncio(root, ctx, a, sv) {
       else if (marcados.size >= 3) { u.toast('Escolha no máximo 3 serviços.'); return; }
       else marcados.add(id);
       b.classList.toggle('on', marcados.has(id)); b.setAttribute('aria-pressed', marcados.has(id));
+      if (id === 'outros') { root.querySelector('[data-outro]').hidden = !marcados.has('outros'); if (marcados.has('outros')) f.outro.focus(); }
       return;
     }
     if (e.target.closest('[data-badd]')) return addBairro();
@@ -183,7 +188,6 @@ function vAnuncio(root, ctx, a, sv) {
       minhaPosicao().then(p => { lat = p.lat; lng = p.lng; tx.textContent = 'Base marcada. Salve o anúncio para valer.'; }).catch(er => { tx.textContent = er.message; });
       return;
     }
-    if (e.target.closest('[data-naoachei]')) return naoAchei(ctx);
     const dd = e.target.closest('[data-doc]');
     if (dd) {
       const sid = dd.dataset.doc, inp = root.querySelector(`[data-docf="${CSS.escape(sid)}"]`), fs = [...(inp.files || [])];
@@ -207,6 +211,7 @@ function vAnuncio(root, ctx, a, sv) {
     if (!/^[1-9]{2}9\d{8}$/.test(zap)) E.push('WhatsApp inválido: use DDD + 9 dígitos.');
     if (!manterDoc && !(u.cpfOk(doc) || u.cnpjOk(doc))) E.push('CPF ou CNPJ inválido.');
     if (!marcados.size) E.push('Escolha pelo menos 1 serviço.');
+    if (marcados.has('outros') && f.outro.value.trim().length < 3) E.push('Digite qual é o outro serviço.');
     if (!f.toda.checked && !bairros.length) E.push('Inclua os bairros que você atende ou marque "Toda Sinop".');
     if (novo && !f.lgpd.checked) E.push('É preciso aceitar os termos de uso e a política de privacidade.');
     if (E.length) { err.innerHTML = E.map(u.esc).join('<br>'); return; }
@@ -219,7 +224,7 @@ function vAnuncio(root, ctx, a, sv) {
         for (const x of fotos) fotosPaths.push(typeof x === 'string' ? x : await upload('fotos', x));
         const r = await ctx.rpc('salvar_profissional', { p: {
           nome: f.nome.value.trim(), foto_path, whatsapp: zap, documento: manterDoc ? '__manter__' : doc,
-          servicos: [...marcados], descricao: f.descricao.value.trim(), toda_sinop: f.toda.checked, bairros,
+          servicos: [...marcados], servico_outro: marcados.has('outros') ? f.outro.value.trim() : null, descricao: f.descricao.value.trim(), toda_sinop: f.toda.checked, bairros,
           lat, lng, preco_a_partir: f.preco.value ? Number(f.preco.value) : null, fotos: fotosPaths,
           fim_de_semana: f.fds.checked, urgencia: f.urg.checked, lgpd: novo ? f.lgpd.checked : undefined } });
         if (novo) {
@@ -229,18 +234,6 @@ function vAnuncio(root, ctx, a, sv) {
       } catch (er) { err.textContent = er.message; }
     });
   };
-}
-
-function naoAchei(ctx) {
-  const u = ctx.ui;
-  const box = u.openModal(`<h3>Não achei meu serviço</h3><p class="mut">Conte qual é. A moderação avalia e, se for permitido, inclui na lista. Serviços de saúde, segurança armada, transporte de passageiros, empréstimos e qualquer atividade ilegal não são aceitos.</p>
-    <label class="lbl">Serviço<input id="ns" maxlength="200"></label><p class="err" id="nse"></p>
-    <div class="mact"><button class="btn ghost" data-close>Voltar</button><button class="btn" id="nsok">Enviar</button></div>`);
-  box.querySelector('[data-close]').onclick = () => u.closeModal();
-  box.querySelector('#nsok').onclick = e => u.busy(e.currentTarget, async () => {
-    try { await ctx.rpc('pedir_servico_novo', { p_texto: box.querySelector('#ns').value }); u.closeModal(); u.toast('Pedido enviado para a moderação.'); }
-    catch (er) { box.querySelector('#nse').textContent = er.message; }
-  });
 }
 
 /* ---------------- Horários livres ---------------- */

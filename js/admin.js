@@ -203,8 +203,8 @@ async function acao(e, root, ctx, rota) {
   }
   if (['pdoc', 'pden', 'pped'].includes(t.dataset.act)) {
     const sim = t.dataset.sim === '1', act = t.dataset.act;
-    const tit = act === 'pdoc' ? (sim ? 'Aprovar documento?' : 'Recusar documento?') : act === 'pden' ? (sim ? 'Denúncia procedente?' : 'Denúncia improcedente?') : (sim ? 'Marcar como incluído?' : 'Recusar pedido?');
-    const txt = act === 'pden' && sim ? (t.dataset.av ? 'A avaliação sai do ar.' : 'O anúncio é suspenso (some da vitrine).') : act === 'pdoc' && sim ? 'O selo ou serviço passa a aparecer no anúncio.' : act === 'pped' && sim ? 'Lembre de incluir o serviço na lista (tabela servicos) pelo SQL.' : 'Nada muda no anúncio.';
+    const tit = act === 'pdoc' ? (sim ? 'Aprovar documento?' : 'Recusar documento?') : act === 'pden' ? (sim ? 'Denúncia procedente?' : 'Denúncia improcedente?') : (sim ? (t.dataset.outro ? 'Liberar este serviço?' : 'Marcar como incluído?') : 'Recusar pedido?');
+    const txt = act === 'pden' && sim ? (t.dataset.av ? 'A avaliação sai do ar.' : 'O anúncio é suspenso (some da vitrine).') : act === 'pdoc' && sim ? 'O selo ou serviço passa a aparecer no anúncio.' : act === 'pped' && sim ? (t.dataset.outro ? 'O serviço digitado passa a aparecer no anúncio. Libere só se for permitido (nada de saúde, segurança armada, transporte de passageiros, empréstimo ou atividade ilegal).' : 'Lembre de incluir o serviço na lista (tabela servicos) pelo SQL.') : act === 'pped' ? 'O serviço digitado não aparece no anúncio.' : 'Nada muda no anúncio.';
     const box = u.openModal(`<h3>${u.esc(tit)}</h3><p>${u.esc(txt)}</p>${act !== 'pped' ? '<label class="lbl">Observação (o profissional vê)<textarea data-obs rows="2" maxlength="500"></textarea></label>' : ''}
       <div class="brow"><button class="btn ghost" data-x>Voltar</button><button class="btn" data-ok>Confirmar</button></div>`);
     box.querySelector('[data-x]').onclick = () => u.closeModal();
@@ -251,9 +251,9 @@ async function vProfissionais(root, ctx, topo) {
     <p class="note"><b>${u.esc(x.motivo)}</b>${x.texto ? ': ' + u.esc(x.texto) : ''}</p>
     ${x.avaliacao ? `<div class="small">Avaliação de ${u.esc(x.avaliacao.nome_cliente)} (${x.avaliacao.origem === 'verificado' ? 'cliente verificado' : 'indicado pelo profissional'}), nota ${u.esc(String(x.avaliacao.nota).replace('.', ','))}: ${u.esc(x.avaliacao.comentario || 'sem comentário')}</div>` : ''}
     <div class="brow"><button class="btn" data-act="pden" data-sim="1" data-av="${x.avaliacao ? 1 : ''}" data-id="${u.esc(x.id)}">Procedente</button><button class="btn ghost" data-act="pden" data-sim="0" data-id="${u.esc(x.id)}">Improcedente</button></div></div>`).join('') : '<p class="mut">Nenhuma.</p>'}
-  <h2>Pedidos de novo serviço ${peds.length ? `(${peds.length})` : ''}</h2>
+  <h2>"Outro serviço" para liberar ${peds.length ? `(${peds.length})` : ''}</h2>
   ${peds.length ? peds.map(x => `<div class="item"><b>${u.esc(x.texto)}</b><span class="mut small">${u.esc(x.nome)} · ${u.esc(dataHora(x.created_at))}</span>
-    <div class="brow"><button class="btn" data-act="pped" data-sim="1" data-id="${u.esc(x.id)}">Incluído</button><button class="btn ghost" data-act="pped" data-sim="0" data-id="${u.esc(x.id)}">Recusar</button></div></div>`).join('') : '<p class="mut">Nenhum.</p>'}`;
+    <div class="brow"><button class="btn" data-act="pped" data-sim="1" data-outro="${x.outro ? 1 : ''}" data-id="${u.esc(x.id)}">${x.outro ? 'Liberar' : 'Incluído'}</button><button class="btn ghost" data-act="pped" data-sim="0" data-id="${u.esc(x.id)}">Recusar</button></div></div>`).join('') : '<p class="mut">Nenhum.</p>'}`;
   for (const el of root.querySelectorAll('[data-provas]')) {
     const paths = JSON.parse(el.dataset.provas || '[]');
     const links = await Promise.all(paths.map(async (p, i) => {

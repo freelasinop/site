@@ -3,6 +3,10 @@
 export const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const brl = n => Number(n || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 export const digits = s => String(s ?? '').replace(/\D/g, '');
+// Mesma regra do banco (_tem_contato): mini currículo sem telefone, e-mail, rede social ou link.
+export const temContato = t => { t = String(t ?? '');
+  return /(\d[\s.()\/-]*){8,}\d/.test(t) || /@|https?:\/\/|www\.|\.com/i.test(t)
+    || /(^|[^a-zà-ú])(whatsapp|whatsap|watsapp|watsap|whats|wats|wpp|zap|zapzap|insta|instagram|facebook|telegram|tiktok)(?![a-zà-ú])/i.test(t); };
 export const words = t => (String(t ?? '').trim().match(/\S+/g) || []).length;
 
 // ---------- mensagens de erro: nunca mostrar inglês para o usuário ----------

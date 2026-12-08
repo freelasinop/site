@@ -22,7 +22,9 @@ const diaTxt = ts => {
   if (d.toDateString() === am.toDateString()) return 'Amanhã';
   return d.toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' }).replace('.', '');
 };
-const nomeSv = id => ui.nomeServico(servicos, id);
+const nomeSv = id => id === 'outros' ? 'Outros serviços' : ui.nomeServico(servicos, id);
+// nomes dos serviços de um anúncio; "outros" vira o que a pessoa digitou (já liberado pela moderação)
+const svDe = p => (p.servicos || []).map(id => id === 'outros' && p.servico_outro ? p.servico_outro : nomeSv(id));
 const notaTxt = r => r && r.n ? `<span class="nota"><b>★ ${ui.notaBr(r.ajustada)}</b> <span class="mut small">(${r.n} ${r.n === 1 ? 'avaliação' : 'avaliações'})</span></span>` : '<span class="mut small">Sem avaliações ainda</span>';
 
 // Logado: mesmos botões do app (Trabalhar, Contratar, Anunciar) com "Buscar" marcado.
@@ -82,7 +84,7 @@ async function lista() {
   const grupos = [...new Set(servicos.map(s => s.grupo))];
   view.innerHTML = `<div class="vhero"><h1>Profissionais em Sinop</h1><p>Notas de quem realmente contratou, selo de pontualidade e contato direto no WhatsApp.</p></div>
   <div data-avaliar></div>
-  <label class="lbl">Qual serviço você precisa?<select data-sv><option value="">Todos os serviços</option>${grupos.map(g => `<optgroup label="${ui.esc(g)}">${servicos.filter(s => s.grupo === g).map(s => `<option value="${ui.esc(s.id)}" ${estado.servico === s.id ? 'selected' : ''}>${ui.esc(s.nome)}${s.n ? ` (${s.n})` : ''}</option>`).join('')}</optgroup>`).join('')}</select></label>
+  <label class="lbl">Qual serviço você precisa?<select data-sv><option value="">Todos os serviços</option>${grupos.map(g => `<optgroup label="${ui.esc(g)}">${servicos.filter(s => s.grupo === g).map(s => `<option value="${ui.esc(s.id)}" ${estado.servico === s.id ? 'selected' : ''}>${ui.esc(nomeSv(s.id))}${s.n ? ` (${s.n})` : ''}</option>`).join('')}</optgroup>`).join('')}</select></label>
   <div class="row2" style="margin-top:8px"><label class="lbl">Bairro<input data-bairro list="dl-b" value="${ui.esc(estado.bairro || '')}" placeholder="Toda Sinop"><datalist id="dl-b">${BAIRROS.map(b => `<option value="${ui.esc(b)}">`).join('')}</datalist></label>
     <div style="display:grid;align-content:end"><button type="button" class="btn ghost" data-perto>${pos ? '📍 Perto de mim ✓' : '📍 Perto de mim'}</button></div></div>
   <div class="chips" style="margin:10px 0">${FILTROS.map(([k, t]) => `<button type="button" class="chip pick${estado.filtros.has(k) ? ' on' : ''}" data-fl="${k}" aria-pressed="${estado.filtros.has(k)}">${t}</button>`).join('')}</div>
@@ -140,7 +142,7 @@ function cardProf(p) {
   const hor = (p.horarios || [])[0];
   return `<article class="item pcard">
     <a class="pct" href="/p/${encodeURIComponent(p.slug)}">${ui.avatar(p.nome, fotoUrl(p.foto_path), 64)}
-      <span class="pci"><b class="pn">${ui.esc(p.nome)}</b>${notaTxt(r)}<span class="mut small">${(p.servicos || []).map(nomeSv).map(ui.esc).join(' · ')}</span></span></a>
+      <span class="pci"><b class="pn">${ui.esc(p.nome)}</b>${notaTxt(r)}<span class="mut small">${svDe(p).map(ui.esc).join(' · ')}</span></span></a>
     ${(r.selos || []).length ? `<div class="chips">${ui.selosHtml(r.selos)}</div>` : ''}
     <div class="mut small">${ui.esc(onde)}${p.dist_km != null ? ` · ${String(p.dist_km).replace('.', ',')} km` : ''}${p.preco_a_partir ? ` · a partir de ${ui.brl(p.preco_a_partir)}` : ''}${p.urgencia ? ' · atende urgência' : ''}${p.fim_de_semana ? ' · fim de semana' : ''}</div>
     ${r.pontual_pct != null && r.n >= 3 ? `<div class="small">⏰ ${r.pontual_pct}% chegou no horário${r.recontrata_pct != null ? ` · 👍 ${r.recontrata_pct}% contrataria de novo` : ''}</div>` : ''}
@@ -169,13 +171,13 @@ async function perfil(slug) {
   try { p = await rpc('perfil_profissional', { p_slug: slug }); }
   catch (e) { view.innerHTML = ui.empty(`<b>${ui.esc(ui.traduzErro(e))}</b><a class="btn" href="/profissionais">Ver outros profissionais</a>`); return; }
   const r = p.reputacao || {}, avs = p.avaliacoes || [];
-  document.title = `${p.nome} – ${(p.servicos || []).map(nomeSv).join(', ')} em Sinop | freelaSinop`;
+  document.title = `${p.nome} – ${svDe(p).join(', ')} em Sinop | freelaSinop`;
   canonical('/p/' + encodeURIComponent(p.slug || slug));
   const onde = p.toda_sinop ? 'Atende toda Sinop' : 'Atende: ' + (p.bairros || []).join(', ');
   view.innerHTML = `<p><a href="/profissionais" class="mut small">‹ Todos os profissionais</a></p>
   ${p.meu && !p.visivel ? '<p class="note warn">Seu anúncio está fora do ar: só você está vendo esta página.</p>' : ''}
   <div class="phead">${ui.avatar(p.nome, fotoUrl(p.foto_path), 84)}<div><h1 style="margin:0">${ui.esc(p.nome)}</h1>
-    <div class="mut">${(p.servicos || []).map(nomeSv).map(ui.esc).join(' · ')}</div>${notaTxt(r)}</div></div>
+    <div class="mut">${svDe(p).map(ui.esc).join(' · ')}</div>${notaTxt(r)}</div></div>
   ${(r.selos || []).length ? `<div class="chips" style="margin-bottom:10px">${ui.selosHtml(r.selos)}</div>` : ''}
   <div class="brow" style="margin-bottom:12px"><button class="btn wa" type="button" data-wa>Chamar no WhatsApp</button><button class="btn ghost" type="button" data-share>Compartilhar</button></div>
   ${r.n ? `<div class="stats">${st(ui.notaBr(r.ajustada), 'nota')}${st(r.pontual_pct != null ? r.pontual_pct + '%' : '–', 'no horário')}${st(r.recontrata_pct != null ? r.recontrata_pct + '%' : '–', 'contrataria de novo')}${st(r.preco_pct != null ? r.preco_pct + '%' : '–', 'cumpriu o preço')}</div>` : ''}

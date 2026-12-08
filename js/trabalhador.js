@@ -346,7 +346,10 @@ const ACT = {
 // ---------------- MEU CADASTRO ----------------
 async function perfil(root, ctx) {
   const { ui, rpc } = ctx;
-  const d = ctx.perfil.dados || {}, novo = !ctx.perfil.dados, sit = situacao(ctx.perfil.dados);
+  const novo = !ctx.perfil.dados, sit = situacao(ctx.perfil.dados);
+  let d = ctx.perfil.dados || {}, sug = null;
+  // já tem cadastro como profissional ou contratante: traz nome, WhatsApp, CPF e foto para não digitar de novo
+  if (novo) { try { sug = await rpc('sugestao_trabalhador'); } catch (e) { sug = null; } if (sug) d = { ...sug }; }
   let fotoNova = null;
   const foto = fotoUrl(d.foto_path);
   root.innerHTML = `${novo ? '<div class="note" style="margin-bottom:12px">Complete seu cadastro para ver as vagas. CPF e endereço nunca aparecem para quem contrata.</div>' : ''}
@@ -354,6 +357,7 @@ async function perfil(root, ctx) {
     ${novo ? '' : `<span class="mut">${ui.stars(d.nota)} ${Number(d.nota || 5).toFixed(1).replace('.', ',')} · ${ui.esc(sit.txt)}</span>`}</div></div>
   ${novo ? '' : `<div class="stats"><div class="stat"><b>${Number(d.presencas || 0)}</b><span>diárias</span></div><div class="stat"><b>${Number(d.faltas || 0)}</b><span>faltas</span></div><div class="stat"><b>${Number(d.strikes || 0)}</b><span>ocorrências</span></div><div class="stat"><b>${Number(d.n_avaliacoes || 0)}</b><span>avaliações</span></div></div>`}
   <form id="fTrab" class="form" novalidate>
+    ${sug ? `<p class="note" style="margin:0">Trouxemos ${['nome', 'whatsapp', 'cpf', 'foto_path'].filter(k => sug[k]).map(k => ({ nome: 'nome', whatsapp: 'WhatsApp', cpf: 'CPF', foto_path: 'foto' })[k]).join(', ')} do seu outro cadastro. Confira e complete o resto.</p>` : ''}
     <label>Foto do rosto (obrigatória)<input type="file" id="tf" accept="image/*"></label>
     <label>Nome completo<input id="tn" value="${ui.esc(d.nome || '')}" autocomplete="name"></label>
     <div class="row2"><label>Data de nascimento<input id="tb" type="date" value="${ui.esc(String(d.nascimento || '').slice(0, 10))}"></label><label>Idade<input id="ta" value="${d.nascimento ? ui.idade(d.nascimento) + ' anos' : ''}" disabled></label></div>
@@ -362,7 +366,7 @@ async function perfil(root, ctx) {
     <div class="row3"><label>Rua<input id="tr" value="${ui.esc(d.rua || '')}" autocomplete="address-line1"></label><label>Nº<input id="tnum" value="${ui.esc(d.numero || '')}"></label></div>
     <div class="row2"><label>Bairro<input id="tbai" value="${ui.esc(d.bairro || '')}"></label><label>Complemento<input id="tcomp" value="${ui.esc(d.complemento || '')}"></label></div>
     <p class="mut small" style="margin:-4px 0 0">Quem contrata vê só seu primeiro nome, idade, bairro e a apresentação. Nome completo e WhatsApp só depois de liberar o contato. CPF e endereço nunca.</p>
-    <label>Mini apresentação: onde você já trabalhou e o que sabe fazer<textarea id="tp" rows="5">${ui.esc(d.apresentacao || '')}</textarea><span class="mut small" id="tpc"></span></label>
+    <label>Mini apresentação: onde você já trabalhou e o que sabe fazer<textarea id="tp" rows="5" placeholder="Ex.: Trabalhei 2 anos como garçom em buffet e sei montar mesa e servir. Não coloque telefone nem redes sociais.">${ui.esc(d.apresentacao || '')}</textarea><span class="mut small" id="tpc"></span></label>
     <label class="ck"><input type="checkbox" id="tl" ${d.lgpd_aceite_em ? 'checked' : ''}> <span>Li e aceito os <a href="/legal/termos.html" target="_blank" rel="noopener">termos de uso</a> e a <a href="/legal/privacidade.html" target="_blank" rel="noopener">política de privacidade</a> (LGPD).</span></label>
     <p class="err" id="terr"></p><button class="btn full" id="tsave">Salvar cadastro</button></form>`;
 
@@ -394,6 +398,7 @@ async function perfil(root, ctx) {
     ['tr', 'tnum', 'tbai', 'tcid'].forEach(i => { if (!g(i)) bad.add(i); });
     if (['tr', 'tnum', 'tbai', 'tcid'].some(i => bad.has(i))) E.push('Preencha o endereço (rua, número, bairro e cidade).');
     const nw = ui.words(g('tp')); if (nw < 10 || nw > 200) { E.push(`Apresentação: entre 10 e 200 palavras (agora: ${nw}).`); bad.add('tp'); }
+    if (ui.temContato(g('tp'))) { E.push('Tire da apresentação telefone, WhatsApp, e-mail, redes sociais e links. Quem contrata recebe seu WhatsApp quando liberar o contato.'); bad.add('tp'); }
     if (!$('#tl').checked) E.push('É preciso aceitar os termos e a política de privacidade.');
     root.querySelectorAll('#fTrab input,#fTrab textarea').forEach(i => i.setAttribute('aria-invalid', bad.has(i.id)));
     if (E.length) { $('#terr').innerHTML = E.map(ui.esc).join('<br>'); return; }
