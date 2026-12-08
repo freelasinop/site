@@ -1,0 +1,10 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /app.html
+Disallow: /app$
+Disallow: /PROTOTIPO.html
+Disallow: /tests/
+Disallow: /supabase/
+
+Sitemap: https://www.freelasinop.com.br/sitemap.xml

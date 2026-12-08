@@ -44,6 +44,10 @@
   ],
   "rewrites": [
     {
+      "source": "/sitemap.xml",
+      "destination": "/api/sitemap"
+    },
+    {
       "source": "/p/:slug",
       "destination": "/profissionais"
     },

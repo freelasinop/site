@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="robots" content="noindex,nofollow"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>freelaSinop – protótipo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;500;600;800&family=Nunito:wght@900&display=swap" rel="stylesheet">
+<style>
+/* VOICE: local, próximo, direto (brandbook freelaSinop)
+IDEA: anúncio "Vaga freela" do brandbook virando cartão que se desliza
+PICTURE: o próprio app funcionando – pilha de cartões azul-petróleo
+COLOUR and TYPE: azul-petróleo #003F4B, laranja #FF7900, branco, cinza claro #F1F5F4; Aptos (Noto Sans de reserva)
+LAYOUT: app à esquerda, regras da plataforma ao lado; no celular empilha */
+:root{color-scheme:light dark;--bg:light-dark(#F1F5F4,#001f25);--card:light-dark(#ffffff,#002a32);--ink:light-dark(#0b2f37,#eaf3f3);--brand:light-dark(#003F4B,#eaf3f3);--mut:light-dark(#4f6568,#9fb6b8);--pan:light-dark(#F1F5F4,#04363f);--line:light-dark(#d3dedd,#0f4a54);--acc:#FF7900;--on:#003F4B;--pet:#003F4B;--ok:light-dark(#1d7437,#62d488);--bad:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Aptos,'Noto Sans',system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:1180px;margin:0 auto;padding:20px max(4vw,12px) 48px;display:grid;gap:32px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:980px){.wrap{grid-template-columns:minmax(0,520px) minmax(0,1fr);align-items:start}.side{position:sticky;top:20px}}
+.app{background:var(--card);border:1px solid var(--line);border-radius:22px;overflow:hidden;box-shadow:0 24px 60px -30px rgba(0,0,0,.35)}
+.hdr{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 16px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:8px;font:900 26px/1 Nunito,'Aptos Display',sans-serif;letter-spacing:-.02em;color:var(--brand)}.brand span{color:var(--acc)}.brand svg{flex:none}
+.seg{display:flex;background:var(--pan);border-radius:12px;padding:3px}
+.seg button{border:0;background:none;font:600 14px Aptos,'Noto Sans',sans-serif;padding:0 12px;border-radius:9px;color:var(--mut);min-height:40px;cursor:pointer}
+.seg button.on{background:var(--card);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.18)}
+#tabs{display:flex;gap:2px;padding:0 10px;border-bottom:1px solid var(--line);overflow-x:auto}
+#tabs button{border:0;background:none;padding:0 12px;min-height:46px;font:600 14px Aptos,'Noto Sans',sans-serif;color:var(--mut);border-bottom:3px solid transparent;cursor:pointer;white-space:nowrap;display:flex;gap:6px;align-items:center}
+#tabs button.on{color:var(--ink);border-color:var(--acc)}
+.bdg{background:var(--acc);color:var(--on);font-weight:600;border-radius:99px;font-size:12px;padding:0 7px;line-height:20px}
+#view{padding:16px;min-height:620px}
+h2{font:800 20px/1.15 'Aptos Display','Noto Sans',sans-serif;margin:6px 0 10px}h3{font:800 20px/1.15 'Aptos Display','Noto Sans',sans-serif;margin:0}
+.mut{color:var(--mut);font-size:14px}.small{font-size:13px}
+.days{display:flex;gap:6px;overflow-x:auto;padding-bottom:6px;scroll-snap-type:x proximity}
+.day{flex:none;scroll-snap-align:start;width:60px;min-height:60px;border:1.5px solid var(--line);background:var(--card);border-radius:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer;color:var(--ink);font:inherit;padding:4px}
+.day small{font-size:13px;color:var(--mut);text-transform:capitalize;line-height:1.1}.day b{font-size:15px}.day i{font-size:13px;font-style:normal;line-height:1}
+.day.on{background:var(--pet);color:#fff;border-color:var(--pet)}.day.on small{color:inherit;opacity:.75}
+.day[disabled]{opacity:.45;cursor:not-allowed}
+.deck{position:relative;height:480px;margin:10px 0 14px}
+.vc{position:absolute;inset:0;background:var(--pet);color:#fff;border:1px solid var(--pet);border-radius:18px;padding:18px;display:flex;flex-direction:column;gap:10px;box-shadow:0 14px 30px -16px rgba(0,0,0,.4);touch-action:pan-y;user-select:none;overflow:hidden}
+.vc.back{transform:translateY(12px) scale(.95);opacity:.55;pointer-events:none}
+.vc .mut,.vc .kv dt,.vc .info,.vc .price small{color:rgba(255,255,255,.75)}.vc .logo{background:rgba(255,255,255,.12)}.vc .chip{background:transparent;color:#fff;border-color:rgba(255,255,255,.35)}.vc .chip.hit{background:var(--acc);color:var(--on);border-color:var(--acc)}.vc .chip.soft{background:rgba(255,255,255,.12);border-color:transparent}.kick{font-weight:800;color:var(--acc);font-size:15px}.pf{font-size:13px;color:rgba(255,255,255,.85)}
+.vc.top{cursor:grab;transition:transform .25s ease}
+.stamp{position:absolute;top:22px;font:800 22px 'Aptos Display','Noto Sans',sans-serif;border:3px solid;padding:2px 10px;border-radius:8px;pointer-events:none}
+.s-yes{right:18px;color:#6fe39a;transform:rotate(12deg);opacity:var(--y,0)}.s-no{left:18px;color:#ffb4ab;transform:rotate(-12deg);opacity:var(--n,0)}
+.vtop{display:flex;gap:10px;align-items:center}.vtop>div{display:grid}
+.logo{width:44px;height:44px;border-radius:11px;background:var(--pan);display:grid;place-items:center;font:800 15px 'Aptos Display','Noto Sans',sans-serif;flex:none}
+.vc h3{font-size:28px;line-height:1.05;margin-top:4px}
+.price{font:800 36px/1 'Aptos Display','Noto Sans',sans-serif;color:var(--acc);white-space:nowrap}.price small{font:500 14px Aptos,'Noto Sans',sans-serif;color:var(--mut);margin-left:4px}
+.price.sm{font-size:20px}
+.kv{display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px 12px;margin:0;font-size:14px}.kv dt{color:var(--mut)}.kv dd{margin:0}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{font:500 13px Aptos,'Noto Sans',sans-serif;padding:4px 10px;border-radius:99px;border:1px solid var(--line);white-space:nowrap;background:var(--card);color:var(--ink)}
+.chip.hit{background:var(--acc);color:var(--on);border-color:var(--acc)}.chip.soft{background:var(--pan);border-color:transparent}
+button.chip{min-height:36px;cursor:pointer}.pick.on{background:var(--pet);color:#fff;border-color:var(--pet)}
+.info{font-size:14px;color:var(--mut);margin:0;overflow:auto;flex:1}
+.acts{display:flex;justify-content:center;align-items:center;gap:24px}
+.ra{width:64px;height:64px;border-radius:50%;border:1.5px solid var(--line);background:var(--card);display:grid;place-items:center;cursor:pointer;color:var(--bad)}
+.ra.yes{background:var(--acc);color:var(--on);border-color:var(--acc);width:76px;height:76px}
+.empty{text-align:center;padding:48px 16px;color:var(--mut);border:1.5px dashed var(--line);border-radius:18px;display:grid;gap:12px;justify-items:center;margin:10px 0}
+.item{border:1px solid var(--line);border-radius:14px;padding:14px;display:grid;gap:8px;margin-bottom:10px}
+.ih{display:flex;justify-content:space-between;gap:8px;align-items:start}
+.tag{font-size:13px;font-weight:600;padding:2px 8px;border-radius:6px;background:var(--pan);white-space:nowrap}
+.t-liberada,.t-falta,.t-enviada-e{background:var(--acc);color:var(--on)}.t-confirmada,.t-concluida{color:var(--ok)}.t-contestada{color:var(--bad)}
+.note{font-size:14px;background:var(--pan);border-radius:10px;padding:10px 12px;margin:0}
+.btn{min-height:44px;padding:0 16px;border-radius:11px;border:1.5px solid var(--acc);background:var(--acc);color:var(--on);font:600 15px Aptos,'Noto Sans',sans-serif;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;text-align:center}
+.btn.ghost{background:transparent;color:var(--ink);border-color:var(--line)}.btn.dark{background:var(--pet);color:#fff;border-color:var(--pet)}
+.btn.full{width:100%}.brow{display:flex;gap:8px;flex-wrap:wrap}.brow .btn{flex:1 1 140px}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.form{display:grid;gap:12px}.form label,.lbl{display:grid;gap:5px;font-size:14px;font-weight:600}
+input,select,textarea{font:16px Aptos,'Noto Sans',sans-serif;padding:10px 12px;border-radius:10px;border:1.5px solid var(--line);background:var(--card);color:var(--ink);width:100%;min-height:44px}
+input[type=file]{padding:8px}input[aria-invalid=true],textarea[aria-invalid=true]{border-color:var(--bad)}
+.row2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.row3{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:10px}
+.err{color:var(--bad);font-size:14px;margin:0;font-weight:500}.err:empty{display:none}
+fieldset{border:0;padding:0;margin:0}legend{font-size:14px;font-weight:600;margin-bottom:6px;padding:0}
+.ck{display:flex!important;align-items:center;gap:8px;font-weight:500!important}.ck input{width:20px;min-height:20px;accent-color:var(--acc)}
+.av{border-radius:50%;object-fit:cover;display:inline-grid;place-items:center;color:#fff;font:700 16px 'Aptos Display','Noto Sans',sans-serif;flex:none}
+.cand{display:flex;gap:12px;padding:12px 0 2px;border-top:1px solid var(--line)}.cb{display:grid;gap:5px;flex:1}
+.apres{font-size:14px;margin:0;color:var(--mut)}
+.phead{display:flex;gap:14px;align-items:center;margin-bottom:12px}.phead h2{margin:0}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:12px}
+.stat{background:var(--pan);border-radius:12px;padding:10px 6px;text-align:center}.stat b{display:block;font:800 clamp(16px,4vw,20px)/1.2 'Aptos Display','Noto Sans',sans-serif;white-space:nowrap}.stat span{font-size:13px;color:var(--mut)}
+.cost{font-size:14px;background:var(--pan);border-radius:10px;padding:10px 12px}
+.warn{color:var(--bad)}
+table{width:100%;border-collapse:collapse;font-size:14px;margin-bottom:18px}th,td{padding:8px 6px;border-bottom:1px solid var(--line);text-align:left}th{color:var(--mut);font-weight:600}td.n,th.n{text-align:right}
+.mod{position:fixed;inset:0;background:rgba(0,0,0,.55);display:grid;place-items:center;padding:16px;z-index:10}.mod[hidden]{display:none}
+.box{background:var(--card);border-radius:18px;padding:20px;max-width:440px;width:100%;max-height:90vh;overflow:auto;display:grid;gap:12px}
+.box p{margin:0}.stars{display:flex;gap:2px}.stars button{font-size:34px;background:none;border:0;color:var(--line);cursor:pointer;min-width:44px;min-height:44px;padding:0}.stars button.on{color:#f2a900}
+.mact{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+.pix{display:grid;place-items:center;padding:14px;background:#fff;color:#111;border-radius:12px;justify-self:center}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:var(--card);padding:12px 16px;border-radius:12px;font-size:14px;max-width:90vw;opacity:0;transition:opacity .2s;pointer-events:none;z-index:20}#toast.on{opacity:1}
+.side h1{font:800 clamp(30px,4vw,44px)/1.05 'Aptos Display','Noto Sans',sans-serif;text-wrap:balance;margin:6px 0 12px}
+.side>p{max-width:60ch;color:var(--mut);margin:0 0 20px}
+.rules{list-style:none;padding:0;margin:0;display:grid;gap:16px}.rules li{display:grid;grid-template-columns:14px minmax(0,1fr);gap:12px;max-width:62ch}
+.rules li::before{content:"";width:12px;height:12px;border-radius:3px;background:var(--acc);margin-top:6px}.rules b{display:block}
+.rules span{color:var(--mut);font-size:15px}
+.selo{font-size:13px;font-weight:600;color:var(--acc)}.side h1{color:var(--brand)}
+.pbar{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;border:1.5px solid var(--acc);border-radius:14px;padding:12px 14px;margin-bottom:12px}.pbar>div{display:grid;flex:1 1 220px}.pbar span{font-size:14px;color:var(--mut)}.pbar.on{background:var(--pet);color:#fff;border-color:var(--pet)}.pbar.on span{color:#fff;opacity:.9}.pbar.on .btn.ghost{color:#fff;border-color:rgba(255,255,255,.6)}
+.plans{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-bottom:18px}.plan{border:1.5px solid var(--line);border-radius:14px;padding:14px;display:grid;gap:8px;align-content:start}.plan.cur{border-color:var(--acc)}.plan .tag{justify-self:start}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:8px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:2px 0;padding-inline-start:8em;text-align:start!important}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--mut)}.stack td:empty{display:none}.deck{height:500px}}
+@media(prefers-reduced-motion:reduce){.vc.top{transition:none}#toast{transition:none}}
+</style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script></head><body>
+<div class="wrap">
+<main class="app">
+  <div class="hdr"><div class="brand" aria-label="freelaSinop"><svg viewBox="0 0 48 48" width="36" height="36" aria-hidden="true"><rect x="4" y="8" width="35" height="33" rx="7" fill="none" stroke="currentColor" stroke-width="3.4"/><path d="M5.7 15.5a6 6 0 0 1 6-5.8h19.6a6 6 0 0 1 6 5.8v1.6H5.7z" fill="#FF7900"/><rect x="11.5" y="3" width="4.4" height="10" rx="2.2" fill="currentColor"/><rect x="27" y="3" width="4.4" height="10" rx="2.2" fill="currentColor"/><circle cx="21.5" cy="24" r="4" fill="currentColor"/><circle cx="13.5" cy="26" r="2.8" fill="currentColor"/><circle cx="29.5" cy="26" r="2.8" fill="currentColor"/><path d="M14.5 36.5a7 7 0 0 1 14 0z" fill="currentColor"/><path d="M8.5 36.5a5 5 0 0 1 7-4.4v4.4z" fill="currentColor"/><path d="M34.5 36.5a5 5 0 0 0-7-4.4v4.4z" fill="currentColor"/><circle cx="38" cy="38" r="8.2" fill="#FF7900" stroke="var(--card)" stroke-width="2.6"/><path d="M34.4 38.2l2.6 2.6 4.6-5" stroke="#fff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg><div>freela<span>Sinop</span></div></div>
+    <div class="seg" role="tablist" aria-label="Ver como"><button data-mode="trab">Trabalhador</button><button data-mode="emp">Contratante</button><button data-mode="mod">Moderação</button></div></div>
+  <nav id="tabs"></nav>
+  <section id="view"></section>
+</main>
+<aside class="side">
+  <h1>Trabalho e oportunidades em Sinop, com regra clara para os dois lados.</h1>
+  <p>Protótipo navegável. Troque entre Trabalhador, Contratante e Moderação no topo do app e siga uma diária do começo ao fim. Contratantes, pessoas e valores são de exemplo.</p>
+  <ul class="rules">
+    <li><div><b>Check-in no local vira prova</b><span>O trabalhador registra presença por GPS e foto. Se a empresa marcar falta indevida, a prova já está anexada à disputa.</span></div></li>
+    <li><div><b>Punição em degraus, não banimento direto</b><span>Trabalhador: 1ª falta confirmada = 7 dias fora, 2ª = 30 dias, 3ª = CPF banido. Empresa: falta falsa comprovada = advertência; 2ª = CNPJ banido.</span></div></li>
+    <li><div><b>Prazo para se defender</b><span>Falta só vira ocorrência após 48 h sem contestação ou após decisão da moderação.</span></div></li>
+    <li><div><b>Dois jeitos de pagar</b><span>Avulso: R$ 20 por contato; o 1º contato sai por R$ 10, uma vez por CNPJ ou CPF. Plano Mensal: R$ 200 com vagas e contatos ilimitados, que compensa a partir de 10 contatos por mês.</span></div></li>
+    <li><div><b>Desistência não sai no prejuízo</b><span>Avulso: o valor do contato volta como crédito. Plano: R$ 20 de desconto na mensalidade seguinte, um por mês, seja 1 ou 20 desistências.</span></div></li>
+    <li><div><b>Pessoa física contratando em casa</b><span>Alerta quando a mesma pessoa passa de 2 diárias na semana: pode virar empregado doméstico (LC 150/2015).</span></div></li>
+    <li><div><b>Plano sem abuso</b><span>Máximo de 20 vagas ativas ao mesmo tempo (5 no avulso) e alerta de habitualidade quando a mesma pessoa passa de 8 diárias em 30 dias com a mesma empresa.</span></div></li>
+    <li><div><b>LGPD: dado mínimo para quem contrata</b><span>A empresa nunca vê CPF nem endereço. Antes de pagar, vê primeiro nome, bairro, distância e histórico; depois, nome completo e WhatsApp.</span></div></li>
+    <li><div><b>Uma pessoa, uma conta</b><span>CPF validado (na versão real, com selfie e documento) impede voltar com outra conta depois de banido. Quem contrata entra com CNPJ ou CPF (casa, produtor rural, autônomo).</span></div></li>
+    <li><div><b>Só maiores de 18</b><span>Idade calculada pela data de nascimento, sem exceção.</span></div></li>
+    <li><div><b>Agenda sem choque</b><span>Dias já confirmados saem do filtro, para a pessoa não pegar duas diárias no mesmo dia.</span></div></li>
+    <li><div><b>Avaliação às cegas</b><span>Abaixo de 5 estrelas o motivo é obrigatório. A nota só aparece quando os dois avaliarem ou após 7 dias, evitando retaliação.</span></div></li>
+    <li><div><b>Vaga com pagamento e jornada explícitos</b><span>Forma e prazo de pagamento aparecem no cartão; jornada acima de 8 h gera alerta de hora extra.</span></div></li>
+  </ul>
+</aside>
+</div>
+<div id="modal" class="mod" hidden><div class="box" role="dialog" aria-modal="true"></div></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const brl=n=>Number(n).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+const base=new Date();base.setHours(0,0,0,0);
+const isoD=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const addD=n=>{const d=new Date(base);d.setDate(d.getDate()+n);return isoD(d)};
+const HOJE=addD(0);
+const DAYS=Array.from({length:14},(_,i)=>addD(i+1));
+const toDate=s=>{const p=s.split('-').map(Number);return new Date(p[0],p[1]-1,p[2])};
+const wd=s=>toDate(s).toLocaleDateString('pt-BR',{weekday:'short'}).replace('.','');
+const dm=s=>{const d=toDate(s);return d.getDate()+'/'+(d.getMonth()+1)};
+const lbl=s=>wd(s)+' '+dm(s);
+const ini=n=>n.split(/\s+/).filter(Boolean).slice(0,2).map(p=>p[0]).join('').toUpperCase();
+const first=n=>n.split(' ')[0];
+const short=n=>{const p=n.trim().split(/\s+/);return p.length>1?p[0]+' '+p[p.length-1][0]+'.':p[0]};
+const stars=n=>'★'.repeat(Math.round(n))+'☆'.repeat(5-Math.round(n));
+const words=t=>(String(t).trim().match(/\S+/g)||[]).length;
+const digits=s=>String(s||'').replace(/\D/g,'');
+const ageOf=w=>{if(!w.nasc)return w.idade;const b=toDate(w.nasc);let a=base.getFullYear()-b.getFullYear();const m=base.getMonth()-b.getMonth();if(m<0||(m===0&&base.getDate()<b.getDate()))a--;return a};
+const fmtWa=s=>{s=digits(s).slice(0,11);if(s.length<3)return s;if(s.length<8)return '('+s.slice(0,2)+') '+s.slice(2);return '('+s.slice(0,2)+') '+s.slice(2,7)+'-'+s.slice(7)};
+const fmtCpf=s=>digits(s).slice(0,11).replace(/(\d{3})(\d)/,'$1.$2').replace(/(\d{3})(\d)/,'$1.$2').replace(/(\d{3})(\d{1,2})$/,'$1-$2');
+const cpfOk=v=>{const s=digits(v);if(s.length!==11||/^(\d)\1+$/.test(s))return false;let t=0;for(let i=0;i<9;i++)t+=+s[i]*(10-i);let d=(t*10)%11%10;if(d!==+s[9])return false;t=0;for(let i=0;i<10;i++)t+=+s[i]*(11-i);d=(t*10)%11%10;return d===+s[10]};
+const cnpjOk=v=>{const s=digits(v);if(s.length!==14||/^(\d)\1+$/.test(s))return false;const calc=n=>{const w=n===12?[5,4,3,2,9,8,7,6,5,4,3,2]:[6,5,4,3,2,9,8,7,6,5,4,3,2];let t=0;for(let i=0;i<n;i++)t+=+s[i]*w[i];const r=t%11;return r<2?0:11-r};return calc(12)===+s[12]&&calc(13)===+s[13]};
+const SIL='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="#d9d4c7"/><circle cx="32" cy="25" r="12" fill="#6b4a35"/><path d="M8 64c2-15 12-21 24-21s22 6 24 21z" fill="#ff5a1f"/></svg>');
+const COLS=['#ff5a1f','#2b6cb0','#1d7437','#8a4baf','#b7791f'];
+const avatar=(w,sz=48)=>w.foto?`<img class="av" src="${esc(w.foto)}" width="${sz}" height="${sz}" alt="Foto de ${esc(first(w.nome))}">`:`<span class="av" style="width:${sz}px;height:${sz}px;background:${COLS[w.id.length%5]}">${esc(ini(w.nome))}</span>`;
+const IX='<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+const IOK='<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+const QR=(()=>{let s='',x=7;for(let i=0;i<21;i++)for(let j=0;j<21;j++){x=(x*73+11)%101;if(x%2)s+=`<rect x="${j}" y="${i}" width="1" height="1"/>`}return `<svg viewBox="-1 -1 23 23" width="150" height="150" fill="currentColor" aria-label="QR Code PIX de exemplo">${s}</svg>`})();
+
+/* ---------- dados de exemplo ---------- */
+const CO={
+ c1:{id:'c1',tipo:'pj',nome:'Construtora Teles Pires',doc:'11.222.333/0001-81',resp:'Ana',wa:'(66) 99900-0001',end:'Av. das Indústrias, 1200 – Setor Industrial, Sinop-MT',nota:4.8,n:32,strikes:0,status:'Ativa',cred:0,plano:'avulso',ext:[{d:addD(-14),t:'1º contato (boas-vindas) – Rafael Lima',v:10,tipo:'contato'},{d:addD(-3),t:'Contato liberado – Ana Souza',v:20,tipo:'contato'},{d:addD(-1),t:'Contato liberado – Rafael Lima',v:20,tipo:'contato'}]},
+ c2:{id:'c2',tipo:'pf',nome:'Fazenda Boa Safra (produtor rural)',nota:4.6,n:18,strikes:0,status:'Ativa',cred:0,ext:[],wa:'(66) 99900-0002'},
+ c3:{id:'c3',nome:'Atacado Norte Distribuidora',nota:4.9,n:41,strikes:0,status:'Ativa',cred:0,ext:[],wa:'(66) 99900-0003',plano:'mensal',ate:addD(22)},
+ c4:{id:'c4',nome:'Buffet Jardim das Flores',nota:4.4,n:12,strikes:0,status:'Ativa',cred:0,ext:[],wa:'(66) 99900-0004'},
+ c6:{id:'c6',tipo:'pf',nome:'Marta Oliveira',nota:4.9,n:7,strikes:0,status:'Ativa',cred:0,ext:[],wa:'(66) 99900-0006'},
+ c5:{id:'c5',nome:'Mudanças Rápida',nota:3.9,n:9,strikes:0,status:'Ativa',cred:0,ext:[],wa:'(66) 99900-0005'}
+};
+const WK={
+ w1:{id:'w1',nome:'João Pereira',nasc:'1999-03-12',wa:'(66) 99999-1111',cpf:'529.982.247-25',cep:'78550-000',rua:'Rua das Castanheiras',num:'215',bairro:'Jardim Botânico',cidade:'Sinop-MT',foto:SIL,dist:4.2,nota:4.9,n:14,pres:14,faltas:0,strikes:0,lgpd:true,
+  apres:'Trabalhei 3 anos como servente de obra na construção de casas e barracões. Sei fazer massa, carregar laje, montar andaime e ajudar o pedreiro. Também já fiz carga e descarga em atacado e safra de soja. Tenho bota de segurança e chego no horário.'},
+ w2:{id:'w2',nome:'Marcos Silva',idade:34,bairro:'Jardim Paraíso',dist:3.1,nota:4.7,n:22,pres:22,faltas:0,strikes:0,wa:'(66) 99999-2222',apres:'Servente e ajudante de pedreiro há 8 anos. Experiência em concretagem, alvenaria e reboco. Já trabalhei em obras de loteamento com drenagem e meio-fio.'},
+ w3:{id:'w3',nome:'Ana Souza',idade:22,bairro:'Centro',dist:5.0,nota:5,n:6,pres:6,faltas:0,strikes:0,wa:'(66) 99999-3333',apres:'Faço limpeza pós-obra e organização de canteiro. Trabalhei em buffet como garçonete nos fins de semana.'},
+ w4:{id:'w4',nome:'Rafael Lima',idade:41,bairro:'Residencial Florença',dist:2.4,nota:4.5,n:30,pres:29,faltas:1,strikes:0,wa:'(66) 99999-4444',apres:'Pedreiro meia-colher e servente. 15 anos em obra. Sei ler projeto simples e trabalhar com nível.'},
+ w5:{id:'w5',nome:'Cleide Santos',idade:45,bairro:'Jardim Maringá',dist:6.3,nota:4.8,n:19,pres:18,faltas:1,strikes:0,wa:'(66) 99999-5555',apres:'Ajudante geral, mudança e carga e descarga. Trabalho rápido e com cuidado com os móveis.'}
+};
+const VG=[
+ {id:'v1',co:'c1',fun:'Servente de obra',dias:[DAYS[0],DAYS[1],DAYS[2]],val:150,hi:'07:00',hf:'17:00',bairro:'Setor Industrial',end:'Av. das Indústrias, 1200',dist:4.2,qtd:3,pag:'PIX no fim do dia',extras:['EPI fornecido','Almoço incluso'],info:'Apoio na concretagem da laje do barracão. Levar bota de segurança.'},
+ {id:'v2',co:'c2',fun:'Carga e descarga de sacaria',dias:[DAYS[1],DAYS[2],DAYS[3],DAYS[4]],val:180,hi:'06:00',hf:'16:00',bairro:'Zona rural – MT-140',end:'Fazenda Boa Safra, km 18',dist:18,qtd:6,pag:'PIX no fim do dia',extras:['Transporte','Almoço incluso','Água e café'],info:'Ônibus da fazenda sai às 5h30 do posto da entrada da cidade. Serviço pesado.'},
+ {id:'v3',co:'c3',fun:'Repositor de estoque',dias:[DAYS[0],DAYS[5],DAYS[6]],val:130,hi:'08:00',hf:'17:00',bairro:'Centro',end:'Rua das Nogueiras, 900',dist:2.1,qtd:2,pag:'PIX no fim da semana',extras:['Água e café'],info:'Reposição de gôndola e conferência de mercadoria. Calça jeans e tênis.'},
+ {id:'v4',co:'c4',fun:'Garçom para evento',dias:[DAYS[2]],val:160,hi:'18:00',hf:'01:00',bairro:'Jardim das Flores',end:'Rua das Orquídeas, 45',dist:3.5,qtd:4,pag:'Dinheiro no fim do dia',extras:['Jantar incluso'],info:'Casamento para 250 pessoas. Camisa social branca e calça preta.'},
+ {id:'v5',co:'c5',fun:'Ajudante de mudança',dias:[DAYS[1]],val:140,hi:'07:00',hf:'15:00',bairro:'Jardim Paraíso',end:'Rua dos Ipês, 310',dist:3.0,qtd:2,pag:'PIX no fim do dia',extras:['Almoço incluso'],info:'Mudança residencial, casa térrea para apartamento (2º andar, sem elevador).'},
+ {id:'v6',co:'c1',fun:'Pedreiro meia-colher',dias:[DAYS[3],DAYS[4],DAYS[7]],val:220,hi:'07:00',hf:'17:00',bairro:'Loteamento Novo Horizonte',end:'Quadra 12, lote 4',dist:7.8,qtd:2,pag:'PIX no fim do dia',extras:['EPI fornecido'],info:'Assentamento de meio-fio e caixas de boca de lobo.'},
+ {id:'v7',co:'c1',fun:'Limpeza pós-obra',dias:[DAYS[0],DAYS[1]],val:140,hi:'07:30',hf:'16:30',bairro:'Setor Residencial Norte',end:'Rua das Acácias, 77',dist:5.6,qtd:2,pag:'PIX no fim do dia',extras:['EPI fornecido','Almoço incluso'],info:'Limpeza fina de casa recém-entregue. Material de limpeza fornecido.'},
+ {id:'v13',co:'c6',fun:'Faxina residencial',dias:[DAYS[2],DAYS[9]],val:150,hi:'08:00',hf:'16:00',bairro:'Jardim Maringá',end:'Rua das Hortênsias, 88',dist:6.0,qtd:1,pag:'PIX no fim do dia',extras:['Almoço incluso'],info:'Casa de 3 quartos. Produtos de limpeza fornecidos.'},
+ {id:'v9',co:'c2',fun:'Ajudante de colheita',dias:[addD(-3)],val:170,hi:'06:00',hf:'16:00',bairro:'Zona rural – MT-140',end:'Fazenda Boa Safra, km 18',dist:18,qtd:5,pag:'PIX no fim do dia',extras:['Transporte'],info:''},
+ {id:'v10',co:'c5',fun:'Ajudante de mudança',dias:[addD(-6)],val:140,hi:'07:00',hf:'15:00',bairro:'Centro',end:'Av. Júlio Campos, 500',dist:2.0,qtd:2,pag:'PIX no fim do dia',extras:[],info:''},
+ {id:'v11',co:'c1',fun:'Servente de obra',dias:[addD(-1)],val:150,hi:'07:00',hf:'17:00',bairro:'Setor Industrial',end:'Av. das Indústrias, 1200',dist:4.2,qtd:2,pag:'PIX no fim do dia',extras:['EPI fornecido'],info:''},
+ {id:'v12',co:'c1',fun:'Servente de obra',dias:[addD(-12),addD(-11),addD(-10),addD(-9),addD(-8),addD(-5)],val:150,hi:'07:00',hf:'17:00',bairro:'Setor Industrial',end:'Av. das Indústrias, 1200',dist:4.2,qtd:1,pag:'PIX no fim do dia',extras:['EPI fornecido'],info:''}
+];
+let AP=[
+ {id:'a1',v:'v3',w:'w1',dias:[DAYS[0]],st:'liberada',ck:null},
+ {id:'a2',v:'v5',w:'w1',dias:[DAYS[1]],st:'confirmada',ck:null},
+ {id:'a3',v:'v9',w:'w1',dias:[addD(-3)],st:'concluida',ck:{h:'05:52',m:28}},
+ {id:'a4',v:'v10',w:'w1',dias:[addD(-6)],st:'falta',ck:null},
+ {id:'b1',v:'v1',w:'w2',dias:[DAYS[0],DAYS[1],DAYS[2]],st:'enviada',ck:null},
+ {id:'b2',v:'v1',w:'w3',dias:[DAYS[0],DAYS[1]],st:'enviada',ck:null},
+ {id:'b3',v:'v1',w:'w4',dias:[DAYS[0],DAYS[1],DAYS[2]],st:'confirmada',ck:null,lib:addD(-1),pago:20},
+ {id:'b4',v:'v6',w:'w5',dias:[DAYS[3]],st:'enviada',ck:null},
+ {id:'b5',v:'v11',w:'w3',dias:[addD(-1)],st:'confirmada',ck:{h:'06:51',m:22,foto:true},lib:addD(-3),pago:20},
+ {id:'b8',v:'v12',w:'w4',dias:[addD(-12),addD(-11),addD(-10),addD(-9),addD(-8),addD(-5)],st:'concluida',ck:{h:'06:45',m:15},lib:addD(-14),pago:10,rC:true},
+ {id:'b7',v:'v10',w:'w5',dias:[addD(-6)],st:'contestada',ck:{h:'06:58',m:40,foto:true}}
+];
+let DP=[{id:'d1',ap:'b7',txt:'Cheguei 6h58. Às 9h o encarregado disse que não precisava mais e me mandou embora sem pagar.',arq:2,st:'aberta'}];
+const R_EMP=['Não pagou a diária','Atrasou o pagamento','Serviço diferente do anunciado','Passou do horário combinado','Sem EPI ou condição insegura','Local diferente do anunciado','Falta de respeito'];
+const R_TRAB=['Chegou atrasado','Saiu antes do horário','Baixa produtividade','Não seguiu orientação de segurança','Comportamento inadequado','Perfil não condiz com a experiência'];
+const ST={enviada:'Aguardando empresa',liberada:'Confirme presença',confirmada:'Confirmada',concluida:'Concluída',falta:'Falta registrada',contestada:'Em análise',recusada:'Você desistiu',dispensada:'Não selecionado'};
+const STE={enviada:'Novo',liberada:'Aguardando confirmação',confirmada:'Confirmado',concluida:'Compareceu',falta:'Faltou',contestada:'Falta contestada',recusada:'Desistiu',dispensada:'Dispensado'};
+const pen=s=>s>=3?'Banido (CPF bloqueado)':s===2?'Suspenso 30 dias':s===1?'Suspenso 7 dias':'Ativo';
+const S={mode:'trab',tab:{trab:'vagas',emp:'vagas',mod:'disputas'},sel:new Set([DAYS[0],DAYS[1],DAYS[2]]),skip:new Set(),me:'w1',co:'c1',open:'v1',foto:null};
+try{const m=localStorage.getItem('dj-mode');if(m&&S.tab[m])S.mode=m}catch(e){}
+const gA=id=>AP.find(a=>a.id===id),gV=id=>VG.find(v=>v.id===id);
+const busy=()=>new Set(AP.filter(a=>a.w===S.me&&['liberada','confirmada'].includes(a.st)).flatMap(a=>a.dias));
+const need=a=>a.st==='liberada'||a.st==='falta'||(a.st==='concluida'&&!a.rW)||(a.st==='confirmada'&&!a.ck);
+const PLANO=200,LIM={avulso:5,mensal:20},HAB=8;
+const isPlano=c=>c.plano==='mensal';
+const USED=new Set(['11222333000181']);
+const bonusOk=c=>!USED.has(digits(c.doc));
+const preco=c=>isPlano(c)?0:(bonusOk(c)?10:20);
+const mesCont=c=>AP.filter(a=>a.lib&&a.lib>=addD(-30)&&gV(a.v).co===c.id).length;
+const ativas=c=>VG.filter(v=>v.co===c.id&&!isPast(v)).length;
+const hdays=(w,c)=>AP.filter(a=>a.w===w.id&&gV(a.v).co===c.id&&['confirmada','concluida'].includes(a.st)).flatMap(a=>a.dias);
+const semana=(w,c)=>{const ds=hdays(w,c).map(d=>toDate(d).getTime()).sort();let m=0;ds.forEach((t,i)=>{m=Math.max(m,ds.filter(u=>u>=t&&u<t+7*864e5).length)});return m};
+const habit=(w,c)=>AP.filter(a=>a.w===w.id&&gV(a.v).co===c.id&&['confirmada','concluida'].includes(a.st)).flatMap(a=>a.dias).filter(d=>d>=addD(-30)&&d<=addD(30)).length;
+const stat=(v,t)=>`<div class="stat"><b>${esc(v)}</b><span>${esc(t)}</span></div>`;
+const dchips=(ds,hit)=>`<div class="chips">${ds.map(d=>`<span class="chip ${hit&&hit.has(d)?'hit':''}">${lbl(d)}</span>`).join('')}</div>`;
+
+/* ---------- modal / toast ---------- */
+const openModal=h=>{$('#modal .box').innerHTML=h;$('#modal').hidden=false;const f=$('#modal .box button,#modal .box input,#modal .box textarea');if(f)f.focus()};
+const closeModal=()=>{$('#modal').hidden=true};
+let tt;const toast=m=>{const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('on'),3200)};
+function rateModal(kind,name,done){let n=0;const sel=new Set();const R=kind==='emp'?R_EMP:R_TRAB;
+ openModal(`<h3>Avaliar ${esc(name)}</h3><div class="stars">${[1,2,3,4,5].map(i=>`<button type="button" data-s="${i}" aria-label="${i} estrela(s)">★</button>`).join('')}</div>
+ <div id="rs" hidden><p class="mut">Menos de 5 estrelas: marque o que aconteceu (obrigatório).</p><div class="chips" style="margin-top:8px">${R.map(r=>`<button type="button" class="chip pick" data-r="${esc(r)}">${esc(r)}</button>`).join('')}</div></div>
+ <label class="lbl">Comentário (opcional)<textarea id="rc" rows="2"></textarea></label>
+ <p class="mut small">Avaliação às cegas: a outra parte só vê sua nota depois de avaliar também, ou após 7 dias.</p><p class="err" id="re"></p>
+ <div class="mact"><button class="btn ghost" data-close>Cancelar</button><button class="btn" id="rok">Enviar avaliação</button></div>`);
+ const box=$('#modal .box');
+ box.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{n=+b.dataset.s;box.querySelectorAll('[data-s]').forEach(x=>x.classList.toggle('on',+x.dataset.s<=n));$('#rs').hidden=n===5;});
+ box.querySelectorAll('[data-r]').forEach(b=>b.onclick=()=>{const r=b.dataset.r;sel.has(r)?sel.delete(r):sel.add(r);b.classList.toggle('on')});
+ $('#rok').onclick=()=>{if(!n){$('#re').textContent='Escolha de 1 a 5 estrelas.';return}if(n<5&&!sel.size){$('#re').textContent='Abaixo de 5 estrelas, marque pelo menos um motivo.';return}closeModal();done(n,[...sel]);render()};
+}
+
+/* ---------- TRABALHADOR ---------- */
+function deckList(){const b=busy();return VG.filter(v=>CO[v.co].status!=='Banida'&&!S.skip.has(v.id)&&!AP.some(a=>a.v===v.id&&a.w===S.me)&&v.dias.some(d=>S.sel.has(d)&&!b.has(d)))
+ .sort((x,y)=>y.dias.filter(d=>S.sel.has(d)).length-x.dias.filter(d=>S.sel.has(d)).length||x.dist-y.dist)}
+function card(v,cls){const c=CO[v.co];return `<article class="vc ${cls}" data-id="${v.id}" aria-label="${esc(v.fun)}">
+ <span class="kick">Vaga freela</span><div class="vtop"><div class="logo">${esc(ini(c.nome))}</div><div><b>${esc(c.nome)}</b>${c.tipo==='pf'?'<span class="pf">Pessoa física · CPF verificado</span>':''}${isPlano(c)?'<span class="selo">Contratante Plano · contrata com frequência</span>':''}<span class="mut">${stars(c.nota)} ${c.nota.toFixed(1)} · ${c.n} avaliações</span></div></div>
+ <h3>${esc(v.fun)}</h3><div class="price">${brl(v.val)}<small>por dia</small></div>
+ ${dchips(v.dias,S.sel)}
+ <dl class="kv"><dt>Horário</dt><dd>${esc(v.hi)} às ${esc(v.hf)}</dd><dt>Local</dt><dd>${esc(v.bairro)} · ${String(v.dist).replace('.',',')} km</dd><dt>Pagamento</dt><dd>${esc(v.pag)}</dd><dt>Vagas</dt><dd>${v.qtd} pessoa(s)</dd></dl>
+ ${v.extras.length?`<div class="chips">${v.extras.map(e=>`<span class="chip soft">${esc(e)}</span>`).join('')}</div>`:''}
+ <p class="info">${esc(v.info)}</p><span class="stamp s-yes">QUERO</span><span class="stamp s-no">PULAR</span></article>`}
+function vTV(){const w=WK[S.me];
+ if(w.strikes>0)return `<div class="empty"><h3>Conta ${esc(pen(w.strikes).toLowerCase())}</h3><p>Uma falta foi confirmada pela moderação. Durante a suspensão você não vê vagas.</p></div>`;
+ const b=busy(),L=deckList();
+ const days=`<h2>Quais dias você pode trabalhar?</h2><div class="days">${DAYS.map(d=>`<button class="day ${S.sel.has(d)?'on':''}" data-day="${d}" ${b.has(d)?'disabled':''} aria-pressed="${S.sel.has(d)}"><small>${wd(d)}</small><b>${dm(d)}</b>${b.has(d)?'<i>ocupado</i>':''}</button>`).join('')}</div>`;
+ if(!L.length)return days+`<div class="empty"><b>Nenhuma vaga para os dias marcados</b><span>Marque outros dias${S.skip.size?' ou reveja as que você pulou':''}.</span>${S.skip.size?'<button class="btn ghost" data-act="unskip">Rever vagas puladas</button>':''}</div>`;
+ return days+`<p class="mut" style="margin:10px 0 0">${L.length} vaga(s) · arraste para a direita para se candidatar</p>
+ <div class="deck" id="deck">${L.slice(0,2).reverse().map((v,i,arr)=>card(v,i===arr.length-1?'top':'back')).join('')}</div>
+ <div class="acts"><button class="ra" data-act="no" aria-label="Pular vaga">${IX}</button><button class="ra yes" data-act="yes" aria-label="Quero essa vaga">${IOK}</button></div>`}
+function bindDeck(){const top=$('.vc.top');if(!top)return;let x0=null,dx=0;
+ top.addEventListener('pointerdown',e=>{x0=e.clientX;dx=0;top.setPointerCapture(e.pointerId);top.style.transition='none'});
+ top.addEventListener('pointermove',e=>{if(x0===null)return;dx=e.clientX-x0;top.style.transform=`translateX(${dx}px) rotate(${dx/18}deg)`;top.style.setProperty('--y',Math.max(0,Math.min(1,dx/110)));top.style.setProperty('--n',Math.max(0,Math.min(1,-dx/110)))});
+ const end=()=>{if(x0===null)return;x0=null;top.style.transition='';if(dx>110)decide(true);else if(dx<-110)decide(false);else{top.style.transform='';top.style.setProperty('--y',0);top.style.setProperty('--n',0)}};
+ top.addEventListener('pointerup',end);top.addEventListener('pointercancel',end)}
+function profOk(w){return w.foto&&cpfOk(w.cpf)&&digits(w.wa).length===11&&ageOf(w)>=18&&w.rua&&w.bairro&&words(w.apres)>0&&words(w.apres)<=200&&w.lgpd}
+function decide(yes){const top=$('.vc.top');if(!top)return;const v=gV(top.dataset.id);
+ if(yes&&!profOk(WK[S.me])){toast('Complete seu cadastro antes de se candidatar.');S.tab.trab='perfil';render();return}
+ top.style.transform=`translateX(${yes?640:-640}px) rotate(${yes?28:-28}deg)`;top.style.setProperty(yes?'--y':'--n',1);
+ setTimeout(()=>{if(yes){const b=busy();AP.push({id:'a'+Date.now(),v:v.id,w:S.me,dias:v.dias.filter(d=>S.sel.has(d)&&!b.has(d)),st:'enviada',ck:null});toast(`Candidatura enviada. ${CO[v.co].nome} foi avisada.`)}else S.skip.add(v.id);render()},230)}
+const ORD={liberada:0,falta:1,confirmada:2,concluida:3,enviada:4,contestada:5,recusada:6,dispensada:7};
+function vTM(){const L=AP.filter(a=>a.w===S.me).sort((x,y)=>(need(y)-need(x))||ORD[x.st]-ORD[y.st]);
+ if(!L.length)return `<div class="empty">Você ainda não se candidatou. Vá em Vagas.</div>`;
+ return `<h2>Minhas diárias</h2>`+L.map(a=>{const v=gV(a.v),c=CO[v.co];let act='';
+  if(a.st==='enviada')act=`<p class="note">A empresa recebeu seu perfil (sem CPF e sem endereço). Se ela liberar seu contato, você é avisado aqui e no WhatsApp.</p><button class="btn ghost" data-act="cancel" data-id="${a.id}">Cancelar candidatura</button>`;
+  if(a.st==='liberada')act=`<p class="note">A empresa quer você e vai chamar no WhatsApp. Confirme em até 12 h. WhatsApp da empresa: <b>${esc(c.wa)}</b></p><div class="brow"><button class="btn" data-act="conf" data-id="${a.id}">Confirmo presença</button><button class="btn ghost" data-act="desist" data-id="${a.id}">Não posso mais</button></div>`;
+  if(a.st==='confirmada')act=a.ck?`<p class="note">Check-in feito às <b>${esc(a.ck.h)}</b>, a ${a.ck.m} m do local. Aguardando a empresa registrar a presença.</p>`:`<p class="note">Local: ${esc(v.end)} – ${esc(v.bairro)}. No dia, faça o check-in ao chegar: é sua prova de presença.</p><button class="btn dark" data-act="checkin" data-id="${a.id}">Fazer check-in no local</button>`;
+  if(a.st==='concluida')act=a.rW?`<p class="mut">Você avaliou esta empresa.</p>`:`<button class="btn" data-act="rateCo" data-id="${a.id}">Avaliar empresa</button>`;
+  if(a.st==='falta')act=`<p class="note">A empresa registrou falta. Se você foi, conteste em até 48 h com provas. Sem contestação, vira ocorrência na sua conta.</p><button class="btn" data-act="contest" data-id="${a.id}">Contestar falta</button>`;
+  if(a.st==='contestada')act=`<p class="note">A moderação analisa em até 72 h. Nenhuma punição até a decisão.</p>`;
+  return `<div class="item"><div class="ih"><b>${esc(v.fun)}</b><span class="tag t-${a.st}">${ST[a.st]}</span></div><div class="mut">${esc(c.nome)} · ${brl(v.val)}/dia · ${esc(v.hi)}–${esc(v.hf)}</div>${dchips(a.dias)}${act}</div>`}).join('')}
+function vTP(){const w=WK[S.me],f=S.foto||w.foto;
+ return `<div class="phead"><span id="pv">${avatar({...w,foto:f},72)}</span><div><h2>${esc(w.nome)}</h2><span class="mut">${stars(w.nota)} ${w.nota.toFixed(1)} · ${esc(pen(w.strikes))}</span></div></div>
+ <div class="stats">${stat(w.pres,'diárias')}${stat(w.faltas,'faltas')}${stat(w.strikes,'ocorrências')}${stat(w.n,'avaliações')}</div>
+ <form id="fTrab" class="form" novalidate>
+ <label>Foto do rosto<input type="file" id="tf" accept="image/*"></label>
+ <label>Nome completo<input id="tn" value="${esc(w.nome)}" autocomplete="name"></label>
+ <div class="row2"><label>Data de nascimento<input id="tb" type="date" value="${esc(w.nasc)}"></label><label>Idade<input id="ta" value="${ageOf(w)} anos" disabled></label></div>
+ <div class="row2"><label>WhatsApp<input id="tw" value="${esc(w.wa)}" inputmode="tel" autocomplete="tel"></label><label>CPF<input id="tc" value="${esc(w.cpf)}" inputmode="numeric"></label></div>
+ <div class="row3"><label>Rua<input id="tr" value="${esc(w.rua)}" autocomplete="address-line1"></label><label>Nº<input id="tnum" value="${esc(w.num)}"></label></div>
+ <div class="row2"><label>Bairro<input id="tbai" value="${esc(w.bairro)}"></label><label>Cidade<input id="tcid" value="${esc(w.cidade)}"></label></div>
+ <p class="mut small" style="margin:-4px 0 0">Empresas nunca veem seu CPF nem endereço: só bairro e distância.</p>
+ <label>Mini apresentação: onde já trabalhou<textarea id="tp" rows="5">${esc(w.apres)}</textarea><span class="mut small" id="tpc"></span></label>
+ <label class="ck"><input type="checkbox" id="tl" ${w.lgpd?'checked':''}> Li e aceito os termos de uso e a política de privacidade (LGPD).</label>
+ <p class="err" id="terr"></p><button class="btn full">Salvar cadastro</button></form>`}
+function saveTrab(){const w=WK[S.me],E=[],bad=new Set();const g=id=>$('#'+id).value.trim();
+ if(g('tn').split(/\s+/).length<2){E.push('Informe nome e sobrenome.');bad.add('tn')}
+ const t={nasc:g('tb')};if(!t.nasc||ageOf(t)<18){E.push('Cadastro só para maiores de 18 anos.');bad.add('tb')}
+ if(!(S.foto||w.foto))E.push('Envie uma foto do rosto.');
+ if(digits(g('tw')).length!==11||digits(g('tw'))[2]!=='9'){E.push('WhatsApp inválido: use DDD + 9 dígitos.');bad.add('tw')}
+ if(!cpfOk(g('tc'))){E.push('CPF inválido.');bad.add('tc')}
+ else if(Object.values(WK).some(o=>o.id!==w.id&&o.cpf&&digits(o.cpf)===digits(g('tc')))){E.push('Este CPF já tem conta.');bad.add('tc')}
+ ['tr','tnum','tbai','tcid'].forEach(i=>{if(!g(i)){bad.add(i)}});if(['tr','tnum','tbai','tcid'].some(i=>bad.has(i)))E.push('Preencha o endereço completo.');
+ const nw=words(g('tp'));if(nw<10||nw>200){E.push('Apresentação: entre 10 e 200 palavras (agora: '+nw+').');bad.add('tp')}
+ if(!$('#tl').checked)E.push('É preciso aceitar os termos.');
+ document.querySelectorAll('#fTrab input,#fTrab textarea').forEach(i=>i.setAttribute('aria-invalid',bad.has(i.id)));
+ if(E.length){$('#terr').innerHTML=E.map(esc).join('<br>');return}
+ Object.assign(w,{nome:g('tn'),nasc:g('tb'),wa:fmtWa(g('tw')),cpf:fmtCpf(g('tc')),rua:g('tr'),num:g('tnum'),bairro:g('tbai'),cidade:g('tcid'),apres:g('tp'),lgpd:true,foto:S.foto||w.foto});S.foto=null;toast('Cadastro salvo.');render()}
+
+/* ---------- EMPRESA ---------- */
+const isPast=v=>v.dias[v.dias.length-1]<DAYS[0];
+function planBar(c){if(isPlano(c))return `<div class="pbar on"><div><b>Plano Mensal ativo</b><span>Vagas e contatos ilimitados · renova em ${dm(c.ate)} por ${brl(PLANO-(c.desc||0))}${c.desc?' (R$ 20 de desconto por desistência neste mês)':''}</span></div><button class="btn ghost" data-tabgo="perfil">Gerenciar</button></div>`;
+ const mc=mesCont(c);return `<div class="pbar"><div><b>Avulso · próximo contato ${brl(preco(c))}${preco(c)===10?' (1º contato)':''}</b><span>${mc} contato(s) liberado(s) nos últimos 30 dias. O Plano Mensal (${brl(PLANO)}) compensa a partir de 10 contatos.</span></div><button class="btn" data-act="assinar">Assinar plano</button></div>`}
+function vEV(){const c=CO[S.co];const vs=VG.filter(v=>v.co===S.co).sort((x,y)=>(isPast(x)-isPast(y))||(x.dias[0]<y.dias[0]?-1:1));
+ const lim=LIM[isPlano(c)?'mensal':'avulso'],at=ativas(c),mc=mesCont(c);
+ return `${planBar(c)}<div class="stats">${stat(at+'/'+lim,'vagas ativas')}${stat(AP.filter(a=>gV(a.v).co===S.co&&a.st==='enviada').length,'novos')}${stat(mc,'contatos 30 dias')}${stat(brl(c.cred),'crédito')}</div>
+ ${at>=lim?`<p class="note warn" style="margin-bottom:12px">Limite de ${lim} vagas ativas atingido.${isPlano(c)?'':' No Plano Mensal o limite é 20.'}</p>`:`<button class="btn full" data-tabgo="nova" style="margin-bottom:12px">Publicar nova vaga</button>`}`+vs.map(v=>{const L=AP.filter(a=>a.v===v.id&&a.st!=='dispensada');const conf=L.filter(a=>['confirmada','concluida'].includes(a.st)).length;const nov=L.filter(a=>a.st==='enviada').length;const op=S.open===v.id;
+ return `<div class="item"><div class="ih"><b>${esc(v.fun)}</b><span class="price sm">${brl(v.val)}</span></div><div class="mut">${esc(v.hi)}–${esc(v.hf)} · ${esc(v.bairro)} · ${conf}/${v.qtd} confirmados${isPast(v)?' · encerrada':''}</div>${dchips(v.dias)}
+ <button class="btn ghost full" data-act="open" data-id="${v.id}" aria-expanded="${op}">${op?'Fechar candidatos':'Ver candidatos'} (${L.length})${nov?` · ${nov} novo(s)`:''}</button>${op?(L.length?L.map(cand).join(''):'<p class="mut">Ninguém se candidatou ainda.</p>'):''}</div>`}).join('')}
+function cand(a){const w=WK[a.w],c=CO[S.co],un=!['enviada'].includes(a.st),p=preco(c),hb=habit(w,c);let act='';
+ if(c.tipo==='pf'&&semana(w,c)>2)act+=`<p class="note warn">Mais de 2 diárias na mesma semana com a mesma pessoa física pode caracterizar empregado doméstico (LC 150/2015, art. 1º).</p>`;
+ if(hb>=HAB&&['confirmada','concluida'].includes(a.st))act+=`<p class="note warn">${esc(first(w.nome))} já soma ${hb} diárias com sua empresa em 30 dias. Trabalho frequente pode caracterizar vínculo de emprego (CLT, art. 3º): avalie registrar em CLT ou contratar como MEI.</p>`;
+ if(a.st==='enviada')act=`<div class="brow"><button class="btn" data-act="unlock" data-id="${a.id}">Liberar contato · ${p?brl(p):'incluso no plano'}</button><button class="btn ghost" data-act="dismiss" data-id="${a.id}">Dispensar</button></div>`;
+ if(a.st==='liberada')act=`<p class="note">WhatsApp: <a href="https://wa.me/55${digits(w.wa)}">${esc(w.wa)}</a>. Aguardando confirmação (até 12 h${a.pago?`; se não confirmar, os ${brl(a.pago)} voltam como crédito`:isPlano(c)?'; se não confirmar, você ganha R$ 20 de desconto na próxima mensalidade':''}).</p><button class="btn ghost" data-act="simconf" data-id="${a.id}">Simular: trabalhador confirmou</button>`;
+ if(a.st==='confirmada')act=`<p class="note">WhatsApp: <a href="https://wa.me/55${digits(w.wa)}">${esc(w.wa)}</a> · ${a.ck?`Check-in às <b>${esc(a.ck.h)}</b>, a ${a.ck.m} m do local`:'Sem check-in ainda'}</p><div class="brow"><button class="btn dark" data-act="pres" data-id="${a.id}">Compareceu</button><button class="btn ghost" data-act="falta" data-id="${a.id}">Faltou</button></div>`;
+ if(a.st==='concluida')act=a.rC?'<p class="mut">Avaliado.</p>':`<button class="btn" data-act="rateWk" data-id="${a.id}">Avaliar trabalhador</button>`;
+ return `<div class="cand">${avatar(w,52)}<div class="cb"><div class="ih"><b>${esc(un?w.nome:short(w.nome))}</b><span class="tag ${a.st==='enviada'?'t-enviada-e':'t-'+a.st}">${STE[a.st]}</span></div>
+ <span class="mut">${ageOf(w)} anos · ${esc(w.bairro)} · ${String(w.dist).replace('.',',')} km</span><span class="small">${stars(w.nota)} ${w.nota.toFixed(1)} · ${w.pres} diárias · ${w.faltas} falta(s)</span>
+ <p class="apres">${esc(w.apres)}</p>${dchips(a.dias)}${act}</div></div>`}
+const FUN=['Servente de obra','Pedreiro','Carpinteiro','Armador','Ajudante geral','Carga e descarga','Ajudante de mudança','Limpeza pós-obra','Garçom','Repositor','Ajudante de colheita'];
+function vEN(){return `<h2>Nova vaga</h2><form id="fNova" class="form" novalidate>
+ <label>O que a pessoa vai fazer<input id="nf" list="funs" placeholder="Ex.: Servente de obra"></label><datalist id="funs">${FUN.map(f=>`<option value="${f}">`).join('')}</datalist>
+ <fieldset><legend>Dias que precisa</legend><div class="days">${DAYS.map(d=>`<button type="button" class="day" data-nday="${d}" aria-pressed="false"><small>${wd(d)}</small><b>${dm(d)}</b></button>`).join('')}</div></fieldset>
+ <div class="row2"><label>Quantas pessoas<input id="nq" type="number" min="1" value="1" inputmode="numeric"></label><label>Valor da diária (R$)<input id="nv" type="number" min="1" step="5" inputmode="decimal" placeholder="150"></label></div>
+ <div class="row2"><label>Início<input id="nhi" type="time" value="07:00"></label><label>Fim<input id="nhf" type="time" value="17:00"></label></div>
+ <label>Endereço do local<input id="ne" placeholder="Rua, número ou quadra/lote"></label><label>Bairro / loteamento<input id="nb"></label>
+ <label>Forma de pagamento<select id="np"><option>PIX no fim do dia</option><option>Dinheiro no fim do dia</option><option>PIX no fim da semana</option></select></label>
+ <fieldset><legend>A empresa oferece</legend><div class="chips">${['EPI fornecido','Almoço incluso','Transporte','Água e café'].map(x=>`<label class="ck chip"><input type="checkbox" name="nx" value="${x}">${x}</label>`).join('')}</div></fieldset>
+ <label>Informações complementares<textarea id="ni" rows="3" placeholder="O que levar, roupa, ponto de encontro…"></textarea></label>
+ <div class="cost" id="ncost"></div><p class="err" id="nerr"></p><button class="btn full">Publicar vaga</button></form>`}
+function hrs(a,b){const p=s=>{const[h,m]=s.split(':').map(Number);return h+m/60};let d=p(b)-p(a);if(d<=0)d+=24;return d}
+function updCost(){const el=$('#ncost');if(!el)return;const q=+$('#nq').value||0,v=+$('#nv').value||0,d=document.querySelectorAll('[data-nday].on').length;const span=$('#nhi').value&&$('#nhf').value?hrs($('#nhi').value,$('#nhf').value):0;const work=span>6?span-1:span;
+ el.innerHTML=`Custo estimado: <b>${brl(q*v*d)}</b> em diárias (${q} × ${d} dia(s) × ${brl(v)}) + R$ 20 por contato liberado.`+(work>8?`<br><span class="warn">Jornada de ${String(work).replace('.',',')} h de trabalho (já descontada 1 h de almoço). Acima de 8 h, pague hora extra; o limite é 2 h extras por dia (CLT, art. 59).</span>`:'')}
+function saveNova(){const g=id=>$('#'+id).value.trim();const dias=[...document.querySelectorAll('[data-nday].on')].map(b=>b.dataset.nday).sort();const E=[];
+ if(!g('nf'))E.push('Diga o que a pessoa vai fazer.');if(!dias.length)E.push('Escolha pelo menos um dia.');if(!(+g('nq')>=1))E.push('Quantidade mínima: 1 pessoa.');if(!(+g('nv')>0))E.push('Informe o valor da diária.');if(!g('ne')||!g('nb'))E.push('Informe endereço e bairro.');
+ const cc=CO[S.co],lim=LIM[isPlano(cc)?'mensal':'avulso'];if(ativas(cc)>=lim)E.push(`Limite de ${lim} vagas ativas atingido.`);
+ if(E.length){$('#nerr').innerHTML=E.map(esc).join('<br>');return}
+ VG.push({id:'v'+Date.now(),co:S.co,fun:g('nf'),dias,val:+g('nv'),hi:g('nhi'),hf:g('nhf'),bairro:g('nb'),end:g('ne'),dist:Math.round((1+Math.random()*8)*10)/10,qtd:+g('nq'),pag:g('np'),extras:[...document.querySelectorAll('[name=nx]:checked')].map(i=>i.value),info:g('ni')});
+ S.tab.emp='vagas';toast('Vaga publicada. Trabalhadores com esses dias livres já podem ver.');render()}
+function vEP(){const c=CO[S.co];const tot=c.ext.reduce((s,e)=>s+e.v,0);
+ const pl=isPlano(c),pf=c.tipo==='pf';
+ return `<div class="stats">${stat(c.nota.toFixed(1),'nota')}${stat(c.n,'avaliações')}${stat(brl(c.cred),'crédito')}${stat(c.strikes,'ocorrências')}</div>
+ <h2>Plano</h2><div class="plans">
+ <div class="plan ${pl?'':'cur'}"><b>Avulso</b><div class="price sm">${brl(20)}<small>por contato</small></div><span class="mut">1º contato: <b>${brl(10)}</b>, uma vez por CNPJ ou CPF${bonusOk(c)?' (disponível)':' (já usado)'}. Se a pessoa desistir, o valor volta como crédito. Até ${LIM.avulso} vagas ativas. Sem mensalidade.</span>${pl?'':'<span class="tag">Seu plano</span>'}</div>
+ <div class="plan ${pl?'cur':''}"><b>Plano Mensal</b><div class="price sm">${brl(PLANO)}<small>por mês</small></div><span class="mut">Vagas e contatos ilimitados, até ${LIM.mensal} vagas ativas ao mesmo tempo. Selo "Contratante Plano" nas vagas. Se alguém desistir no mês, a próxima mensalidade tem <b>R$ 20 de desconto</b> (um desconto por mês, seja 1 ou 20 desistências).</span>${c.desc&&pl?`<span class="note">Próxima mensalidade: <b>${brl(PLANO-c.desc)}</b></span>`:''}${pl?`<span class="tag">Ativo até ${dm(c.ate)}</span><button class="btn ghost" data-act="cancelPlano">Cancelar renovação</button>`:'<button class="btn" data-act="assinar">Assinar</button>'}</div></div>
+ <h2>Dados do contratante</h2><form id="fEmp" class="form" novalidate>
+ <label>Tipo de cadastro<select id="et"><option value="pj" ${pf?'':'selected'}>Empresa (CNPJ)</option><option value="pf" ${pf?'selected':''}>Pessoa física (CPF): casa, produtor rural, autônomo</option></select></label>
+ <label><span id="lnm">${pf?'Nome completo':'Razão social'}</span><input id="en" value="${esc(c.nome)}"></label>
+ <label><span id="ldc">${pf?'CPF':'CNPJ'}</span><input id="ed" value="${esc(c.doc)}" inputmode="numeric"></label>
+ <div class="row2"><label>Responsável<input id="er" value="${esc(c.resp)}"></label><label>WhatsApp<input id="ew" value="${esc(c.wa)}" inputmode="tel"></label></div>
+ <label>Endereço<input id="ee" value="${esc(c.end)}"></label><p class="err" id="eerr"></p><button class="btn full">Salvar</button></form>
+ <h2 style="margin-top:20px">Extrato</h2><table><thead><tr><th>Data</th><th>Descrição</th><th class="n">Valor</th></tr></thead><tbody>${c.ext.map(e=>`<tr><td>${dm(e.d)}</td><td>${esc(e.t)}</td><td class="n">${brl(e.v)}</td></tr>`).join('')}<tr><td></td><td><b>Total</b></td><td class="n"><b>${brl(tot)}</b></td></tr></tbody></table>
+ <button class="btn ghost full" data-act="zerar">Protótipo: simular novo cadastro de contratante</button>`}
+function saveEmp(){const c=CO[S.co],g=id=>$('#'+id).value.trim(),E=[];const d=digits(g('ed'));
+ if(g('en').length<3)E.push('Informe o nome.');const tp=$('#et').value;if(tp==='pj'?!cnpjOk(d):!cpfOk(d))E.push(tp==='pj'?'CNPJ inválido.':'CPF inválido.');if(digits(g('ew')).length!==11)E.push('WhatsApp inválido.');if(!g('ee'))E.push('Informe o endereço.');
+ if(E.length){$('#eerr').innerHTML=E.map(esc).join('<br>');return}Object.assign(c,{tipo:$('#et').value,nome:g('en'),doc:g('ed'),resp:g('er'),wa:fmtWa(g('ew')),end:g('ee')});toast('Dados salvos.');render()}
+
+/* ---------- MODERAÇÃO ---------- */
+function vMD(){return `<p class="note" style="margin-bottom:12px">Trabalhador: 1ª falta confirmada = 7 dias fora, 2ª = 30 dias, 3ª = CPF banido. Empresa: falta falsa comprovada = advertência, 2ª = CNPJ banido.</p><h2>Disputas</h2>`+(DP.length?DP.map(d=>{const a=gA(d.ap),v=gV(a.v),w=WK[a.w],c=CO[v.co];
+ return `<div class="item"><div class="ih"><b>${esc(c.nome)} × ${esc(w.nome)}</b><span class="tag ${d.st==='aberta'?'t-falta':''}">${d.st==='aberta'?'Aberta':esc(d.st)}</span></div><div class="mut">${esc(v.fun)} · ${a.dias.map(lbl).join(', ')}</div>
+ <p class="note"><b>Empresa:</b> registrou falta.<br><b>Trabalhador:</b> ${esc(d.txt)}</p>
+ <dl class="kv"><dt>Check-in</dt><dd>${a.ck?`${esc(a.ck.h)} · ${a.ck.m} m do local${a.ck.foto?' · com foto':''}`:'Não fez'}</dd><dt>Anexos</dt><dd>${d.arq} arquivo(s)</dd><dt>Trabalhador</dt><dd>${w.pres} diárias · ${w.faltas} falta(s) · ${w.strikes} ocorr.</dd><dt>Empresa</dt><dd>nota ${c.nota.toFixed(1)} · ${c.strikes} ocorr.</dd></dl>
+ ${d.st==='aberta'?`<div class="brow"><button class="btn ghost" data-act="res" data-id="${d.id}" data-r="falta">Falta confirmada</button><button class="btn dark" data-act="res" data-id="${d.id}" data-r="foi">Trabalhador compareceu</button></div>`:''}</div>`}).join(''):'<div class="empty">Nenhuma disputa.</div>')}
+function vMU(){return `<h2>Trabalhadores</h2><table class="stack"><thead><tr><th>Nome</th><th class="n">Nota</th><th class="n">Diárias</th><th class="n">Faltas</th><th>Situação</th></tr></thead><tbody>${Object.values(WK).map(w=>`<tr><td>${esc(w.nome)}</td><td class="n">${w.nota.toFixed(1)}</td><td class="n">${w.pres}</td><td class="n">${w.faltas}</td><td>${esc(pen(w.strikes))}</td></tr>`).join('')}</tbody></table>
+ <h2>Contratantes</h2><table class="stack"><thead><tr><th>Nome</th><th>Tipo</th><th class="n">Nota</th><th class="n">Ocorr.</th><th>Situação</th></tr></thead><tbody>${Object.values(CO).map(c=>`<tr><td>${esc(c.nome)}</td><td>${c.tipo==='pf'?'CPF':'CNPJ'}</td><td class="n">${c.nota.toFixed(1)}</td><td class="n">${c.strikes}</td><td>${esc(c.status)}</td></tr>`).join('')}</tbody></table>`}
+
+/* ---------- ações ---------- */
+const ACT={
+ yes:()=>decide(true),no:()=>decide(false),unskip:()=>{S.skip.clear();render()},
+ cancel:id=>{AP=AP.filter(a=>a.id!==id);toast('Candidatura cancelada.');render()},
+ conf:id=>{gA(id).st='confirmada';toast('Presença confirmada. A empresa foi avisada.');render()},
+ desist:id=>{const a=gA(id);a.st='recusada';{const cc=CO[gV(a.v).co];if(a.pago)cc.cred+=a.pago;else if(isPlano(cc))cc.desc=20;}toast('Tudo bem. A empresa foi avisada para chamar outra pessoa.');render()},
+ checkin:id=>{const a=gA(id),v=gV(a.v);openModal(`<h3>Check-in no local</h3><p class="note">Local da vaga: ${esc(v.end)} – ${esc(v.bairro)}</p><p>O app confere sua localização e registra o horário. Isso vale como prova se houver disputa.</p><label class="lbl">Foto no local (opcional)<input type="file" id="ckf" accept="image/*"></label><p class="mut small">Localização simulada neste protótipo.</p><div class="mact"><button class="btn ghost" data-close>Cancelar</button><button class="btn" id="ckok">Registrar check-in</button></div>`);
+  $('#ckok').onclick=()=>{const n=new Date();a.ck={h:String(n.getHours()).padStart(2,'0')+':'+String(n.getMinutes()).padStart(2,'0'),m:10+Math.floor(Math.random()*50),foto:!!$('#ckf').files.length};closeModal();toast('Check-in registrado às '+a.ck.h+'.');render()}},
+ contest:id=>{const a=gA(id),v=gV(a.v),c=CO[v.co];openModal(`<h3>Contestar falta</h3><p>${esc(c.nome)} registrou que você faltou em ${a.dias.map(lbl).join(', ')}.</p>${a.ck?`<p class="note">Seu check-in vai anexado: ${esc(a.ck.h)}, a ${a.ck.m} m do local.</p>`:`<p class="note">Você não fez check-in. Envie outras provas: foto no local, conversa no WhatsApp, comprovante do PIX, testemunha.</p>`}
+  <label class="lbl">O que aconteceu<textarea id="ctx" rows="3"></textarea></label><label class="lbl">Provas (fotos, prints)<input type="file" id="ctf" multiple accept="image/*,.pdf"></label><p class="err" id="cte"></p><div class="mact"><button class="btn ghost" data-close>Cancelar</button><button class="btn" id="ctok">Enviar para análise</button></div>`);
+  $('#ctok').onclick=()=>{const t=$('#ctx').value.trim(),f=$('#ctf').files.length;if(t.length<10){$('#cte').textContent='Conte o que aconteceu (mínimo 10 caracteres).';return}if(!a.ck&&!f){$('#cte').textContent='Sem check-in, anexe pelo menos uma prova.';return}a.st='contestada';DP.unshift({id:'d'+Date.now(),ap:a.id,txt:t,arq:f,st:'aberta'});closeModal();toast('Contestação enviada. Veja na aba Moderação.');render()}},
+ rateCo:id=>{const a=gA(id);rateModal('emp',CO[gV(a.v).co].nome,()=>{a.rW=true;toast('Avaliação enviada. Aparece quando a empresa também avaliar, ou em 7 dias.')})},
+ open:id=>{S.open=S.open===id?null:id;render()},
+ unlock:id=>{const a=gA(id),w=WK[a.w],c=CO[S.co],p=preco(c);
+  const go=cr=>{if(cr)c.cred-=p;else if(p)c.ext.unshift({d:HOJE,t:(p===10?'1º contato (boas-vindas) – ':'Contato liberado – ')+w.nome,v:p,tipo:'contato'});if(p===10)USED.add(digits(c.doc));a.st='liberada';a.lib=HOJE;a.pago=p;closeModal();toast('Contato liberado. '+first(w.nome)+' foi avisado para confirmar.');render()};
+  if(!p){openModal(`<h3>Liberar contato de ${esc(short(w.nome))}</h3><p>Incluso no seu Plano Mensal. Você recebe nome completo e WhatsApp.</p><div class="mact"><button class="btn ghost" data-close>Cancelar</button><button class="btn" id="pp">Liberar</button></div>`);$('#pp').onclick=()=>go(false);return}
+  openModal(`<h3>Liberar contato de ${esc(short(w.nome))}</h3><p>Você paga <b>${brl(p)}</b>${p===10?' (1º contato de empresa nova)':''} e recebe nome completo e WhatsApp. Se não houver confirmação em 12 h, ou se a pessoa desistir, o valor volta como crédito.</p><div class="pix">${QR}</div><p class="mut small" style="text-align:center">PIX simulado: nenhum pagamento real.</p><div class="mact"><button class="btn ghost" data-close>Cancelar</button>${c.cred>=p?`<button class="btn ghost" id="pc">Usar crédito (${brl(c.cred)})</button>`:''}<button class="btn" id="pp">Já paguei</button></div>`);
+  $('#pp').onclick=()=>go(false);const pc=$('#pc');if(pc)pc.onclick=()=>go(true)},
+ assinar:()=>{const c=CO[S.co];openModal(`<h3>Assinar Plano Mensal</h3><p><b>${brl(PLANO)} por mês</b>: vagas e contatos ilimitados, até ${LIM.mensal} vagas ativas, selo "Empresa Plano". Renovação automática; cancele quando quiser, vale até o fim do mês pago.</p>${c.cred?`<p class="note">Seu crédito de ${brl(c.cred)} continua guardado para quando voltar ao avulso.</p>`:''}<div class="pix">${QR}</div><p class="mut small" style="text-align:center">PIX simulado: nenhum pagamento real.</p><div class="mact"><button class="btn ghost" data-close>Cancelar</button><button class="btn" id="ap">Já paguei</button></div>`);
+  $('#ap').onclick=()=>{c.plano='mensal';c.ate=addD(30);c.ext.unshift({d:HOJE,t:'Plano Mensal',v:PLANO,tipo:'plano'});closeModal();toast('Plano Mensal ativo. Contatos liberados sem custo.');render()}},
+ cancelPlano:()=>{const c=CO[S.co];openModal(`<h3>Cancelar renovação?</h3><p>O plano continua valendo até ${dm(c.ate)}. Depois volta para o avulso (${brl(20)} por contato). Neste protótipo a troca é imediata.</p><div class="mact"><button class="btn ghost" data-close>Manter plano</button><button class="btn" id="cp">Cancelar renovação</button></div>`);$('#cp').onclick=()=>{c.plano='avulso';closeModal();toast('Voltou para o avulso.');render()}},
+ zerar:()=>{const c=CO[S.co];openModal(`<h3>Novo cadastro de contratante</h3><p class="mut">Simula alguém se cadastrando. O 1º contato por R$ 10 vale uma vez por CNPJ ou CPF.</p>
+  <label class="lbl">Tipo<select id="zt"><option value="pj">Empresa (CNPJ)</option><option value="pf">Pessoa física (CPF)</option></select></label>
+  <label class="lbl">Nome ou razão social<input id="zn"></label><label class="lbl">CNPJ ou CPF<input id="zd" inputmode="numeric"></label>
+  <p class="mut small">Para testar: CNPJ 11.444.777/0001-61 ou CPF 111.444.777-35. O CNPJ 11.222.333/0001-81 já usou o desconto.</p><p class="err" id="ze"></p>
+  <div class="mact"><button class="btn ghost" data-close>Cancelar</button><button class="btn" id="zok">Cadastrar</button></div>`);
+  $('#zok').onclick=()=>{const t=$('#zt').value,n=$('#zn').value.trim(),d=$('#zd').value;if(n.length<3){$('#ze').textContent='Informe o nome.';return}if(t==='pj'?!cnpjOk(d):!cpfOk(d)){$('#ze').textContent=t==='pj'?'CNPJ inválido.':'CPF inválido.';return}
+   Object.assign(c,{tipo:t,nome:n,doc:t==='pj'?d:fmtCpf(d),ext:[],plano:'avulso',cred:0,desc:0,nota:5,n:0});closeModal();toast(bonusOk(c)?'Cadastro feito: o 1º contato sai por R$ 10.':'Este documento já usou o desconto: contatos a R$ 20.');render()}},
+ dismiss:id=>{gA(id).st='dispensada';render()},
+ simconf:id=>{gA(id).st='confirmada';toast('Trabalhador confirmou presença.');render()},
+ pres:id=>{const a=gA(id),w=WK[a.w];a.st='concluida';w.pres+=a.dias.length;rateModal('trab',w.nome,()=>{a.rC=true;toast('Avaliação enviada às cegas.')});render()},
+ falta:id=>{const a=gA(id),w=WK[a.w];openModal(`<h3>Registrar falta de ${esc(first(w.nome))}?</h3>${a.ck?`<p class="note warn">Atenção: há check-in às ${esc(a.ck.h)}, a ${a.ck.m} m do local. Se for contestada e comprovada a presença, sua empresa leva advertência; na reincidência, é banida.</p>`:'<p class="note">Sem check-in registrado.</p>'}<p>O trabalhador tem 48 h para contestar. Sem contestação, vira ocorrência na conta dele.</p><div class="mact"><button class="btn ghost" data-close>Voltar</button><button class="btn" id="fok">Registrar falta</button></div>`);
+  $('#fok').onclick=()=>{a.st='falta';w.faltas++;closeModal();toast('Falta registrada.');render()}},
+ rateWk:id=>{const a=gA(id);rateModal('trab',WK[a.w].nome,()=>{a.rC=true;toast('Avaliação enviada às cegas.')})},
+ res:(id,t)=>{const d=DP.find(x=>x.id===id),a=gA(d.ap),w=WK[a.w],c=CO[gV(a.v).co];
+  if(t.dataset.r==='falta'){a.st='falta';w.strikes++;d.st='Falta confirmada';toast(w.nome+': '+pen(w.strikes)+'.')}
+  else{a.st='concluida';w.faltas=Math.max(0,w.faltas-1);w.pres+=a.dias.length;c.strikes++;c.status=c.strikes>=2?'Banida':'Advertida';d.st='Presença comprovada';toast(c.nome+': '+c.status.toLowerCase()+'.')}render()}
+};
+
+/* ---------- render e eventos ---------- */
+const TABS={trab:[['vagas','Vagas'],['minhas','Minhas diárias'],['perfil','Meu cadastro']],emp:[['vagas','Minhas vagas'],['nova','Nova vaga'],['perfil','Cadastro e plano']],mod:[['disputas','Disputas'],['usuarios','Usuários']]};
+const VIEW={trab:{vagas:vTV,minhas:vTM,perfil:vTP},emp:{vagas:vEV,nova:vEN,perfil:vEP},mod:{disputas:vMD,usuarios:vMU}};
+function badge(k){let n=0;if(S.mode==='trab'&&k==='minhas')n=AP.filter(a=>a.w===S.me&&need(a)).length;if(S.mode==='emp'&&k==='vagas')n=AP.filter(a=>gV(a.v).co===S.co&&a.st==='enviada').length;if(S.mode==='mod'&&k==='disputas')n=DP.filter(d=>d.st==='aberta').length;return n?`<span class="bdg">${n}</span>`:''}
+function render(){document.querySelectorAll('[data-mode]').forEach(b=>{b.classList.toggle('on',b.dataset.mode===S.mode);b.setAttribute('aria-selected',b.dataset.mode===S.mode)});
+ const cur=S.tab[S.mode];$('#tabs').innerHTML=TABS[S.mode].map(([k,t])=>`<button data-tab="${k}" class="${k===cur?'on':''}">${t}${badge(k)}</button>`).join('');
+ $('#view').innerHTML=VIEW[S.mode][cur]();
+ if(S.mode==='trab'&&cur==='vagas')bindDeck();if(S.mode==='trab'&&cur==='perfil')upWords();if(S.mode==='emp'&&cur==='nova')updCost()}
+function upWords(){const t=$('#tp'),c=$('#tpc');if(!t||!c)return;const n=words(t.value);c.textContent=n+' de 200 palavras';c.className='small '+(n>200?'warn':'mut')}
+document.addEventListener('click',e=>{const t=e.target.closest('[data-mode],[data-tab],[data-tabgo],[data-day],[data-nday],[data-act],[data-close]');if(!t)return;
+ if(t.dataset.mode){S.mode=t.dataset.mode;try{localStorage.setItem('dj-mode',S.mode)}catch(x){}render();return}
+ if(t.dataset.tab){S.tab[S.mode]=t.dataset.tab;render();return}
+ if(t.dataset.tabgo){S.tab[S.mode]=t.dataset.tabgo;render();return}
+ if(t.dataset.day){S.sel.has(t.dataset.day)?S.sel.delete(t.dataset.day):S.sel.add(t.dataset.day);render();return}
+ if(t.dataset.nday){t.classList.toggle('on');t.setAttribute('aria-pressed',t.classList.contains('on'));updCost();return}
+ if(t.hasAttribute('data-close')){closeModal();return}
+ const f=ACT[t.dataset.act];if(f)f(t.dataset.id,t)});
+$('#modal').addEventListener('click',e=>{if(e.target.id==='modal')closeModal()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#modal').hidden){closeModal();return}
+ if(!$('#modal').hidden||S.mode!=='trab'||S.tab.trab!=='vagas'||/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))return;
+ if(e.key==='ArrowRight')decide(true);if(e.key==='ArrowLeft')decide(false)});
+document.addEventListener('input',e=>{const id=e.target.id;
+ if(id==='tw'||id==='ew')e.target.value=fmtWa(e.target.value);
+ if(id==='tc')e.target.value=fmtCpf(e.target.value);
+ if(id==='tb'){const a=ageOf({nasc:e.target.value});$('#ta').value=isNaN(a)?'':a+' anos'}
+ if(id==='tp')upWords();
+ if(['nq','nv','nhi','nhf'].includes(id))updCost()});
+document.addEventListener('change',e=>{if(e.target.id==='et'){const pf=e.target.value==='pf';$('#lnm').textContent=pf?'Nome completo':'Razão social';$('#ldc').textContent=pf?'CPF':'CNPJ';return}if(e.target.id!=='tf'||!e.target.files[0])return;const r=new FileReader();r.onload=()=>{S.foto=r.result;$('#pv').innerHTML=avatar({...WK[S.me],foto:S.foto},72)};r.readAsDataURL(e.target.files[0])});
+document.addEventListener('submit',e=>{e.preventDefault();({fTrab:saveTrab,fNova:saveNova,fEmp:saveEmp})[e.target.id]?.()});
+render();
+}
+</script>
+</body></html>
