@@ -510,10 +510,20 @@ await cenario('Contratante PJ: cadastro, logo e nova vaga (mapa, busca offline, 
   await page.waitForFunction(() => /encontrado/.test(document.querySelector('[data-geotxt]').textContent), null, { timeout: 8000 }).catch(() => {});
   check(/Endereço encontrado/.test(await page.innerText('[data-geotxt]')), 'endereço encontrado marca o mapa');
   ctx.__nominatim = null;
-  // estou no local
+  // estou no local: sem internet para o endereço, só marca o ponto
   await page.click('[data-geo]');
-  await page.waitForFunction(() => /onde você está/.test(document.querySelector('[data-geotxt]').textContent), null, { timeout: 8000 }).catch(() => {});
+  await page.waitForFunction(() => /onde você está/.test(document.querySelector('[data-geotxt]').textContent) && !/Buscando/.test(document.querySelector('[data-geotxt]').textContent), null, { timeout: 8000 }).catch(() => {});
   check(/Ponto marcado onde você está/.test(await page.innerText('[data-geotxt]')), '"Estou no local agora" usa o GPS', await page.innerText('[data-geotxt]'));
+  check(await page.inputValue('[name=endereco]') === 'Rua das Nogueiras, 500', 'sem resposta do mapa, o endereço digitado fica');
+  // estou no local: preenche rua e bairro do ponto
+  await page.fill('[name=endereco]', ''); await page.fill('[name=bairro]', '');
+  ctx.__nominatim = { address: { road: 'Rua das Nogueiras', suburb: 'Setor Industrial', city: 'Sinop' } };
+  await page.click('[data-geo]');
+  await page.waitForFunction(() => /Preenchemos/.test(document.querySelector('[data-geotxt]').textContent), null, { timeout: 8000 }).catch(() => {});
+  check(await page.inputValue('[name=endereco]') === 'Rua das Nogueiras' && await page.inputValue('[name=bairro]') === 'Setor Industrial', '"Estou no local agora" preenche rua e bairro', [await page.inputValue('[name=endereco]'), await page.inputValue('[name=bairro]')]);
+  check(/coloque o número/.test(await page.innerText('[data-geotxt]')), 'pede para conferir e colocar o número', await page.innerText('[data-geotxt]'));
+  await page.fill('[name=endereco]', 'Rua das Nogueiras, 500');
+  ctx.__nominatim = null;
   // toque no mapa
   await page.click('[data-mapa]', { position: { x: 100, y: 100 } });
   check(/Ponto marcado|onde você está|encontrado/.test(await page.innerText('[data-geotxt]')), 'toque no mapa marca ponto');
