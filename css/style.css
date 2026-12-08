@@ -230,3 +230,4 @@ input::-ms-reveal{display:none}
 .modos .buscar:hover{background:var(--pan)}
 .modos .buscar:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
 @media(max-width:420px){.modos .buscar{padding:0 7px;font-size:12px}}
+.modos .buscar.on{background:var(--pet);color:#fff}
