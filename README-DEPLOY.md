@@ -2,7 +2,7 @@
 
 Passo a passo para publicar o site em **freelasinop.com.br**. Siga na ordem. Cada etapa diz onde clicar e o que copiar.
 
-> **Regra de ouro:** chaves e senhas (service role key, chave do Asaas, token do webhook) **nunca** vão para o chat, e-mail ou WhatsApp. Elas são coladas só nos painéis indicados abaixo. A única chave que pode ficar no código é a **anon key** do Supabase, porque ela é pública por natureza.
+> **Regra de ouro:** chaves e senhas (service role key, Access Token e assinatura secreta do Mercado Pago) **nunca** vão para o chat, e-mail ou WhatsApp. Elas são coladas só nos painéis indicados abaixo. A única chave que pode ficar no código é a **anon key** do Supabase, porque ela é pública por natureza.
 
 ---
 
@@ -63,12 +63,11 @@ Saia e entre de novo no site: aparecem as abas de Moderação (disputas, pagamen
 | `SUPABASE_URL` | Supabase → Project Settings → API → Project URL | Sim |
 | `SUPABASE_ANON_KEY` | Supabase → Project Settings → API Keys → anon public | Sim |
 | `SUPABASE_SERVICE_ROLE_KEY` | Supabase → Project Settings → API → service_role (secreta) | Sim |
-| `PIX_CHAVE_MANUAL` | Sua chave PIX que vai receber os pagamentos enquanto o Asaas não estiver pronto (CNPJ, e-mail ou chave aleatória) | Sim, até ativar o Asaas |
+| `PIX_CHAVE_MANUAL` | Sua chave PIX que vai receber os pagamentos enquanto o Mercado Pago não estiver ligado (CNPJ, e-mail ou chave aleatória) | Sim, até ativar o Mercado Pago |
 | `PIX_NOME` | Nome que aparece no QR Code do PIX manual (até 25 letras, ex.: `FREELA SINOP`) | Não (padrão FREELASINOP) |
 | `PIX_CIDADE` | Cidade do recebedor no QR Code (ex.: `SINOP`) | Não (padrão SINOP) |
-| `ASAAS_API_KEY` | Asaas → Integrações → Chave de API (passo 5) | Só quando ativar o Asaas |
-| `ASAAS_BASE_URL` | Deixe vazio em produção. Para testar no sandbox use `https://api-sandbox.asaas.com/v3` | Não |
-| `ASAAS_WEBHOOK_TOKEN` | Você mesma inventa: uma senha longa (ex.: 40 letras e números). Use a mesma no Asaas | Só com o Asaas |
+| `MP_ACCESS_TOKEN` | Mercado Pago → Suas integrações → sua aplicação → Credenciais de produção → **Access Token** (passo 5) | Só quando ativar o Mercado Pago |
+| `MP_WEBHOOK_SECRET` | Mercado Pago → sua aplicação → Webhooks → **Assinatura secreta** (aparece depois de salvar o webhook) | Junto com o Access Token |
 
 5. Clique em **Deploy**. Em 1 minuto o site fica no ar num endereço `freelasinop-xxxx.vercel.app`. Teste por ele primeiro.
 
@@ -91,20 +90,24 @@ Saia e entre de novo no site: aparecem as abas de Moderação (disputas, pagamen
 
 ---
 
-## 5. Asaas (cobrança PIX automática)
+## 5. Mercado Pago (cobrança automática)
 
-Enquanto o Asaas não estiver aprovado, o site funciona no **modo PIX manual**: o contratante vê a sua chave PIX e o valor; quando o dinheiro cair, você entra em **Moderação → Pagamentos** e clica em **Confirmar**. O contato é liberado na hora.
+Enquanto o Mercado Pago não estiver ligado, o site funciona no **modo PIX manual**: quem paga vê a sua chave PIX e o valor; quando o dinheiro cair, você entra em **Moderação → Pagamentos** (ou **Moderação → Profissionais**, para anúncios) e clica em **Confirmar**.
 
-Para ativar a cobrança automática:
+Com o Mercado Pago ligado:
+- contatos e plano do contratante: PIX gerado pelo Mercado Pago (0,99%), liberado sozinho quando cai;
+- anúncio do profissional: cartão com renovação automática (assinatura do Mercado Pago) ou PIX do período (1 mês ou 1 ano).
 
-1. Crie a conta em **asaas.com** (com o CPF ou o CNPJ da plataforma) e envie os documentos pedidos. A aprovação pode levar alguns dias.
-2. **Teste primeiro no sandbox**: crie uma conta em **sandbox.asaas.com**, gere a chave de API lá e cadastre no Vercel `ASAAS_API_KEY` (do sandbox) e `ASAAS_BASE_URL = https://api-sandbox.asaas.com/v3`. Redeploy. Faça uma liberação de contato de teste e pague pelo próprio painel do sandbox.
-3. Webhook (aviso de pagamento): no Asaas → **Integrações** → **Webhooks** → **Adicionar**:
-   - URL: `https://freelasinop.com.br/api/asaas-webhook`
-   - Token de autenticação: o mesmo valor que você colocou em `ASAAS_WEBHOOK_TOKEN`.
-   - Eventos: **Cobrança recebida** (PAYMENT_RECEIVED) e **Cobrança confirmada** (PAYMENT_CONFIRMED).
-   - Versão da API: v3. Ative a fila (deixe ligado).
-4. Funcionou no sandbox? Troque no Vercel a `ASAAS_API_KEY` pela chave de **produção**, **apague** `ASAAS_BASE_URL`, cadastre o webhook também na conta de produção e faça Redeploy.
+Para ativar:
+
+1. Abra a **Conta Negócio** no Mercado Pago (com o CNPJ da plataforma, se tiver) e cadastre uma **chave PIX** na conta (sem ela o PIX não é gerado).
+2. Em **mercadopago.com.br/developers** → **Suas integrações** → **Criar aplicação** (nome: freelaSinop; tipo: pagamentos online; produto: Checkout Transparente / API de pagamentos e Assinaturas).
+3. Na aplicação → **Credenciais de produção** → copie o **Access Token** (começa com `APP_USR-`) e cole no Vercel em `MP_ACCESS_TOKEN`. Ele é secreto: não mande por chat.
+4. Na aplicação → **Webhooks** → **Configurar notificações** → modo **Produção**:
+   - URL: `https://www.freelasinop.com.br/api/mp-webhook`
+   - Eventos: **Pagamentos** e **Planos e assinaturas** (assinaturas, pagamentos de assinaturas).
+   - Salve, clique em **Revelar** a **assinatura secreta** e cole no Vercel em `MP_WEBHOOK_SECRET`.
+5. Faça **Redeploy** no Vercel. Teste com uma liberação de contato de valor real pequeno e confira que o contato libera sozinho.
 
 ---
 

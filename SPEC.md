@@ -72,11 +72,11 @@ Todas `security definer`, validam `auth.uid()`, lançam exceção com mensagem e
 ## Fluxo de pagamento
 1. Front chama `solicitar_liberacao` ou `assinar_plano` → recebe `pagamento_id`.
 2. Front chama `POST /api/pix` com header `Authorization: Bearer <access_token do Supabase>` e corpo `{pagamento_id}`.
-   - Se o servidor tem `ASAAS_API_KEY`: cria cliente + cobrança PIX no Asaas, grava `asaas_id`, `pix_copia_cola`, `pix_qr_base64` em `pagamentos` (com service role) e responde `{modo:'asaas', copia_cola, qr_base64, valor}`.
+   - Se o servidor tem `MP_ACCESS_TOKEN`: cria um PIX no Mercado Pago (`external_reference` = `c:<pagamento>`), grava `gateway_id`, `pix_copia_cola`, `pix_qr_base64` em `pagamentos` (com service role) e responde `{modo:'mp', copia_cola, qr_base64, valor}`.
    - Senão: responde `{modo:'manual', chave: PIX_CHAVE_MANUAL, valor, pagamento_id}` (a dona confirma em Moderação → `confirmar_pagamento`).
-3. `POST /api/asaas-webhook` (header `asaas-access-token` = `ASAAS_WEBHOOK_TOKEN`): evento `PAYMENT_RECEIVED`/`PAYMENT_CONFIRMED` → chama `confirmar_pagamento` com a service role.
+3. `POST /api/mp-webhook` (assinatura `x-signature` conferida com `MP_WEBHOOK_SECRET`): busca o pagamento na API do Mercado Pago, confere status `approved` e valor, e chama `confirmar_pagamento` (`c:`), `confirmar_pagamento_prof` (`p:` PIX do anúncio; `a:` e `subscription_authorized_payment` para a assinatura no cartão).
 4. O front fica consultando o status do pagamento (select em `pagamentos` – RLS: contratante lê os seus) a cada 4 s até 'pago'.
-Variáveis de ambiente no Vercel: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `ASAAS_API_KEY` (opcional), `ASAAS_BASE_URL` (padrão `https://api.asaas.com/v3`; sandbox `https://api-sandbox.asaas.com/v3`), `ASAAS_WEBHOOK_TOKEN`, `PIX_CHAVE_MANUAL`.
+Variáveis de ambiente no Vercel: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `MP_ACCESS_TOKEN` (opcional), `MP_WEBHOOK_SECRET`, `PIX_CHAVE_MANUAL`.
 
 ## Contrato do front (SPA em app.html, roteamento por hash)
 - `js/config.js`: `export const SUPABASE_URL = 'COLE_AQUI'; export const SUPABASE_ANON_KEY = 'COLE_AQUI';`
