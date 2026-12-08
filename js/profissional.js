@@ -406,27 +406,40 @@ function vAssinatura(root, ctx, a, cartaoOk) {
 async function pixPeriodo(ctx, plano) {
   const u = ctx.ui;
   const box = u.openModal(`<h3>Pagamento PIX</h3><div data-area>${u.spinner()}</div><div class="mact"><button class="btn ghost" data-close>Fechar</button></div>`);
-  let timer = null;
+  let timer = null, g = null, cupom = null;
   const fechar = () => { if (timer) clearInterval(timer); u.closeModal(); ctx.refresh(); };
   box.querySelector('[data-close]').onclick = fechar;
   const area = box.querySelector('[data-area]');
-  try {
-    const g = await ctx.rpc('criar_pagamento_prof', { p_plano: plano });
+  const pago = msg => { if (timer) clearInterval(timer); u.closeModal(); u.toast(msg); ctx.refresh(); };
+
+  async function gerar() {
+    area.innerHTML = u.spinner();
     const d = await api(ctx, { acao: 'pix', pagamento_id: g.id });
     const auto = d.modo === 'mp';
     const img = auto && /^[A-Za-z0-9+/=]+$/.test(d.qr_base64 || '') ? `<img src="data:image/png;base64,${d.qr_base64}" width="220" height="220" alt="QR Code PIX">` : '';
-    area.innerHTML = `<p>Valor: <b>${u.brl(d.valor)}</b> (${plano === 'anual' ? '1 ano' : '1 mês'}). Abra o app do banco em <b>PIX › Ler QR Code</b> ou use o copia e cola.</p>
+    area.innerHTML = `<p>Valor: <b>${u.brl(d.valor)}</b> (${plano === 'anual' ? '1 ano' : '1 mês'})${cupom ? ` <span class="mut small">(cupom ${u.esc(cupom.cupom)}, era ${u.brl(cupom.valor_original)})</span>` : ''}. Abra o app do banco em <b>PIX › Ler QR Code</b> ou use o copia e cola.</p>
+      ${cupom ? '' : u.campoCupom()}
       <div class="pix" data-qr>${img || u.spinner()}</div>
       <label class="small" style="display:grid;gap:4px">PIX copia e cola<textarea readonly rows="3" data-cc>${u.esc(d.copia_cola)}</textarea></label>
       <button class="btn full" data-copy>Copiar código PIX</button>
       <p class="mut small" data-st>${auto ? 'Aguardando o pagamento… esta tela atualiza sozinha.' : `Chave: <b>${u.esc(d.chave)}</b> · ${u.esc(d.recebedor || '')}. A moderação confirma o pagamento (normalmente no mesmo dia) e o período é somado ao seu anúncio.`}</p>`;
     if (!img) u.desenharQr(area.querySelector('[data-qr]'), d.copia_cola);
     area.querySelector('[data-copy]').onclick = async () => { try { await navigator.clipboard.writeText(d.copia_cola); u.toast('Copiado.'); } catch { area.querySelector('[data-cc]').select(); } };
+    u.ligarCupom(area, async codigo => {
+      const r = await ctx.rpc('aplicar_cupom_prof', { p_pag: g.id, p_codigo: codigo });
+      if (r.liberado) return pago(`Cupom ${r.cupom} aplicado: período somado ao seu anúncio, sem custo.`);
+      cupom = r; u.toast(`Cupom ${r.cupom} aplicado. Novo valor: ${u.brl(r.valor)}.`);
+      try { await gerar(); } catch (e) { area.innerHTML = `<p class="err">${u.esc(e.message)}</p>`; }
+    });
+  }
+  try {
+    g = await ctx.rpc('criar_pagamento_prof', { p_plano: plano });
+    await gerar();
     timer = setInterval(async () => {
       if (!area.isConnected) { clearInterval(timer); return; }
       try {
         const { data } = await ctx.sb.from('prof_pagamentos').select('status').eq('id', g.id).single();
-        if (data && data.status === 'pago') { clearInterval(timer); u.closeModal(); u.toast('Pagamento confirmado! Período somado ao seu anúncio.'); ctx.refresh(); }
+        if (data && data.status === 'pago') pago('Pagamento confirmado! Período somado ao seu anúncio.');
       } catch { /* tenta no próximo ciclo */ }
     }, 4000);
   } catch (e) { area.innerHTML = `<p class="err">${u.esc(e.message)}</p>`; }

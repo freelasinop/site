@@ -1,5 +1,5 @@
 // freelaSinop – painel de moderação (somente admin)
-export const abas = [['ocorrencias', 'Pedidos de crédito'], ['pagamentos', 'Pagamentos'], ['profissionais', 'Profissionais'], ['usuarios', 'Usuários']];
+export const abas = [['ocorrencias', 'Pedidos de crédito'], ['pagamentos', 'Pagamentos'], ['profissionais', 'Profissionais'], ['cupons', 'Cupons'], ['usuarios', 'Usuários']];
 
 const num = v => Number(v || 0);
 const dataHora = ts => { if (!ts) return ''; try { const d = new Date(ts); return d.toLocaleDateString('pt-BR') + ' ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); } catch { return ''; } };
@@ -15,6 +15,7 @@ export async function render(rota, root, ctx) {
     if (rota === 'pagamentos') return await vPagamentos(root, ctx, topo);
     if (rota === 'usuarios') return await vUsuarios(root, ctx, topo);
     if (rota === 'profissionais') return await vProfissionais(root, ctx, topo);
+    if (rota === 'cupons') return await vCupons(root, ctx, topo);
     return await vOcorrencias(root, ctx, topo);
   } catch (e) { root.innerHTML = topo + `<p class="err">${u.esc(e.message)}</p>`; }
 }
@@ -86,6 +87,56 @@ async function vPagamentos(root, ctx, topo) {
       `<p class="mut">Total pendente: <b>${u.brl(tot)}</b></p>` : u.empty('Nenhum PIX aguardando confirmação.'));
 }
 
+/* ---------------- Cupons de desconto ---------------- */
+const ALVOS = [['contato', 'Liberação de contato'], ['plano', 'Plano Mensal'], ['vitrine', 'Anúncio de profissional']];
+const dataBr = d => d ? String(d).slice(0, 10).split('-').reverse().join('/') : '';
+const descCupom = (u, k) => k.tipo === 'percentual' ? `${String(num(k.valor)).replace('.', ',')}% de desconto` : `${u.brl(k.valor)} de desconto`;
+let cuponsCache = [];
+
+async function vCupons(root, ctx, topo) {
+  const u = ctx.ui;
+  cuponsCache = (await ctx.rpc('admin_cupons')) || [];
+  const sit = k => !k.ativo ? ['Desativado', ''] : k.vencido ? ['Vencido', ''] : (k.max_usos && num(k.usos) >= num(k.max_usos)) ? ['Esgotado', ''] : ['Ativo', 't-confirmada'];
+  root.innerHTML = topo + `<h2>Cupons de desconto</h2>
+  <p class="mut" style="margin-top:0">O cliente digita o código na tela do PIX e paga o valor com desconto. Cupom de 100% libera na hora, sem cobrança. Não vale para a assinatura no cartão.</p>
+  <form class="form item" data-fcupom novalidate>
+    <input type="hidden" name="id">
+    <h3 style="margin:0" data-ftit>Novo cupom</h3>
+    <div class="row2"><label>Código<input name="codigo" maxlength="20" placeholder="Ex.: NATAL10" autocomplete="off" style="text-transform:uppercase"></label>
+      <label>Descrição (só para vocês)<input name="descricao" maxlength="80" placeholder="Ex.: campanha de Natal"></label></div>
+    <div class="row2"><label>Tipo de desconto<select name="tipo"><option value="percentual">% (porcentagem)</option><option value="valor">R$ (valor fixo)</option></select></label>
+      <label>Desconto<input name="valor" type="number" min="0.01" step="any" inputmode="decimal" placeholder="Ex.: 10"></label></div>
+    <fieldset style="border:0;padding:0;margin:0"><legend style="font-weight:600;margin-bottom:6px">Vale para</legend>
+      ${ALVOS.map(([k, t]) => `<label class="ck"><input type="checkbox" name="aplica" value="${k}" checked> <span>${t}</span></label>`).join('')}</fieldset>
+    <div class="row2"><label>Válido até (opcional)<input name="valido_ate" type="date"></label>
+      <label>Limite de usos no total (opcional)<input name="max_usos" type="number" min="1" step="1" inputmode="numeric" placeholder="Sem limite"></label></div>
+    <label class="ck"><input type="checkbox" name="um_por_pessoa" checked> <span>Cada pessoa usa uma vez só</span></label>
+    <div class="brow"><button class="btn" type="submit" data-fbtn>Criar cupom</button><button class="btn ghost" type="button" data-act="cnovo" style="display:none">Cancelar edição</button></div>
+  </form>
+  <h2>Cupons criados ${cuponsCache.length ? `(${cuponsCache.length})` : ''}</h2>
+  ${cuponsCache.length ? cuponsCache.map(k => { const [st, cl] = sit(k); return `<div class="item"><div class="ih"><b style="letter-spacing:.5px">${u.esc(k.codigo)}</b><span class="tag ${cl}">${st}</span></div>
+    <div>${u.esc(descCupom(u, k))} · ${u.esc((k.aplica || []).map(a => (ALVOS.find(x => x[0] === a) || [a, a])[1]).join(', '))}</div>
+    <div class="mut small">${k.descricao ? u.esc(k.descricao) + ' · ' : ''}${k.valido_ate ? 'até ' + u.esc(dataBr(k.valido_ate)) + ' · ' : ''}${num(k.usos)}${k.max_usos ? '/' + num(k.max_usos) : ''} uso${num(k.usos) === 1 ? '' : 's'}${k.um_por_pessoa ? ' · 1 por pessoa' : ''}</div>
+    <div class="brow"><button class="btn ghost" data-act="ceditar" data-id="${u.esc(k.id)}">Editar</button>
+      <button class="btn ghost" data-act="cativo" data-id="${u.esc(k.id)}" data-ativo="${k.ativo ? 0 : 1}">${k.ativo ? 'Desativar' : 'Reativar'}</button></div></div>`; }).join('') : u.empty('Nenhum cupom criado ainda.')}`;
+  const f = root.querySelector('[data-fcupom]');
+  f.onsubmit = ev => {
+    ev.preventDefault();
+    const fd = new FormData(f);
+    const p = { id: fd.get('id') || null, codigo: String(fd.get('codigo') || '').trim().toUpperCase(), descricao: fd.get('descricao'),
+      tipo: fd.get('tipo'), valor: String(fd.get('valor') || '').replace(',', '.'), aplica: fd.getAll('aplica'),
+      valido_ate: fd.get('valido_ate') || null, max_usos: fd.get('max_usos') || null, um_por_pessoa: f.um_por_pessoa.checked };
+    if (!/^[A-Z0-9_-]{3,20}$/.test(p.codigo)) return u.toast('Código com 3 a 20 letras ou números, sem espaço nem acento.');
+    if (!(Number(p.valor) > 0)) return u.toast('Informe o desconto.');
+    if (p.tipo === 'percentual' && Number(p.valor) > 100) return u.toast('O desconto em % vai até 100.');
+    if (!p.aplica.length) return u.toast('Marque em que o cupom vale.');
+    u.busy(f.querySelector('[data-fbtn]'), async () => {
+      try { await ctx.rpc('admin_salvar_cupom', { p }); u.toast(p.id ? 'Cupom atualizado.' : `Cupom ${p.codigo} criado.`); render('cupons', root, ctx); }
+      catch (er) { u.toast(er.message); }
+    });
+  };
+}
+
 /* ---------------- Usuários ---------------- */
 async function vUsuarios(root, ctx, topo) {
   const u = ctx.ui;
@@ -119,6 +170,30 @@ async function acao(e, root, ctx, rota) {
     <div class="brow"><button class="btn ghost" data-x>Voltar</button><button class="btn" data-ok>Confirmar decisão</button></div>`);
     box.querySelector('[data-x]').onclick = () => u.closeModal();
     box.querySelector('[data-ok]').onclick = async () => { try { await ctx.rpc('resolver_ocorrencia', { p_oc: t.dataset.id, p_decisao: t.dataset.dec, p_obs: box.querySelector('[data-obs]').value.trim() }); u.closeModal(); u.toast('Decisão registrada.'); again(); } catch (er) { u.toast(er.message); } };
+    return;
+  }
+  if (t.dataset.act === 'cativo') {
+    const ativar = t.dataset.ativo === '1';
+    if (!ativar && !await u.confirmar('Desativar o cupom?', 'Ninguém mais consegue usar este código. Dá para reativar depois.', 'Desativar')) return;
+    try { await ctx.rpc('admin_cupom_ativo', { p_cupom: t.dataset.id, p_ativo: ativar }); u.toast(ativar ? 'Cupom reativado.' : 'Cupom desativado.'); again(); } catch (er) { u.toast(er.message); }
+    return;
+  }
+  if (t.dataset.act === 'ceditar' || t.dataset.act === 'cnovo') {
+    const f = root.querySelector('[data-fcupom]'); if (!f) return;
+    const k = t.dataset.act === 'ceditar' ? cuponsCache.find(x => x.id === t.dataset.id) : null;
+    f.reset();
+    f.id.value = k ? k.id : '';
+    f.codigo.value = k ? k.codigo : ''; f.codigo.readOnly = !!k;
+    if (k) {
+      f.descricao.value = k.descricao || ''; f.tipo.value = k.tipo; f.valor.value = num(k.valor);
+      for (const c of f.querySelectorAll('[name=aplica]')) c.checked = (k.aplica || []).includes(c.value);
+      f.valido_ate.value = k.valido_ate ? String(k.valido_ate).slice(0, 10) : ''; f.max_usos.value = k.max_usos || '';
+      f.um_por_pessoa.checked = !!k.um_por_pessoa;
+    }
+    f.querySelector('[data-ftit]').textContent = k ? `Editar cupom ${k.codigo}` : 'Novo cupom';
+    f.querySelector('[data-fbtn]').textContent = k ? 'Salvar alterações' : 'Criar cupom';
+    f.querySelector('[data-act=cnovo]').style.display = k ? '' : 'none';
+    f.scrollIntoView({ behavior: 'smooth', block: 'start' });
     return;
   }
   if (t.dataset.act === 'pconf') {

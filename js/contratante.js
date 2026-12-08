@@ -305,34 +305,46 @@ async function desenharQr(el, texto) {
 export async function pagar(ctx, pagamentoId, valor, aoPagar) {
   const u = ctx.ui;
   const box = u.openModal(`<h3>Pagamento PIX</h3><div data-area>${u.spinner()}</div><div class="brow"><button class="btn ghost" data-x>Fechar</button></div>`);
-  let timer = null, fechado = false;
+  let timer = null, fechado = false, cupom = null;
   const parar = () => { fechado = true; if (timer) clearInterval(timer); };
   box.querySelector('[data-x]').onclick = () => { parar(); u.closeModal(); };
   const area = box.querySelector('[data-area]');
-  let d;
-  try {
-    const { data } = await ctx.sb.auth.getSession();
-    const token = data?.session?.access_token;
-    const r = await fetch('/api/pix', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify({ pagamento_id: pagamentoId }) });
-    d = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(d.erro || d.error || 'Não foi possível gerar o PIX. Tente de novo.');
-  } catch (e) { area.innerHTML = `<p class="err">${u.esc(e.message)}</p>`; return; }
-  const v = d.valor ?? valor;
-  const img = /^[A-Za-z0-9+/=]+$/.test(d.qr_base64 || '') ? `<img src="data:image/png;base64,${d.qr_base64}" width="220" height="220" alt="QR Code PIX">` : '';
-  area.innerHTML = `<p>Valor: <b>${u.brl(v)}</b>. Abra o app do seu banco, escolha <b>PIX › Ler QR Code</b> e aponte para o código. Ou use o <b>PIX copia e cola</b>.</p>
-    ${d.copia_cola ? `<div class="pix" data-qr>${img || u.spinner()}</div>
-    <label class="small" style="display:grid;gap:4px">PIX copia e cola<textarea readonly rows="3" data-cc>${u.esc(d.copia_cola)}</textarea></label>
-    <button class="btn full" data-copy>Copiar código PIX</button>` : ''}
-    ${d.modo === 'manual' && d.chave ? `<p class="mut small" style="margin:0">Chave PIX: <b>${u.esc(d.chave)}</b>${d.recebedor ? ` · ${u.esc(d.recebedor)}` : ''}</p>` : ''}
-    <p class="mut small" data-st>${d.modo !== 'manual' ? 'Aguardando o pagamento… a tela atualiza sozinha.' : `Código do pagamento: ${u.esc(String(pagamentoId).slice(0, 8))}. Depois de pagar, aguarde a confirmação (normalmente em minutos). Esta tela atualiza sozinha.`}</p>`;
-  if (d.copia_cola && !img) desenharQr(area.querySelector('[data-qr]'), d.copia_cola);
-  const cp = area.querySelector('[data-copy]');
-  if (cp) cp.onclick = async () => { const txt = area.querySelector('[data-cc]').value; try { await navigator.clipboard.writeText(txt); u.toast('Copiado.'); } catch { area.querySelector('[data-cc]').select(); u.toast('Selecione e copie o código.'); } };
+  const pago = () => { parar(); u.closeModal(); aoPagar && aoPagar(); };
+
+  async function gerar() {
+    area.innerHTML = u.spinner();
+    let d;
+    try {
+      const { data } = await ctx.sb.auth.getSession();
+      const token = data?.session?.access_token;
+      const r = await fetch('/api/pix', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify({ pagamento_id: pagamentoId }) });
+      d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.erro || d.error || 'Não foi possível gerar o PIX. Tente de novo.');
+    } catch (e) { area.innerHTML = `<p class="err">${u.esc(e.message)}</p>`; return; }
+    const v = d.valor ?? valor;
+    const img = /^[A-Za-z0-9+/=]+$/.test(d.qr_base64 || '') ? `<img src="data:image/png;base64,${d.qr_base64}" width="220" height="220" alt="QR Code PIX">` : '';
+    area.innerHTML = `<p>Valor: <b>${u.brl(v)}</b>${cupom ? ` <span class="mut small">(cupom ${u.esc(cupom.cupom)}, era ${u.brl(cupom.valor_original)})</span>` : ''}. Abra o app do seu banco, escolha <b>PIX › Ler QR Code</b> e aponte para o código. Ou use o <b>PIX copia e cola</b>.</p>
+      ${cupom ? '' : u.campoCupom()}
+      ${d.copia_cola ? `<div class="pix" data-qr>${img || u.spinner()}</div>
+      <label class="small" style="display:grid;gap:4px">PIX copia e cola<textarea readonly rows="3" data-cc>${u.esc(d.copia_cola)}</textarea></label>
+      <button class="btn full" data-copy>Copiar código PIX</button>` : ''}
+      ${d.modo === 'manual' && d.chave ? `<p class="mut small" style="margin:0">Chave PIX: <b>${u.esc(d.chave)}</b>${d.recebedor ? ` · ${u.esc(d.recebedor)}` : ''}</p>` : ''}
+      <p class="mut small" data-st>${d.modo !== 'manual' ? 'Aguardando o pagamento… a tela atualiza sozinha.' : `Código do pagamento: ${u.esc(String(pagamentoId).slice(0, 8))}. Depois de pagar, aguarde a confirmação (normalmente em minutos). Esta tela atualiza sozinha.`}</p>`;
+    if (d.copia_cola && !img) desenharQr(area.querySelector('[data-qr]'), d.copia_cola);
+    const cp = area.querySelector('[data-copy]');
+    if (cp) cp.onclick = async () => { const txt = area.querySelector('[data-cc]').value; try { await navigator.clipboard.writeText(txt); u.toast('Copiado.'); } catch { area.querySelector('[data-cc]').select(); u.toast('Selecione e copie o código.'); } };
+    u.ligarCupom(area, async codigo => {
+      const r = await ctx.rpc('aplicar_cupom', { p_pag: pagamentoId, p_codigo: codigo });
+      if (r.liberado) { u.toast(`Cupom ${r.cupom} aplicado: não há nada a pagar.`); return pago(); }
+      cupom = r; u.toast(`Cupom ${r.cupom} aplicado. Novo valor: ${u.brl(r.valor)}.`); gerar();
+    });
+  }
+  await gerar();
   timer = setInterval(async () => {
     if (fechado || !area.isConnected || box.offsetParent === null) return parar();
     try {
       const { data } = await ctx.sb.from('pagamentos').select('status').eq('id', pagamentoId).single();
-      if (data && data.status === 'pago') { parar(); u.closeModal(); aoPagar && aoPagar(); }
+      if (data && data.status === 'pago') pago();
     } catch { /* tenta de novo no próximo ciclo */ }
   }, 4000);
 }
