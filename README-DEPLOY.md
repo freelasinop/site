@@ -67,6 +67,7 @@ Saia e entre de novo no site: aparecem as abas de Moderação (disputas, pagamen
 | `PIX_NOME` | Nome que aparece no QR Code do PIX manual (até 25 letras, ex.: `FREELA SINOP`) | Não (padrão FREELASINOP) |
 | `PIX_CIDADE` | Cidade do recebedor no QR Code (ex.: `SINOP`) | Não (padrão SINOP) |
 | `MP_ACCESS_TOKEN` | Mercado Pago → Suas integrações → sua aplicação → Credenciais de produção → **Access Token** (passo 5) | Só quando ativar o Mercado Pago |
+| `MP_PUBLIC_KEY` | Mesma tela → **Public Key** (começa com `APP_USR-`, é pública) | Para o cartão no site, sem conta no Mercado Pago |
 | `MP_WEBHOOK_SECRET` | Mercado Pago → sua aplicação → Webhooks → **Assinatura secreta** (aparece depois de salvar o webhook) | Junto com o Access Token |
 
 5. Clique em **Deploy**. Em 1 minuto o site fica no ar num endereço `freelasinop-xxxx.vercel.app`. Teste por ele primeiro.
@@ -103,6 +104,7 @@ Para ativar:
 1. Abra a **Conta Negócio** no Mercado Pago (com o CNPJ da plataforma, se tiver) e cadastre uma **chave PIX** na conta (sem ela o PIX não é gerado).
 2. Em **mercadopago.com.br/developers** → **Suas integrações** → **Criar aplicação** (nome: freelaSinop; tipo: pagamentos online; produto: Checkout Transparente / API de pagamentos e Assinaturas).
 3. Na aplicação → **Credenciais de produção** → copie o **Access Token** (começa com `APP_USR-`) e cole no Vercel em `MP_ACCESS_TOKEN`. Ele é secreto: não mande por chat.
+   Na mesma tela, copie a **Public Key** e cole em `MP_PUBLIC_KEY`: ela abre os campos do cartão dentro do site (o cliente não precisa de conta no Mercado Pago). Sem ela, o cartão abre a página do Mercado Pago, que pede login.
 4. Na aplicação → **Webhooks** → **Configurar notificações** → modo **Produção**:
    - URL: `https://www.freelasinop.com.br/api/mp-webhook`
    - Eventos: **Pagamentos** e **Planos e assinaturas** (assinaturas, pagamentos de assinaturas).
