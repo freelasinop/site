@@ -1,5 +1,5 @@
 // freelaSinop – painel de moderação (somente admin)
-export const abas = [['ocorrencias', 'Pedidos de crédito'], ['pagamentos', 'Pagamentos'], ['profissionais', 'Profissionais'], ['cupons', 'Cupons'], ['usuarios', 'Usuários']];
+export const abas = [['ocorrencias', 'Pedidos de crédito'], ['pagamentos', 'Pagamentos'], ['profissionais', 'Profissionais'], ['cupons', 'Cupons'], ['contato', 'Fale conosco'], ['usuarios', 'Usuários']];
 
 const num = v => Number(v || 0);
 const dataHora = ts => { if (!ts) return ''; try { const d = new Date(ts); return d.toLocaleDateString('pt-BR') + ' ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); } catch { return ''; } };
@@ -16,6 +16,7 @@ export async function render(rota, root, ctx) {
     if (rota === 'usuarios') return await vUsuarios(root, ctx, topo);
     if (rota === 'profissionais') return await vProfissionais(root, ctx, topo);
     if (rota === 'cupons') return await vCupons(root, ctx, topo);
+    if (rota === 'contato') return await vContato(root, ctx, topo);
     return await vOcorrencias(root, ctx, topo);
   } catch (e) { root.innerHTML = topo + `<p class="err">${u.esc(e.message)}</p>`; }
 }
@@ -93,6 +94,23 @@ const dataBr = d => d ? String(d).slice(0, 10).split('-').reverse().join('/') : 
 const descCupom = (u, k) => k.tipo === 'percentual' ? `${String(num(k.valor)).replace('.', ',')}% de desconto` : `${u.brl(k.valor)} de desconto`;
 let cuponsCache = [];
 
+/* ---------------- Fale conosco ---------------- */
+const TIPO_FC = { sugestao: 'Sugestão', reclamacao: 'Reclamação', duvida: 'Dúvida', outro: 'Outro' };
+async function vContato(root, ctx, topo) {
+  const u = ctx.ui;
+  const L = (await ctx.rpc('admin_fale_conosco')) || [];
+  const abertos = L.filter(x => x.status === 'aberto'), feitos = L.filter(x => x.status !== 'aberto');
+  const item = x => `<div class="item"><div class="ih"><b>${u.esc(x.nome)}</b><span class="tag ${x.tipo === 'reclamacao' ? 't-falta' : x.status === 'aberto' ? '' : 't-confirmada'}">${u.esc(TIPO_FC[x.tipo] || x.tipo)}</span></div>
+    <p class="note" style="white-space:pre-wrap">${u.esc(x.mensagem)}</p>
+    <div class="small mut">${u.esc(dataHora(x.created_at))} · <a href="https://wa.me/55${u.esc(x.telefone)}" target="_blank" rel="noopener">${u.esc(u.fmtWa(x.telefone))}</a>${x.email ? ` · <a href="mailto:${u.esc(x.email)}">${u.esc(x.email)}</a>` : ''}${x.usuario_id ? ' · tem conta no app' : ' · sem login'}${x.pagina ? ' · veio de ' + u.esc(x.pagina) : ''}</div>
+    ${x.status === 'aberto' ? `<div class="brow"><button class="btn" data-act="fcres" data-id="${u.esc(x.id)}">Marcar como resolvido</button></div>`
+      : `<div class="small mut">Resolvido em ${u.esc(dataHora(x.resolvido_em))}${x.obs ? ': ' + u.esc(x.obs) : ''}</div>`}</div>`;
+  root.innerHTML = topo + `<h2>Fale conosco ${abertos.length ? `(${abertos.length} para responder)` : ''}</h2>
+  <p class="mut" style="margin-top:0">Mensagens enviadas pela página <a href="/fale-conosco" target="_blank" rel="noopener">/fale-conosco</a>. Responda pelo WhatsApp ou e-mail e marque como resolvido.</p>
+  ${abertos.length ? abertos.map(item).join('') : '<p class="mut">Nenhuma mensagem aberta.</p>'}
+  ${feitos.length ? `<h3>Resolvidas (últimos 60 dias)</h3>${feitos.map(item).join('')}` : ''}`;
+}
+
 async function vCupons(root, ctx, topo) {
   const u = ctx.ui;
   cuponsCache = (await ctx.rpc('admin_cupons')) || [];
@@ -157,6 +175,16 @@ async function vUsuarios(root, ctx, topo) {
 async function acao(e, root, ctx, rota) {
   const t = e.target.closest('[data-act]'); if (!t) return;
   const u = ctx.ui, again = () => render(rota, root, ctx);
+  if (t.dataset.act === 'fcres') {
+    const box = u.openModal(`<h3>Marcar como resolvido?</h3><label class="lbl">Anotação (só a moderação vê)<textarea data-obs rows="2" maxlength="500" placeholder="Ex.: respondido pelo WhatsApp"></textarea></label>
+      <div class="brow"><button class="btn ghost" data-x>Voltar</button><button class="btn" data-ok>Resolvido</button></div>`);
+    box.querySelector('[data-x]').onclick = () => u.closeModal();
+    box.querySelector('[data-ok]').onclick = async () => {
+      try { await ctx.rpc('admin_fale_resolver', { p_id: t.dataset.id, p_obs: box.querySelector('[data-obs]').value.trim() || null }); u.closeModal(); u.toast('Feito.'); again(); }
+      catch (er) { u.toast(er.message); }
+    };
+    return;
+  }
   if (t.dataset.act === 'pendencias') {
     t.disabled = true;
     try { const r = await ctx.rpc('processar_pendencias'); u.toast('Pendências processadas.' + (r && typeof r === 'object' ? ' ' + resumo(r) : '')); again(); }
