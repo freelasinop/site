@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fale conosco – freelaSinop</title>
+<meta name="description" content="Envie sugestão, reclamação ou dúvida para o freelaSinop, a plataforma de freelas e diárias de Sinop-MT.">
+<link rel="canonical" href="https://www.freelasinop.com.br/fale-conosco">
+<link rel="icon" href="/favicon.ico">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#003F4B">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;600;800&family=Nunito:wght@900&display=swap" rel="stylesheet">
+<style>
+:root{--pet:#003F4B;--acc:#FF7900;--cinza:#F1F5F4;--ink:#0b2f37;--mut:#4f6568;--line:#d3dedd}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;font:16px/1.65 Aptos,'Noto Sans',system-ui,sans-serif;color:var(--ink);background:var(--cinza)}
+.topo{background:var(--pet);color:#fff}
+.topo .in{max-width:860px;margin:0 auto;padding:16px max(5vw,18px);display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.logo{font:900 24px/1 Nunito,sans-serif;color:#fff;text-decoration:none}.logo span{color:var(--acc)}
+.topo a{color:#fff}
+main{max-width:860px;margin:0 auto;padding:28px max(5vw,18px) 56px}
+article{background:#fff;border-radius:18px;padding:clamp(20px,4vw,44px);border:1px solid var(--line)}
+h1{font:800 clamp(28px,4vw,38px)/1.1 'Aptos Display','Noto Sans',sans-serif;color:var(--pet);margin:0 0 8px}
+h2{font:800 20px/1.25 'Aptos Display','Noto Sans',sans-serif;color:var(--pet);margin:32px 0 8px}
+p,li{max-width:70ch}
+.aviso{background:#fff3e6;border:1.5px solid var(--acc);border-radius:12px;padding:10px 14px;font-weight:600;margin:0 0 18px}
+.mut{color:var(--mut);font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:15px;margin:8px 0}
+th,td{text-align:left;border-bottom:1px solid var(--line);padding:8px 6px;vertical-align:top}
+th{color:var(--mut);font-weight:600}
+td.n{white-space:nowrap}
+.scroll{overflow-x:auto}
+.scroll table{min-width:520px}
+a{color:var(--pet)}
+nav.indice{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:14px;margin:10px 0 0}
+footer{text-align:center;color:var(--mut);font-size:14px;padding:0 18px 28px;line-height:2}
+
+form{display:grid;gap:14px;margin-top:18px}
+label{display:grid;gap:5px;font-weight:600;font-size:15px}
+input,select,textarea{font:inherit;font-weight:400;padding:11px 12px;border:1.5px solid var(--line);border-radius:10px;background:#fff;color:var(--ink);width:100%}
+input:focus,select:focus,textarea:focus{outline:2px solid var(--acc);outline-offset:1px}
+textarea{resize:vertical;min-height:140px}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media(max-width:560px){.row2{grid-template-columns:1fr}}
+.opc{font-weight:400;color:var(--mut);font-size:13px}
+.btn{font-weight:700;font-size:16px;line-height:1;font-family:inherit;background:var(--acc);color:#fff;border:0;border-radius:12px;padding:15px 18px;cursor:pointer}
+.btn[disabled]{opacity:.6;cursor:wait}
+.err{color:#b3261e;font-weight:600;margin:0;min-height:0}
+.ok{background:#e9f6ee;border:1.5px solid #1d7437;border-radius:12px;padding:14px 16px;font-weight:600}
+.cont{font-size:13px;color:var(--mut);font-weight:400;text-align:right}
+.hp{display:none}
+.canais{display:flex;flex-wrap:wrap;gap:8px 18px;margin:6px 0 0}
+</style>
+</head>
+<body>
+<header class="topo"><div class="in"><a class="logo" href="/">freela<span>Sinop</span></a><a href="/app">Entrar no app</a></div></header>
+<main>
+<article>
+<h1>Fale conosco</h1>
+<p>Tem uma sugestão, reclamação ou dúvida? Escreva abaixo. A mensagem chega direto para a equipe do freelaSinop e respondemos pelo telefone ou e-mail que você informar.</p>
+<p class="canais mut">Prefere e-mail? <a href="mailto:contato@freelasinop.com.br">contato@freelasinop.com.br</a> · Instagram <a href="https://www.instagram.com/freelasinop/" target="_blank" rel="noopener">@freelasinop</a></p>
+<div id="okbox" class="ok" hidden></div>
+<form id="ff" novalidate>
+  <label>Assunto
+    <select name="tipo" required>
+      <option value="">Escolha…</option>
+      <option value="sugestao">Sugestão</option>
+      <option value="reclamacao">Reclamação</option>
+      <option value="duvida">Dúvida</option>
+      <option value="outro">Outro assunto</option>
+    </select></label>
+  <label>Nome completo<input name="nome" autocomplete="name" maxlength="80" required placeholder="Nome e sobrenome"></label>
+  <div class="row2">
+    <label>Telefone / WhatsApp<input name="telefone" type="tel" inputmode="tel" autocomplete="tel" required placeholder="(66) 99999-9999"></label>
+    <label><span>E-mail <span class="opc">(opcional)</span></span><input name="email" type="email" inputmode="email" autocomplete="email" maxlength="120" placeholder="nome@provedor.com.br"></label>
+  </div>
+  <label>Mensagem<textarea name="mensagem" maxlength="2000" required placeholder="Conte com detalhes. Se for sobre uma vaga ou pagamento, diga a data e o nome de quem contratou ou trabalhou."></textarea><span class="cont" id="cont">0 / 2000</span></label>
+  <div class="hp" aria-hidden="true"><label>Não preencha<input name="site" tabindex="-1" autocomplete="off"></label></div>
+  <p class="mut" style="margin:0">Seu nome e telefone são usados só para responder a esta mensagem (<a href="/legal/privacidade">política de privacidade</a>).</p>
+  <p class="err" id="err" role="alert"></p>
+  <button class="btn" id="enviar">Enviar mensagem</button>
+</form>
+</article>
+</main>
+<footer><a href="/">Início</a> · <a href="/profissionais">Encontrar profissionais</a> · <a href="/legal/termos">Termos de uso</a> · Sinop-MT</footer>
+<script type="module" src="/js/fale.js"></script>
+</body>
+</html>
