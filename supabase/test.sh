@@ -799,6 +799,38 @@ select pg_temp.espera_erro(format('select aplicar_cupom(%L, %L)', :'pagc2', 'PRO
 select pg_temp.espera_erro('select _efetivar_pagamento(gen_random_uuid())', 'permission denied');
 reset role;
 
+\echo '-- outro serviço, mini currículo sem contato, sugestão de cadastro'
+select set_config('request.jwt.claim.sub', :'P2', false) as _sc \gset
+set role authenticated;
+select pg_temp.espera_erro($$select salvar_profissional('{"nome":"Rita Lima","foto_path":"x/r.jpg","whatsapp":"66999000333","documento":"529.982.247-25","servicos":["outros"],"lgpd":true}')$$, 'outro serviço');
+select (salvar_profissional('{"nome":"Rita Lima","foto_path":"x/r.jpg","whatsapp":"66999000333","documento":"529.982.247-25","servicos":["pintor","outros"],"servico_outro":"Afiação  de facas","lgpd":true}'))->>'servico_outro' = 'Afiação de facas'
+  and not (meu_anuncio()->>'servico_outro_ok')::boolean and meu_anuncio()->'servicos_ok' = '["pintor"]'::jsonb as ok \gset
+\if :ok \echo 'ok outro serviço salvo e aguardando moderação' \else \echo 'FALHOU outro serviço' \q \endif
+select sugestao_trabalhador()->>'cpf' = '52998224725' and sugestao_trabalhador()->>'nome' = 'Rita Lima' and sugestao_trabalhador()->>'whatsapp' = '66999000333' as ok \gset
+\if :ok \echo 'ok sugestão de cadastro Trabalhar' \else \echo 'FALHOU sugestao_trabalhador' \q \endif
+reset role;
+select id as pedout from prof_pedidos_servico where profissional_id = :'P2' and outro and status = 'aberto' \gset
+select set_config('request.jwt.claim.sub', :'AD', false) as _sc \gset
+set role authenticated;
+select admin_pedido_servico(:'pedout', true) is not null as _x \gset
+reset role;
+select 'outros' = any(_prof_servicos_ok(p)) and (_prof_card(p))->>'servico_outro' = 'Afiação de facas' as ok from profissionais p where id = :'P2' \gset
+\if :ok \echo 'ok moderação liberou o outro serviço' \else \echo 'FALHOU liberar outro serviço' \q \endif
+select set_config('request.jwt.claim.sub', :'P2', false) as _sc \gset
+set role authenticated;
+select not (salvar_profissional('{"nome":"Rita Lima","foto_path":"x/r.jpg","whatsapp":"66999000333","documento":"__manter__","servicos":["pintor","outros"],"servico_outro":"Conserto de bicicleta"}')->>'servico_outro_ok')::boolean as ok \gset
+\if :ok \echo 'ok outro serviço mudado volta para moderação' \else \echo 'FALHOU outro serviço mudado' \q \endif
+reset role;
+select set_config('request.jwt.claim.sub', :'W1', false) as _sc \gset
+set role authenticated;
+select pg_temp.espera_erro($$select salvar_trabalhador('{"nome":"João Pereira","nascimento":"1999-03-12","foto_path":"x/f.jpg","whatsapp":"(66) 99999-1111","cpf":"529.982.247-25","rua":"Rua A","numero":"1","bairro":"Centro","cidade":"Sinop-MT","apresentacao":"Servente de obra, me chama no 66 9 9999-1111.","lgpd":true}')$$, 'Tire da apresentação');
+select pg_temp.espera_erro($$select salvar_trabalhador('{"nome":"João Pereira","nascimento":"1999-03-12","foto_path":"x/f.jpg","whatsapp":"(66) 99999-1111","cpf":"529.982.247-25","rua":"Rua A","numero":"1","bairro":"Centro","cidade":"Sinop-MT","apresentacao":"Servente de obra, chama no zap.","lgpd":true}')$$, 'Tire da apresentação');
+select sugestao_trabalhador() is null as ok \gset
+\if :ok \echo 'ok sem sugestão para quem já é trabalhador' \else \echo 'FALHOU sugestao trabalhador existente' \q \endif
+reset role;
+select _esconder_contato('Ligue 66 99999-1111 ou a@b.com, de 2015-2020.') = 'Ligue [contato oculto] ou [contato oculto] de 2015-2020.' as ok \gset
+\if :ok \echo 'ok contato escondido na apresentação antiga' \else \echo 'FALHOU _esconder_contato' \q \endif
+
 \echo '-- anon não executa nada'
 select set_config('request.jwt.claim.sub', '', false) as _sc \gset
 set role anon;

@@ -258,6 +258,22 @@ create table if not exists public.ocorrencias (
 -- ---------------------------------------------------------------------
 -- Triggers de validação
 -- ---------------------------------------------------------------------
+-- Mini currículo sem contato: telefone/WhatsApp, e-mail, rede social ou link só passam depois que o contratante paga.
+create or replace function public._tem_contato(t text) returns boolean
+language sql immutable as $$
+  select coalesce(t, '') ~ '(\d[\s.()/-]*){8,}\d'
+      or coalesce(t, '') ~* '\m(whatsapp|whatsap|watsapp|watsap|whats|wats|wpp|zap|zapzap|insta|instagram|facebook|telegram|tiktok)\M'
+      or coalesce(t, '') ~ '@' or coalesce(t, '') ~* '(https?://|www\.|\.com)'
+$$;
+-- Para quem já tinha número na apresentação antes da regra: esconde na hora de mostrar.
+create or replace function public._esconder_contato(t text) returns text
+language sql immutable as $$
+  select regexp_replace(regexp_replace(regexp_replace(coalesce(t, ''),
+    '(\d[\s.()/-]*){8,}\d', '[contato oculto]', 'g'),
+    '\S+@\S+', '[contato oculto]', 'g'),
+    '(https?://|www\.)\S+', '[contato oculto]', 'gi')
+$$;
+
 create or replace function public.trg_trabalhador_valida() returns trigger
 language plpgsql as $$
 declare n int;
@@ -274,6 +290,9 @@ begin
   end if;
   n := public.contar_palavras(new.apresentacao);
   if n < 1 or n > 200 then raise exception 'A apresentação deve ter entre 1 e 200 palavras (agora: %).', n; end if;
+  if (tg_op = 'INSERT' or new.apresentacao is distinct from old.apresentacao) and public._tem_contato(new.apresentacao) then
+    raise exception 'Tire da apresentação telefone, WhatsApp, e-mail, redes sociais e links. Quem contrata recebe seu WhatsApp quando liberar o contato.';
+  end if;
   return new;
 end $$;
 drop trigger if exists trabalhador_valida on public.trabalhadores;
@@ -1074,7 +1093,7 @@ begin
       else b.t_nome end,
     'idade', date_part('year', age(public.hoje(), b.nascimento))::int,
     'bairro', b.t_bairro, 'foto_path', b.foto_path, 'nota', b.t_nota, 'n_avaliacoes', b.t_n,
-    'presencas', b.presencas, 'faltas', b.t_faltas, 'apresentacao', b.apresentacao,
+    'presencas', b.presencas, 'faltas', b.t_faltas, 'apresentacao', public._esconder_contato(b.apresentacao),
     'whatsapp', case when b.status in ('liberada','confirmada','concluida','falta','contestada',
                      'sem_resposta','ocorrencia','justificada','encerrada') then b.t_wa end,
     'checkin_em', b.checkin_em, 'checkin_dist_m', b.checkin_dist_m, 'aval_contr', b.aval_contr,
@@ -1514,7 +1533,8 @@ insert into public.servicos (id, nome, grupo, exige_doc, doc_desc, ordem) values
   ('musica','Aulas de música','Pessoal e pets',false,null,84),
   ('personal','Personal trainer','Pessoal e pets',true,'Registro no CREF (Lei 9.696/1998)',85),
   ('passeador','Passeador de cães','Pessoal e pets',false,null,86),
-  ('banho-tosa','Banho e tosa','Pessoal e pets',false,null,87)
+  ('banho-tosa','Banho e tosa','Pessoal e pets',false,null,87),
+  ('outros','Outro serviço (digite qual)','Outros',false,null,999)
 on conflict (id) do update set nome = excluded.nome, grupo = excluded.grupo, exige_doc = excluded.exige_doc,
   doc_desc = excluded.doc_desc, ordem = excluded.ordem;
 
@@ -1549,6 +1569,9 @@ create table if not exists public.profissionais (
   created_at timestamptz not null default now()
 );
 create index if not exists prof_servicos_idx on public.profissionais using gin (servicos);
+-- "Outro serviço": a pessoa digita o que faz; só aparece no anúncio depois que a moderação libera.
+alter table public.profissionais add column if not exists servico_outro text;
+alter table public.profissionais add column if not exists servico_outro_ok boolean not null default false;
 
 -- Documentos: identidade (servico null) ou documento exigido por um serviço da lista.
 create table if not exists public.prof_documentos (
@@ -1620,6 +1643,7 @@ create table if not exists public.prof_pedidos_servico (
   status text not null default 'aberto' check (status in ('aberto','incluido','recusado')),
   created_at timestamptz not null default now()
 );
+alter table public.prof_pedidos_servico add column if not exists outro boolean not null default false;
 
 create table if not exists public.prof_pagamentos (
   id uuid primary key default gen_random_uuid(),
@@ -1723,8 +1747,8 @@ end $$;
 create or replace function public._prof_servicos_ok(p public.profissionais) returns text[]
 language sql stable security definer set search_path = public as $$
   select coalesce(array_agg(s order by o), '{}') from unnest(p.servicos) with ordinality t(s, o)
-  where not (select exige_doc from public.servicos where id = s)
-     or exists (select 1 from public.prof_documentos d where d.profissional_id = p.id and d.servico = s and d.status = 'aprovado')
+  where (s <> 'outros' or p.servico_outro_ok) and (not (select exige_doc from public.servicos where id = s)
+     or exists (select 1 from public.prof_documentos d where d.profissional_id = p.id and d.servico = s and d.status = 'aprovado'))
 $$;
 
 create or replace function public._prof_card(p public.profissionais, p_lat float8 default null, p_lng float8 default null) returns jsonb
@@ -1732,6 +1756,7 @@ language plpgsql stable security definer set search_path = public as $$
 begin
   return jsonb_build_object('id', p.id, 'slug', p.slug, 'nome', p.nome, 'foto_path', p.foto_path,
     'whatsapp', p.whatsapp, 'descricao', p.descricao, 'servicos', public._prof_servicos_ok(p),
+    'servico_outro', case when p.servico_outro_ok then p.servico_outro end,
     'toda_sinop', p.toda_sinop, 'bairros', p.bairros, 'preco_a_partir', p.preco_a_partir,
     'fim_de_semana', p.fim_de_semana, 'urgencia', p.urgencia, 'fotos', p.fotos,
     'dist_km', case when p_lat is not null and p.lat is not null then round(public._dist_m(p_lat, p_lng, p.lat, p.lng) / 1000.0, 1) end,
@@ -1942,6 +1967,7 @@ end $$;
 create or replace function public.salvar_profissional(p jsonb) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare tp text; r public.profissionais; existe boolean; sv text[]; doc text; fotos text[]; bairros text[]; n_fund int; zap text;
+  v_outro text; v_outro_antes text;
 begin
   if auth.uid() is null then raise exception 'Faça login para continuar.'; end if;
   select tipo into tp from public.profiles where id = auth.uid();
@@ -1968,8 +1994,13 @@ begin
     from jsonb_array_elements_text(coalesce(p->'servicos', '[]'::jsonb)) with ordinality t(x, o) group by x) y;
   if sv is null or cardinality(sv) < 1 or cardinality(sv) > 3 then raise exception 'Escolha de 1 a 3 serviços da lista.'; end if;
   if exists (select 1 from unnest(sv) s where not exists (select 1 from public.servicos where id = s and ativo)) then
-    raise exception 'Serviço fora da lista. Se o seu não está lá, use "Não achei meu serviço".';
+    raise exception 'Serviço fora da lista. Se o seu não está lá, use "Outro serviço (digite qual)".';
   end if;
+  v_outro := case when 'outros' = any(sv) then nullif(regexp_replace(btrim(coalesce(p->>'servico_outro', '')), '\s+', ' ', 'g'), '') end;
+  if 'outros' = any(sv) and (v_outro is null or length(v_outro) < 3 or length(v_outro) > 60) then
+    raise exception 'Digite qual é o outro serviço (de 3 a 60 letras).';
+  end if;
+  select servico_outro into v_outro_antes from public.profissionais where id = auth.uid();
   select coalesce(array_agg(x), '{}') into fotos from (select x from jsonb_array_elements_text(coalesce(p->'fotos', '[]'::jsonb)) x limit 7) y;
   if cardinality(fotos) > 6 then raise exception 'Envie no máximo 6 fotos de trabalhos.'; end if;
   select coalesce(array_agg(distinct btrim(x)), '{}') into bairros from jsonb_array_elements_text(coalesce(p->'bairros', '[]'::jsonb)) x where btrim(x) <> '';
@@ -1993,6 +2024,15 @@ begin
     urgencia = excluded.urgencia
   returning * into r;
 
+  -- outro serviço novo ou mudado: volta para a moderação
+  if v_outro is distinct from v_outro_antes then
+    update public.profissionais set servico_outro = v_outro, servico_outro_ok = false where id = r.id returning * into r;
+    update public.prof_pedidos_servico set status = 'recusado' where profissional_id = r.id and outro and status = 'aberto';
+    if v_outro is not null then
+      insert into public.prof_pedidos_servico (profissional_id, texto, outro) values (r.id, v_outro, true);
+    end if;
+  end if;
+
   if not existe then
     -- trava para dois cadastros ao mesmo tempo não passarem do limite de fundadores
     perform pg_advisory_xact_lock(hashtext('prof_fundador'));
@@ -2015,6 +2055,24 @@ begin
   update public.profissionais set status = case when p_pausar then 'pausado' else 'ativo' end where id = p.id returning * into p;
   return to_jsonb(p);
 end $$;
+
+-- Cadastro "Trabalhar" novo: traz o que a pessoa já informou como profissional ou contratante (pessoa física).
+create or replace function public.sugestao_trabalhador() returns jsonb
+language sql stable security definer set search_path = public as $$
+  select case when auth.uid() is null or exists (select 1 from public.trabalhadores where id = auth.uid()) then null else
+    nullif(jsonb_strip_nulls(jsonb_build_object(
+      'nome', coalesce((select p.nome from public.profissionais p where p.id = auth.uid() and length(p.documento) = 11),
+                       (select c.nome from public.contratantes c where c.id = auth.uid() and c.tipo_doc = 'pf'),
+                       (select c.responsavel from public.contratantes c where c.id = auth.uid())),
+      'whatsapp', coalesce((select p.whatsapp from public.profissionais p where p.id = auth.uid()),
+                           (select c.whatsapp from public.contratantes c where c.id = auth.uid())),
+      'cpf', coalesce((select p.documento from public.profissionais p where p.id = auth.uid() and length(p.documento) = 11),
+                      (select c.documento from public.contratantes c where c.id = auth.uid() and c.tipo_doc = 'pf')),
+      'foto_path', (select p.foto_path from public.profissionais p where p.id = auth.uid() and length(p.documento) = 11))), '{}'::jsonb)
+  end
+$$;
+revoke execute on function public.sugestao_trabalhador() from public, anon;
+grant execute on function public.sugestao_trabalhador() to authenticated;
 
 -- Painel do profissional: anúncio, reputação, avaliações, documentos e pagamentos.
 create or replace function public.meu_anuncio() returns jsonb
@@ -2218,6 +2276,9 @@ begin
   if not public.is_admin() then raise exception 'Acesso restrito à administração.'; end if;
   update public.prof_pedidos_servico set status = case when p_incluido then 'incluido' else 'recusado' end
   where id = p_ped returning * into r;
+  if r.outro and p_incluido then
+    update public.profissionais set servico_outro_ok = true where id = r.profissional_id and servico_outro = r.texto;
+  end if;
   return to_jsonb(r);
 end $$;
 
