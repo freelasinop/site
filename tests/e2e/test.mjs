@@ -1698,6 +1698,81 @@ await cenario('Profissionais: anúncio, horário livre, vitrine, avaliação ver
 });
 
 // ======================================================================
+await cenario('Cupons: moderação cria e edita, profissional usa no PIX (50% e 100%)', async () => {
+  const { page: adm } = await novaPagina('ADM-cupom');
+  await entrar(adm, 'ADM');
+  await irHash(adm, '#a/cupons');
+  check(/Nenhum cupom criado/.test(await textoView(adm)), 'aba Cupons vazia');
+  check(!(await adm.locator('form[data-fcupom] [data-act=cnovo]').isVisible()), 'sem "Cancelar edição" no cupom novo');
+  const f = 'form[data-fcupom]';
+  await adm.fill(`${f} [name=codigo]`, 'natal50'); await adm.fill(`${f} [name=valor]`, '50');
+  await adm.fill(`${f} [name=descricao]`, 'Campanha de Natal');
+  await limparToasts(adm); await adm.click(`${f} [data-fbtn]`);
+  check(await toast(adm, 'Cupom NATAL50 criado'), 'cria cupom de 50%');
+  await semSpinner(adm);
+  // cupom de 100% só para a vitrine, limitado a 1 uso
+  await adm.fill(`${f} [name=codigo]`, 'GRATIS'); await adm.fill(`${f} [name=valor]`, '100');
+  await adm.uncheck(`${f} [name=aplica][value=contato]`); await adm.uncheck(`${f} [name=aplica][value=plano]`);
+  await adm.fill(`${f} [name=max_usos]`, '1');
+  await limparToasts(adm); await adm.click(`${f} [data-fbtn]`);
+  check(await toast(adm, 'Cupom GRATIS criado'), 'cria cupom de 100% para anúncio');
+  await semSpinner(adm);
+  await adm.fill(`${f} [name=codigo]`, 'com espaço'); await adm.fill(`${f} [name=valor]`, '5');
+  await limparToasts(adm); await adm.click(`${f} [data-fbtn]`);
+  check(await toast(adm, 'sem espaço'), 'código inválido é recusado na tela');
+  let tv = await textoView(adm);
+  check(/NATAL50/.test(tv) && /GRATIS/.test(tv) && /Anúncio de profissional/.test(tv) && /0\/1 uso/.test(tv), 'lista mostra os dois cupons e o limite', tv.slice(0, 400));
+  // editar: muda a descrição
+  await adm.locator('.item', { hasText: 'NATAL50' }).locator('[data-act=ceditar]').click();
+  check(await adm.locator(`${f} [name=codigo]`).inputValue() === 'NATAL50' && await adm.locator(`${f} [name=codigo]`).getAttribute('readonly') !== null, 'editar preenche o formulário (código travado)');
+  check(await adm.locator(`${f} [data-act=cnovo]`).isVisible(), 'na edição aparece "Cancelar edição"');
+  await adm.fill(`${f} [name=descricao]`, 'Natal 2026');
+  await limparToasts(adm); await adm.click(`${f} [data-fbtn]`);
+  check(await toast(adm, 'Cupom atualizado'), 'edita cupom');
+  await semSpinner(adm);
+  check(!(await adm.locator(`${f} [data-act=cnovo]`).isVisible()), 'depois de salvar, formulário volta para "Novo cupom"');
+  await tela(adm, 'Moderação - cupons');
+
+  // profissional usa o cupom de 50% no PIX mensal
+  const { page } = await novaPagina('PRO-cupom');
+  await entrar(page, 'PRO');
+  await aba(page, 'Assinatura');
+  await page.click('form[data-f] button');
+  await page.waitForSelector('#modal [data-cc]', { timeout: 8000 });
+  await page.click('#modal [data-cupom] summary');
+  await page.fill('#modal [data-cupcod]', 'naoexiste');
+  await limparToasts(page); await page.click('#modal [data-cupok]');
+  check(await toast(page, 'Cupom inválido'), 'cupom inexistente: "Cupom inválido"');
+  await page.fill('#modal [data-cupcod]', 'natal50');
+  await limparToasts(page); await page.click('#modal [data-cupok]');
+  check(await toast(page, 'Novo valor'), 'aplica cupom de 50%');
+  await page.waitForFunction(() => /4,95/.test(document.querySelector('#modal')?.innerText || ''), null, { timeout: 8000 });
+  check(/era R\$\s*9,90/.test(await page.innerText('#modal')) && !(await page.locator('#modal [data-cupom]').count()), 'mostra o valor com desconto e esconde o campo de cupom');
+  check(/4\.95/.test(await page.inputValue('#modal [data-cc]')), 'PIX copia e cola gerado com R$ 4,95');
+  await tela(page, 'Profissional - PIX com cupom');
+  check(Number(await val(`select valor from prof_pagamentos where profissional_id = ${lit(U.PRO.uid)} and status = 'pendente'`)) === 4.95, 'valor com desconto gravado no banco');
+  await page.click('#modal [data-close]'); await semSpinner(page);
+
+  // cupom de 100%: libera sem cobrança
+  const antes = await val(`select pago_ate from profissionais where id = ${lit(U.PRO.uid)}`);
+  await page.click('form[data-f] button');
+  await page.waitForSelector('#modal [data-cc]', { timeout: 8000 });
+  await page.click('#modal [data-cupom] summary');
+  await page.fill('#modal [data-cupcod]', 'GRATIS');
+  await limparToasts(page); await page.click('#modal [data-cupok]');
+  check(await toast(page, 'sem custo'), 'cupom de 100% libera sem PIX');
+  check(!(await page.locator('#modal').isVisible()), 'tela do PIX fecha sozinha');
+  const depois = await val(`select pago_ate from profissionais where id = ${lit(U.PRO.uid)}`);
+  check(depois > antes, 'período somado ao anúncio', { antes, depois });
+  // esgotado para o próximo
+  await adm.reload(); await semSpinner(adm);
+  tv = await textoView(adm);
+  check(/GRATIS[\s\S]*Esgotado/.test(tv) && /1\/1 uso/.test(tv), 'cupom de 1 uso aparece como Esgotado');
+  await adm.locator('.item', { hasText: 'NATAL50' }).locator('[data-act=cativo]').click(); await adm.click('#cfok');
+  check(await toast(adm, 'Cupom desativado'), 'desativa cupom');
+});
+
+// ======================================================================
 await cenario('Celular (390×844): telas principais sem estourar a largura', async () => {
   const contas = [['W1', ['#t/vagas', '#t/minhas', '#t/perfil']], ['C1', ['#c/vagas', '#c/nova', '#c/perfil']], ['C2', ['#c/vagas']], ['ADM', ['#a/ocorrencias', '#a/pagamentos', '#a/usuarios']]];
   const { page } = await novaPagina('celular', { mobile: true });
