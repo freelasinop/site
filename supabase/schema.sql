@@ -203,6 +203,9 @@ create table if not exists public.pagamentos (
   pago_em timestamptz
 );
 create index if not exists pag_contr_idx on public.pagamentos(contratante_id);
+alter table public.pagamentos add column if not exists gateway_id text;
+alter table public.pagamentos drop constraint if exists pagamentos_metodo_check;
+alter table public.pagamentos add constraint pagamentos_metodo_check check (metodo in ('manual','asaas','mp'));
 
 create table if not exists public.avaliacoes (
   id uuid primary key default gen_random_uuid(),
@@ -1619,6 +1622,13 @@ create table if not exists public.prof_pagamentos (
   pago_em timestamptz
 );
 
+-- Mercado Pago (substitui o Asaas): id do pagamento no intermediador e PIX gerado
+alter table public.prof_pagamentos add column if not exists gateway_id text;
+alter table public.prof_pagamentos add column if not exists pix_copia_cola text;
+alter table public.prof_pagamentos add column if not exists pix_qr_base64 text;
+alter table public.prof_pagamentos drop constraint if exists prof_pagamentos_metodo_check;
+alter table public.prof_pagamentos add constraint prof_pagamentos_metodo_check check (metodo in ('asaas','manual','mp'));
+
 alter table public.servicos enable row level security;
 alter table public.profissionais enable row level security;
 alter table public.prof_documentos enable row level security;
@@ -2078,7 +2088,7 @@ declare p public.profissionais; g public.prof_pagamentos;
 begin
   p := public._exigir_prof();
   if p_plano not in ('mensal','anual') then raise exception 'Plano inválido.'; end if;
-  update public.prof_pagamentos set status = 'cancelado' where profissional_id = p.id and status = 'pendente' and metodo = 'manual';
+  update public.prof_pagamentos set status = 'cancelado' where profissional_id = p.id and status = 'pendente';
   insert into public.prof_pagamentos (profissional_id, plano, valor, metodo) values (p.id, p_plano, public._prof_preco(p_plano), 'manual')
   returning * into g;
   return to_jsonb(g);
@@ -2108,7 +2118,7 @@ begin
     if p.id is null then raise exception 'Assinatura % sem anúncio.', p_asaas_assinatura; end if;
     pl := case when coalesce(p_valor, 0) >= public._prof_preco('anual') then 'anual' else 'mensal' end;
     insert into public.prof_pagamentos (profissional_id, plano, valor, metodo, asaas_payment, status, pago_em)
-    values (p.id, pl, coalesce(p_valor, public._prof_preco(pl)), 'asaas', p_asaas_payment, 'pago', now()) returning * into g;
+    values (p.id, pl, coalesce(p_valor, public._prof_preco(pl)), 'mp', p_asaas_payment, 'pago', now()) returning * into g;
   end if;
   update public.profissionais set plano = pl,
     pago_ate = (greatest(public.hoje(), coalesce(pago_ate, public.hoje())) + case when pl = 'anual' then interval '1 year' else interval '1 month' end)::date
@@ -2117,14 +2127,18 @@ begin
 end $$;
 
 -- Assinatura criada/cancelada no Asaas (chamada pela API do servidor com service_role).
-create or replace function public.registrar_assinatura_prof(p_prof uuid, p_assinatura text, p_cliente text, p_forma text, p_plano text) returns jsonb
+-- Assinatura no cartão (Mercado Pago) criada, autorizada ou cancelada – chamada só pelo servidor (service_role).
+-- asaas_assinatura guarda o id da assinatura no intermediador (hoje, o preapproval do Mercado Pago).
+-- O plano só muda quando a cobrança é paga (confirmar_pagamento_prof).
+drop function if exists public.registrar_assinatura_prof(uuid, text, text, text, text);
+create or replace function public.registrar_assinatura_prof(p_prof uuid, p_assinatura text, p_cliente text, p_forma text,
+  p_plano text, p_ativa boolean default null) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare p public.profissionais;
 begin
   if auth.uid() is not null then raise exception 'Acesso restrito.'; end if;
   update public.profissionais set asaas_assinatura = p_assinatura, asaas_cliente = coalesce(p_cliente, asaas_cliente),
-    forma = p_forma, renovar = p_assinatura is not null,
-    plano = case when p_assinatura is null then plano when plano = 'fundador' then plano else p_plano end
+    forma = coalesce(p_forma, forma), renovar = coalesce(p_ativa, p_assinatura is not null)
   where id = p_prof returning * into p;
   return to_jsonb(p) - 'documento';
 end $$;
