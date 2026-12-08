@@ -57,6 +57,21 @@ export async function buscarEndereco(endereco, bairro = '') {
   return null;
 }
 
+// Endereço do ponto (GPS ou alfinete), pelo OpenStreetMap. Devolve { endereco, bairro } ou null.
+// O número da casa quase nunca está no mapa: a pessoa confere e completa.
+export async function enderecoDoPonto(lat, lng) {
+  const q = new URLSearchParams({ format: 'jsonv2', lat: String(lat), lon: String(lng), zoom: '18', addressdetails: '1' });
+  const r = await fetch('https://nominatim.openstreetmap.org/reverse?' + q, { headers: { 'Accept-Language': 'pt-BR' } });
+  if (!r.ok) return null;
+  const j = await r.json().catch(() => null);
+  const a = j && j.address;
+  if (!a) return null;
+  const rua = a.road || a.pedestrian || a.residential || a.footway || '';
+  const endereco = rua ? rua + (a.house_number ? ', ' + a.house_number : '') : '';
+  const bairro = a.suburb || a.neighbourhood || a.quarter || a.city_district || a.hamlet || '';
+  return endereco || bairro ? { endereco, bairro, numero: !!a.house_number } : null;
+}
+
 // Mapa com um alfinete arrastável. onChange({lat,lng}) a cada mudança.
 export async function seletorDeLocal(el, inicial, onChange) {
   const L = await carregarLeaflet();

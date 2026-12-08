@@ -1,6 +1,6 @@
 // freelaSinop – telas do contratante (empresa CNPJ ou pessoa física CPF)
 import { fotoUrl, upload } from './sb.js';
-import { seletorDeLocal, buscarEndereco, minhaPosicao } from './mapa.js';
+import { seletorDeLocal, buscarEndereco, minhaPosicao, enderecoDoPonto } from './mapa.js';
 import { codigoPresenca, segundosParaTrocar, guardarSegredos, segredosGuardados } from './codigo.js';
 import { ehErroDeRede } from './offline.js';
 
@@ -404,8 +404,19 @@ function vNova(root, ctx, ed) {
     if (b) { b.classList.toggle('on'); b.setAttribute('aria-pressed', b.classList.contains('on')); custo(); return; }
     if (e.target.closest('[data-geo]')) {
       txt.textContent = 'Buscando sua localização…';
-      minhaPosicao().then(p => { if (mapaSel) mapaSel.marcar(p.lat, p.lng, 17); txt.textContent = `Ponto marcado onde você está (precisão de ${p.precisao} m). Confira no mapa.`; })
-        .catch(er => { txt.textContent = er.message; });
+      minhaPosicao().then(async p => {
+        if (mapaSel) mapaSel.marcar(p.lat, p.lng, 17);
+        txt.textContent = `Ponto marcado onde você está (precisão de ${p.precisao} m). Buscando o endereço…`;
+        const end = await enderecoDoPonto(p.lat, p.lng).catch(() => null);
+        if (!end) { txt.textContent = `Ponto marcado onde você está (precisão de ${p.precisao} m). Não achamos o nome da rua: preencha o endereço e o bairro.`; return; }
+        const mudou = [];
+        if (end.endereco && f.endereco.value.trim() !== end.endereco) { f.endereco.value = end.endereco; mudou.push('endereço'); }
+        if (end.bairro && f.bairro.value.trim() !== end.bairro) { f.bairro.value = end.bairro; mudou.push('bairro'); }
+        f.endereco.dispatchEvent(new Event('input', { bubbles: true }));
+        txt.textContent = `Ponto marcado onde você está (precisão de ${p.precisao} m).` +
+          (mudou.length ? ` Preenchemos ${mudou.join(' e ')}: confira${end.numero ? '' : ' e coloque o número'}.` : ' O endereço já confere.');
+        if (!end.numero) f.endereco.focus();
+      }).catch(er => { txt.textContent = er.message; });
     }
     if (e.target.closest('[data-busca]')) {
       if (!f.endereco.value.trim() && !f.bairro.value.trim()) { txt.textContent = 'Preencha o endereço e o bairro primeiro.'; return; }
