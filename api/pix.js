@@ -62,15 +62,26 @@ export async function pixMercadoPago({ ref, valor, email, nome, documento, descr
   const payer = { email };
   if (nome) payer.first_name = String(nome).slice(0, 60);
   if (doc.length === 11 || doc.length === 14) payer.identification = { type: doc.length === 11 ? 'CPF' : 'CNPJ', number: doc };
-  const cobranca = await mp('/v1/payments', {
+  const hora = Math.floor(Date.now() / 3600e3);
+  const criar = (pagador, sufixo) => mp('/v1/payments', {
     method: 'POST',
-    idem: ref + ':' + Math.floor(Date.now() / 3600e3), // repetir no mesmo minuto/hora não cria PIX duplicado
+    idem: ref + ':' + hora + sufixo, // repetir na mesma hora não cria PIX duplicado
     body: {
-      transaction_amount: Number(Number(valor).toFixed(2)), description: descricao, payment_method_id: 'pix', payer,
+      transaction_amount: Number(Number(valor).toFixed(2)), description: descricao, payment_method_id: 'pix', payer: pagador,
       external_reference: ref, notification_url: siteUrl() + '/api/mp-webhook',
       date_of_expiration: dataMP(new Date(Date.now() + 24 * 3600e3)),
     },
   });
+  let cobranca;
+  try {
+    cobranca = await criar(payer, '');
+  } catch (e) {
+    // O Mercado Pago recusa alguns CPFs/CNPJs do pagador ("Financial Identity", documento que não confere etc.).
+    // O PIX não precisa do documento: tenta de novo só com o e-mail.
+    if (!payer.identification) throw e;
+    console.error('pix com documento recusado, tentando só com e-mail:', e.message);
+    cobranca = await criar({ email }, ':e');
+  }
   const td = cobranca && cobranca.point_of_interaction && cobranca.point_of_interaction.transaction_data;
   if (!td || !td.qr_code) throw new Error('O Mercado Pago não devolveu o código PIX. Tente de novo em instantes.');
   return { id: String(cobranca.id), copia_cola: td.qr_code, qr_base64: td.qr_code_base64 || null };
