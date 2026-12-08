@@ -831,6 +831,37 @@ reset role;
 select _esconder_contato('Ligue 66 99999-1111 ou a@b.com, de 2015-2020.') = 'Ligue [contato oculto] ou [contato oculto] de 2015-2020.' as ok \gset
 \if :ok \echo 'ok contato escondido na apresentação antiga' \else \echo 'FALHOU _esconder_contato' \q \endif
 
+\echo '-- fale conosco'
+select set_config('request.jwt.claim.sub', '', false) as _sc \gset
+set role anon;
+select pg_temp.espera_erro($$select enviar_fale_conosco('{"tipo":"sugestao","nome":"Maria","telefone":"66999990000","mensagem":"Poderiam ter vaga de garçom."}')$$, 'nome completo');
+select pg_temp.espera_erro($$select enviar_fale_conosco('{"tipo":"sugestao","nome":"Maria Silva","telefone":"999","mensagem":"Poderiam ter vaga de garçom."}')$$, 'Telefone inválido');
+select pg_temp.espera_erro($$select enviar_fale_conosco('{"tipo":"sugestao","nome":"Maria Silva","telefone":"66999990000","email":"x@","mensagem":"Poderiam ter vaga de garçom."}')$$, 'E-mail inválido');
+select pg_temp.espera_erro($$select enviar_fale_conosco('{"tipo":"spam","nome":"Maria Silva","telefone":"66999990000","mensagem":"Poderiam ter vaga de garçom."}')$$, 'assunto');
+select (enviar_fale_conosco('{"tipo":"reclamacao","nome":"Maria  Silva","telefone":"(66) 99999-0000","mensagem":"O contratante não apareceu no horário."}'))->>'ok' = 'true' as ok \gset
+\if :ok \echo 'ok fale conosco sem login' \else \echo 'FALHOU fale conosco anon' \q \endif
+select pg_temp.espera_erro('select admin_fale_conosco()', 'permission denied');
+reset role;
+select set_config('request.jwt.claim.sub', :'C1', false) as _sc \gset
+set role authenticated;
+select (enviar_fale_conosco('{"tipo":"sugestao","nome":"Carlos Lima","telefone":"6633334444","email":"carlos@ex.com","mensagem":"Coloquem filtro por bairro."}'))->>'ok' = 'true' as ok \gset
+\if :ok \echo 'ok fale conosco logado' \else \echo 'FALHOU fale conosco logado' \q \endif
+select pg_temp.espera_erro('select admin_fale_conosco()', 'restrito');
+select pg_temp.espera_erro($$select count(*) from fale_conosco$$, 'permission denied');
+select enviar_fale_conosco('{"tipo":"outro","nome":"Carlos Lima","telefone":"6633334444","mensagem":"Mensagem de teste número 2."}') is not null as _x \gset
+select enviar_fale_conosco('{"tipo":"outro","nome":"Carlos Lima","telefone":"6633334444","mensagem":"Mensagem de teste número 3."}') is not null as _x \gset
+select enviar_fale_conosco('{"tipo":"outro","nome":"Carlos Lima","telefone":"6633334444","mensagem":"Mensagem de teste número 4."}') is not null as _x \gset
+select enviar_fale_conosco('{"tipo":"outro","nome":"Carlos Lima","telefone":"6633334444","mensagem":"Mensagem de teste número 5."}') is not null as _x \gset
+select pg_temp.espera_erro($$select enviar_fale_conosco('{"tipo":"outro","nome":"Carlos Lima","telefone":"6633334444","mensagem":"Mensagem de teste número 6."}')$$, 'várias mensagens');
+reset role;
+select set_config('request.jwt.claim.sub', :'AD', false) as _sc \gset
+set role authenticated;
+select (select x->>'id' from jsonb_array_elements(admin_fale_conosco()) x where x->>'nome' = 'Maria Silva') as fc1 \gset
+select (admin_fale_resolver(:'fc1', 'Respondido no WhatsApp'))->>'status' = 'resolvido'
+  and jsonb_array_length(admin_fale_conosco()) = 6 as ok \gset
+\if :ok \echo 'ok moderação vê e resolve o fale conosco' \else \echo 'FALHOU admin fale conosco' \q \endif
+reset role;
+
 \echo '-- anon não executa nada'
 select set_config('request.jwt.claim.sub', '', false) as _sc \gset
 set role anon;

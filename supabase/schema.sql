@@ -2523,6 +2523,77 @@ begin
 end $$;
 
 -- ---------------------------------------------------------------------
+-- Fale conosco: sugestão, reclamação ou dúvida enviada pelo site (com ou sem login).
+-- Identificação obrigatória (nome completo e telefone); e-mail opcional. Aparece na moderação.
+-- ---------------------------------------------------------------------
+create table if not exists public.fale_conosco (
+  id uuid primary key default gen_random_uuid(),
+  usuario_id uuid references auth.users(id) on delete set null,
+  tipo text not null check (tipo in ('sugestao','reclamacao','duvida','outro')),
+  nome text not null,
+  telefone text not null,
+  email text,
+  mensagem text not null,
+  pagina text,
+  status text not null default 'aberto' check (status in ('aberto','resolvido')),
+  obs text,
+  created_at timestamptz not null default now(),
+  resolvido_em timestamptz
+);
+create index if not exists fale_conosco_status_idx on public.fale_conosco(status, created_at desc);
+alter table public.fale_conosco enable row level security;
+revoke all on public.fale_conosco from anon, authenticated;
+grant all on public.fale_conosco to service_role;
+
+create or replace function public.enviar_fale_conosco(p jsonb) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare nome text; tel text; mail text; msg text; tp text; r public.fale_conosco;
+begin
+  tp := coalesce(p->>'tipo', '');
+  if tp not in ('sugestao','reclamacao','duvida','outro') then raise exception 'Escolha o assunto.'; end if;
+  nome := regexp_replace(btrim(coalesce(p->>'nome', '')), '\s+', ' ', 'g');
+  if length(nome) < 5 or length(nome) > 80 or position(' ' in nome) = 0 then raise exception 'Informe seu nome completo (nome e sobrenome).'; end if;
+  tel := public._digitos(p->>'telefone');
+  if tel !~ '^[1-9][0-9]{9,10}$' then raise exception 'Telefone inválido: use DDD + número.'; end if;
+  mail := nullif(lower(btrim(coalesce(p->>'email', ''))), '');
+  if mail is not null and (length(mail) > 120 or mail !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$') then raise exception 'E-mail inválido (ou deixe em branco).'; end if;
+  msg := btrim(coalesce(p->>'mensagem', ''));
+  if length(msg) < 10 then raise exception 'Escreva sua mensagem (pelo menos 10 letras).'; end if;
+  if length(msg) > 2000 then raise exception 'Mensagem muito longa: no máximo 2.000 caracteres.'; end if;
+  -- trava contra envio em massa
+  if (select count(*) from public.fale_conosco where telefone = tel and created_at > now() - interval '1 day') >= 5 then
+    raise exception 'Você já enviou várias mensagens hoje. Aguarde nossa resposta.';
+  end if;
+  if (select count(*) from public.fale_conosco where created_at > now() - interval '1 hour') >= 60 then
+    raise exception 'Muitas mensagens agora. Tente de novo em alguns minutos ou mande um e-mail.';
+  end if;
+  insert into public.fale_conosco (usuario_id, tipo, nome, telefone, email, mensagem, pagina)
+  values (auth.uid(), tp, nome, tel, mail, msg, left(nullif(btrim(coalesce(p->>'pagina', '')), ''), 120))
+  returning * into r;
+  return jsonb_build_object('ok', true, 'id', r.id);
+end $$;
+
+create or replace function public.admin_fale_conosco() returns jsonb
+language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_admin() then raise exception 'Acesso restrito à administração.'; end if;
+  return coalesce((select jsonb_agg(to_jsonb(f) order by (f.status = 'aberto') desc, f.created_at desc)
+    from (select * from public.fale_conosco where status = 'aberto' or created_at > now() - interval '60 days'
+          order by created_at desc limit 300) f), '[]'::jsonb);
+end $$;
+
+create or replace function public.admin_fale_resolver(p_id uuid, p_obs text default null) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare r public.fale_conosco;
+begin
+  if not public.is_admin() then raise exception 'Acesso restrito à administração.'; end if;
+  update public.fale_conosco set status = 'resolvido', resolvido_em = now(), obs = left(nullif(btrim(coalesce(p_obs, '')), ''), 500)
+  where id = p_id returning * into r;
+  if r.id is null then raise exception 'Mensagem não encontrada.'; end if;
+  return to_jsonb(r);
+end $$;
+
+-- ---------------------------------------------------------------------
 -- Permissões das funções
 -- ---------------------------------------------------------------------
 revoke execute on all functions in schema public from public, anon;
@@ -2530,7 +2601,7 @@ grant execute on all functions in schema public to authenticated, service_role;
 -- Vitrine de profissionais: leitura pública (sem login)
 grant execute on function public.servicos_lista(), public.listar_profissionais(text, text, float8, float8, text[]),
   public.perfil_profissional(text), public.registrar_contato_prof(uuid, text), public.convite_prof(text),
-  public.horarios_livres(text) to anon;
+  public.horarios_livres(text), public.enviar_fale_conosco(jsonb) to anon;
 -- funções internas não ficam expostas a usuários logados
 revoke execute on function public._penalizar_trabalhador(uuid), public._penalizar_contratante(uuid),
   public._liberar(uuid, numeric), public._devolver(uuid), public._aplicar_avaliacao(uuid),
