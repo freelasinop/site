@@ -225,3 +225,8 @@ input::-ms-reveal{display:none}
 .foot .instalar{order:-1;flex:1 1 100%;display:flex;align-items:center;justify-content:center;gap:8px;min-height:46px;max-width:420px;margin:0 auto 4px;border:0;border-radius:12px;background:var(--acc);color:var(--on);font-family:inherit;font-weight:600;font-size:15px;line-height:1;cursor:pointer;text-decoration:none}
 .foot .instalar svg{flex:none}
 .foot .instalar:focus-visible{outline:3px solid var(--brand);outline-offset:2px}
+/* "Buscar" ao lado dos modos: leva à vitrine de profissionais */
+.modos .buscar{display:inline-flex;align-items:center;min-height:36px;padding:0 10px;border-left:1.5px solid var(--line);color:var(--acc);font-weight:600;font-size:13px;line-height:1;text-decoration:none;white-space:nowrap}
+.modos .buscar:hover{background:var(--pan)}
+.modos .buscar:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
+@media(max-width:420px){.modos .buscar{padding:0 7px;font-size:12px}}
