@@ -13,7 +13,9 @@
 <meta property="og:title" content="Profissionais em Sinop-MT com avaliações reais | freelaSinop">
 <meta property="og:description" content="Eletricista, encanador, diarista, jardineiro, personal e mais em Sinop-MT, com nota de quem já contratou.">
 <meta property="og:image" content="https://www.freelasinop.com.br/img/og.png">
+<link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/img/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="freelaSinop">
 <link rel="icon" type="image/png" sizes="192x192" href="/img/icone-192.png">
 <link rel="stylesheet" href="/css/style.css">
 </head>
@@ -24,11 +26,12 @@
     <div class="who" id="who"></div>
   </header>
   <main id="view"><div class="spin" role="status" aria-label="Carregando"><i></i></div></main>
-  <footer class="foot"><a href="/">Início</a><a href="/app.html#criar?perfil=profissional">Anunciar meus serviços</a><a href="/legal/termos.html#profissionais">Regras e termos</a><a href="/legal/privacidade.html">Privacidade</a><span>Sinop-MT</span></footer>
+  <footer class="foot"><button type="button" class="linkbtn" data-instalar hidden>Instalar o app</button><a href="/">Início</a><a href="/app.html#criar?perfil=profissional">Anunciar meus serviços</a><a href="/legal/termos.html#profissionais">Regras e termos</a><a href="/legal/privacidade.html">Privacidade</a><span>Sinop-MT</span></footer>
 </div>
 <div id="modal" class="mod" hidden><div class="box" role="dialog" aria-modal="true"></div></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <noscript><p style="padding:16px">Ative o JavaScript para ver os profissionais.</p></noscript>
 <script type="module" src="/js/vitrine.js"></script>
+<script src="/js/instalar.js" defer></script>
 </body>
 </html>
