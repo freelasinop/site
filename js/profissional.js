@@ -36,7 +36,9 @@ function situacao(u, a) {
   if (!a.existe) return '';
   const pago = a.pago_ate ? u.esc(new Date(a.pago_ate + 'T12:00:00').toLocaleDateString('pt-BR')) : '';
   let txt, cls = 'pbar';
-  if (a.status === 'suspenso' || a.status === 'banido') txt = `<b>Anúncio ${a.status === 'banido' ? 'banido' : 'suspenso'} pela moderação</b><span>Ele não aparece para os clientes. Dúvidas: fale com o freelaSinop.</span>`;
+  if (a.moderacao === 'analise' && a.status === 'ativo') txt = `<b>Anúncio em análise pela moderação</b><span>Ele tem palavras que precisam ser conferidas e fica fora da vitrine até ser liberado (normalmente em até 24 h). Se quiser, ajuste o texto.</span>`;
+  else if (a.moderacao === 'oculta' && a.status === 'ativo') txt = `<b>Anúncio oculto pela moderação</b><span>${a.moderacao_motivo ? 'Motivo: ' + u.esc(a.moderacao_motivo) + '. ' : ''}Ele não aparece para os clientes. Dúvidas: fale com o freelaSinop.</span>`;
+  else if (a.status === 'suspenso' || a.status === 'banido') txt = `<b>Anúncio ${a.status === 'banido' ? 'banido' : 'suspenso'} pela moderação</b><span>Ele não aparece para os clientes. Dúvidas: fale com o freelaSinop.</span>`;
   else if (a.status === 'pausado') txt = `<b>Anúncio pausado</b><span>Você escondeu o anúncio. Toque em "Reativar" quando quiser voltar.</span>`;
   else if (a.visivel) {
     const dias = Math.round((new Date(a.pago_ate + 'T12:00:00') - new Date(u.hoje() + 'T12:00:00')) / 864e5);
@@ -46,7 +48,7 @@ function situacao(u, a) {
     if (vence) return `<div class="${cls}"><div>${txt}</div><button class="btn" data-act="go" data-h="#p/assinatura">Renovar</button></div>`;
   }
   else txt = `<b>Anúncio fora do ar</b><span>${a.pago_ate ? 'O período pago acabou em ' + pago + '.' : 'Falta ativar a assinatura.'} Assine para voltar a aparecer.</span>`;
-  const btn = a.status === 'pausado' ? `<button class="btn" data-act="reativar">Reativar</button>`
+  const btn = a.moderacao && a.moderacao !== 'ok' && a.status === 'ativo' ? '' : a.status === 'pausado' ? `<button class="btn" data-act="reativar">Reativar</button>`
     : !a.visivel && a.status === 'ativo' ? `<button class="btn" data-act="go" data-h="#p/assinatura">Assinar</button>`
     : a.visivel ? `<a class="btn ghost" href="${u.esc(linkPublico(a.slug))}" target="_blank" rel="noopener">Ver como cliente</a>` : '';
   return `<div class="${cls}"><div>${txt}</div>${btn}</div>`;

@@ -1,5 +1,5 @@
 // freelaSinop – painel de moderação (somente admin)
-export const abas = [['ocorrencias', 'Pedidos de crédito'], ['pagamentos', 'Pagamentos'], ['profissionais', 'Profissionais'], ['cupons', 'Cupons'], ['contato', 'Fale conosco'], ['usuarios', 'Usuários']];
+export const abas = [['ocorrencias', 'Pedidos de crédito'], ['conteudo', 'Vagas e anúncios'], ['pagamentos', 'Pagamentos'], ['profissionais', 'Profissionais'], ['cupons', 'Cupons'], ['contato', 'Fale conosco'], ['usuarios', 'Usuários']];
 
 const num = v => Number(v || 0);
 const dataHora = ts => { if (!ts) return ''; try { const d = new Date(ts); return d.toLocaleDateString('pt-BR') + ' ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); } catch { return ''; } };
@@ -17,6 +17,7 @@ export async function render(rota, root, ctx) {
     if (rota === 'profissionais') return await vProfissionais(root, ctx, topo);
     if (rota === 'cupons') return await vCupons(root, ctx, topo);
     if (rota === 'contato') return await vContato(root, ctx, topo);
+    if (rota === 'conteudo') return await vConteudo(root, ctx, topo);
     return await vOcorrencias(root, ctx, topo);
   } catch (e) { root.innerHTML = topo + `<p class="err">${u.esc(e.message)}</p>`; }
 }
@@ -93,6 +94,116 @@ const ALVOS = [['contato', 'Liberação de contato'], ['plano', 'Plano Mensal'],
 const dataBr = d => d ? String(d).slice(0, 10).split('-').reverse().join('/') : '';
 const descCupom = (u, k) => k.tipo === 'percentual' ? `${String(num(k.valor)).replace('.', ',')}% de desconto` : `${u.brl(k.valor)} de desconto`;
 let cuponsCache = [];
+
+/* ---------------- Vagas e anúncios: moderação de conteúdo ---------------- */
+const TIPO_IT = { vaga: 'Vaga', anuncio: 'Anúncio', curriculo: 'Mini currículo' };
+const DONO = { contratante: 'Contratante', trabalhador: 'Trabalhador', profissional: 'Profissional' };
+const CAT = { sexual: 'Sexual / exploração', menores: 'Menores de idade', drogas: 'Drogas', crime: 'Crime e violência', golpe: 'Golpe / cobrança', trabalho: 'Trabalho degradante', proibido: 'Serviço não aceito', discriminacao: 'Discriminação', ofensa: 'Ofensa', contato: 'Contato fora do app', outros: 'Outros' };
+let buscaConteudo = '';
+// destaca os termos no texto (sem diferenciar acento e maiúscula)
+function destacar(u, txt, termos) {
+  txt = String(txt || '');
+  const norm = [...txt].map(c => c.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().charAt(0) || c).join('');
+  const marcas = new Array(txt.length).fill(false);
+  for (const t of termos || []) {
+    if (t === 'telefone no texto') {
+      for (const m of txt.matchAll(/(\d[\s.()\/-]*){8,}\d|\S+@\S+\.\S+/g)) for (let i = m.index; i < m.index + m[0].length; i++) marcas[i] = true;
+      continue;
+    }
+    const re = new RegExp('(?<![a-z0-9])' + t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![a-z0-9])', 'g');
+    for (const m of norm.matchAll(re)) for (let i = m.index; i < m.index + m[0].length; i++) marcas[i] = true;
+  }
+  let out = '', dentro = false;
+  for (let i = 0; i < txt.length; i++) {
+    if (marcas[i] && !dentro) { out += '<mark>'; dentro = true; }
+    if (!marcas[i] && dentro) { out += '</mark>'; dentro = false; }
+    out += u.esc(txt[i]);
+  }
+  return out + (dentro ? '</mark>' : '');
+}
+function itemConteudo(u, x) {
+  const graves = new Set(x.graves || []);
+  const tags = (x.alertas || []).map(t => `<span class="tag ${graves.has(t) ? 't-falta' : ''}">${u.esc(t)}</span>`).join(' ');
+  const link = x.tipo === 'anuncio' && x.slug ? ` · <a href="/p/${encodeURIComponent(x.slug)}" target="_blank" rel="noopener">ver anúncio</a>` : '';
+  const sit = x.moderacao === 'analise' ? '<span class="tag t-falta">Oculto: aguardando análise</span>' : x.moderacao === 'oculta' ? '<span class="tag">Oculto pela moderação</span>' : '';
+  const d = `data-tipo="${u.esc(x.tipo)}" data-id="${u.esc(x.id)}"`;
+  const b = `data-dtipo="${u.esc(x.dono_tipo)}" data-did="${u.esc(x.dono_id)}" data-dnome="${u.esc(x.dono_nome)}"`;
+  const bts = [];
+  if (x.tipo !== 'curriculo') {
+    if (x.moderacao !== 'ok') bts.push(`<button class="btn" data-act="mlib" ${d}>${x.moderacao === 'oculta' ? 'Mostrar de novo' : 'Liberar'}</button>`);
+    if (x.moderacao !== 'oculta') bts.push(`<button class="btn ${x.moderacao === 'analise' ? '' : 'ghost'}" data-act="moc" ${d}>Ocultar</button>`);
+  }
+  if (x.moderacao === 'ok' && !x.revisado) bts.push(`<button class="btn ghost" data-act="mrev" ${d}>Está certo</button>`);
+  bts.push(x.dono_bloqueado ? `<button class="btn ghost" data-act="mdesb" ${b}>Desbloquear conta</button>` : `<button class="btn ghost" data-act="mbloq" ${b}>Bloquear conta</button>`);
+  return `<div class="item"><div class="ih"><b>${u.esc(TIPO_IT[x.tipo] || x.tipo)}: ${u.esc(x.titulo || '')}</b>${sit}</div>
+    <p class="note" style="white-space:pre-wrap">${destacar(u, x.texto, x.alertas)}</p>
+    ${tags ? `<div class="small">Palavras: ${tags}</div>` : ''}
+    <div class="small mut">${u.esc(DONO[x.dono_tipo] || '')} ${u.esc(x.dono_nome || '')}${x.dono_whatsapp ? ` · <a href="https://wa.me/55${u.esc(x.dono_whatsapp)}" target="_blank" rel="noopener">${u.esc(u.fmtWa(x.dono_whatsapp))}</a>` : ''}${x.dono_bloqueado ? ' · <b>conta bloqueada</b>' : ''} · ${u.esc(x.detalhe || '')}${link} · ${u.esc(dataHora(x.created_at))}</div>
+    ${x.motivo ? `<div class="small">Motivo: ${u.esc(x.motivo)}</div>` : ''}
+    <div class="brow">${bts.join('')}</div></div>`;
+}
+async function vConteudo(root, ctx, topo) {
+  const u = ctx.ui;
+  const [m, achados] = await Promise.all([ctx.rpc('admin_moderacao'), buscaConteudo ? ctx.rpc('admin_buscar_conteudo', { p_q: buscaConteudo }).catch(() => []) : null]);
+  const termos = m.termos || [];
+  const grupo = g => termos.filter(t => t.gravidade === g);
+  const chips = lista => { const cats = [...new Set(lista.map(t => t.categoria))];
+    return cats.map(c => `<p class="small" style="margin:8px 0 4px"><b>${u.esc(CAT[c] || c)}</b></p><div class="chips">${lista.filter(t => t.categoria === c).map(t =>
+      `<span class="tag">${u.esc(t.termo)} <button type="button" class="linkbtn" data-act="mtrm" data-t="${u.esc(t.termo)}" aria-label="Tirar ${u.esc(t.termo)}">×</button></span>`).join(' ')}</div>`).join(''); };
+  const sec = (tit, lista, vazio) => `<h2>${tit}${lista.length ? ` (${lista.length})` : ''}</h2>${lista.length ? lista.map(x => itemConteudo(u, x)).join('') : `<p class="mut">${vazio}</p>`}`;
+  root.innerHTML = topo + `
+  <form class="copy" data-mbusca style="margin-bottom:8px"><input name="q" value="${u.esc(buscaConteudo)}" placeholder="Buscar palavra ou nome em vagas, anúncios e currículos" aria-label="Buscar conteúdo"><button class="btn">Buscar</button></form>
+  ${achados ? `<h2>Resultado da busca "${u.esc(buscaConteudo)}" (${achados.length})</h2>${achados.length ? achados.map(x => itemConteudo(u, x)).join('') : '<p class="mut">Nada encontrado.</p>'}<button class="btn ghost" data-act="mlimpa">Limpar busca</button>` : ''}
+  ${sec('Ocultos automaticamente: aguardando análise', m.analise || [], 'Nada aguardando. Vagas e anúncios com palavra grave ficam ocultos aqui até você liberar.')}
+  ${sec('Para conferir (palavras de atenção)', m.atencao || [], 'Nada para conferir.')}
+  ${sec('Ocultos pela moderação', m.ocultas || [], 'Nenhum.')}
+  <h2>Contas bloqueadas${(m.bloqueados || []).length ? ` (${m.bloqueados.length})` : ''}</h2>
+  ${(m.bloqueados || []).length ? m.bloqueados.map(x => `<div class="item"><div class="ih"><b>${u.esc(DONO[x.dono_tipo])}: ${u.esc(x.dono_nome)}</b></div>${x.motivo ? `<div class="small">Motivo: ${u.esc(x.motivo)}</div>` : ''}
+    <div class="brow"><button class="btn ghost" data-act="mdesb" data-dtipo="${u.esc(x.dono_tipo)}" data-did="${u.esc(x.dono_id)}" data-dnome="${u.esc(x.dono_nome)}">Desbloquear</button></div></div>`).join('') : '<p class="mut">Nenhuma.</p>'}
+  <h2>Palavras monitoradas</h2>
+  <p class="mut" style="margin-top:0"><b>Grave</b>: a vaga ou anúncio some na hora e espera sua análise. <b>Atenção</b>: continua no ar e aparece em "Para conferir". Acentos e maiúsculas não importam; vale a palavra inteira. Também é sinalizado telefone ou e-mail escrito no texto.</p>
+  <form class="form item" data-mtermo novalidate><div class="row2"><label>Palavra ou expressão<input name="termo" maxlength="40" placeholder="Ex.: rinha de galo"></label>
+    <label>Gravidade<select name="grav"><option value="grave">Grave (oculta na hora)</option><option value="atencao">Atenção (só sinaliza)</option></select></label></div>
+    <button class="btn">Incluir palavra</button></form>
+  <details class="item"><summary><b>Grave (${grupo('grave').length})</b></summary>${chips(grupo('grave'))}</details>
+  <details class="item"><summary><b>Atenção (${grupo('atencao').length})</b></summary>${chips(grupo('atencao'))}</details>`;
+  root.querySelector('[data-mbusca]').onsubmit = e => { e.preventDefault(); buscaConteudo = e.target.q.value.trim(); render('conteudo', root, ctx); };
+  root.querySelector('[data-mtermo]').onsubmit = async e => {
+    e.preventDefault();
+    try { const r = await ctx.rpc('admin_termo', { p_termo: e.target.termo.value, p_gravidade: e.target.grav.value }); u.toast(`"${r.termo}" incluída. Vagas e anúncios já publicados foram conferidos de novo.`); render('conteudo', root, ctx); }
+    catch (er) { u.toast(er.message); }
+  };
+}
+async function acaoConteudo(t, ctx, again) {
+  const u = ctx.ui, a = t.dataset.act;
+  if (a === 'mlimpa') { buscaConteudo = ''; return again(); }
+  if (a === 'mtrm') {
+    if (!await u.confirmar(`Tirar "${t.dataset.t}" da lista?`, 'Ela deixa de ser sinalizada em vagas e anúncios.', 'Tirar')) return;
+    try { await ctx.rpc('admin_termo', { p_termo: t.dataset.t, p_gravidade: null }); u.toast('Palavra retirada.'); again(); } catch (er) { u.toast(er.message); }
+    return;
+  }
+  if (a === 'mlib' || a === 'mrev') {
+    try { await ctx.rpc('admin_moderar', { p_tipo: t.dataset.tipo, p_id: t.dataset.id, p_acao: a === 'mlib' ? 'liberar' : 'revisado', p_motivo: null }); u.toast(a === 'mlib' ? 'Liberado: voltou a aparecer.' : 'Marcado como conferido.'); again(); }
+    catch (er) { u.toast(er.message); }
+    return;
+  }
+  const bloq = a === 'mbloq', desb = a === 'mdesb';
+  const tit = a === 'moc' ? 'Ocultar este conteúdo?' : bloq ? `Bloquear a conta de ${t.dataset.dnome}?` : `Desbloquear ${t.dataset.dnome}?`;
+  const txt = a === 'moc' ? 'Ele some para todos. O dono continua vendo, com o motivo abaixo.'
+    : bloq ? (t.dataset.dtipo === 'contratante' ? 'Todas as vagas abertas dessa conta somem e ela não publica mais.' : t.dataset.dtipo === 'profissional' ? 'O anúncio sai da vitrine e não volta.' : 'A pessoa não vê mais vagas nem se candidata.') + ' O motivo aparece para a pessoa.'
+    : 'A conta volta a funcionar normalmente.';
+  const box = u.openModal(`<h3>${u.esc(tit)}</h3><p>${u.esc(txt)}</p>${desb ? '' : '<label class="lbl">Motivo<textarea data-obs rows="2" maxlength="300" placeholder="Ex.: vaga em desacordo com os termos de uso (conteúdo sexual)"></textarea></label>'}
+    <p class="err" data-e></p><div class="brow"><button class="btn ghost" data-x>Voltar</button><button class="btn" data-ok>${desb ? 'Desbloquear' : bloq ? 'Bloquear' : 'Ocultar'}</button></div>`);
+  box.querySelector('[data-x]').onclick = () => u.closeModal();
+  box.querySelector('[data-ok]').onclick = async () => {
+    const mot = box.querySelector('[data-obs]')?.value.trim() || null;
+    try {
+      if (a === 'moc') await ctx.rpc('admin_moderar', { p_tipo: t.dataset.tipo, p_id: t.dataset.id, p_acao: 'ocultar', p_motivo: mot });
+      else await ctx.rpc('admin_bloquear', { p_tipo: t.dataset.dtipo, p_id: t.dataset.did, p_bloquear: bloq, p_motivo: mot });
+      u.closeModal(); u.toast('Feito.'); again();
+    } catch (er) { box.querySelector('[data-e]').textContent = er.message; }
+  };
+}
 
 /* ---------------- Fale conosco ---------------- */
 const TIPO_FC = { sugestao: 'Sugestão', reclamacao: 'Reclamação', duvida: 'Dúvida', outro: 'Outro' };
@@ -175,6 +286,7 @@ async function vUsuarios(root, ctx, topo) {
 async function acao(e, root, ctx, rota) {
   const t = e.target.closest('[data-act]'); if (!t) return;
   const u = ctx.ui, again = () => render(rota, root, ctx);
+  if (['mlimpa', 'mtrm', 'mlib', 'mrev', 'moc', 'mbloq', 'mdesb'].includes(t.dataset.act)) return acaoConteudo(t, ctx, again);
   if (t.dataset.act === 'fcres') {
     const box = u.openModal(`<h3>Marcar como resolvido?</h3><label class="lbl">Anotação (só a moderação vê)<textarea data-obs rows="2" maxlength="500" placeholder="Ex.: respondido pelo WhatsApp"></textarea></label>
       <div class="brow"><button class="btn ghost" data-x>Voltar</button><button class="btn" data-ok>Resolvido</button></div>`);

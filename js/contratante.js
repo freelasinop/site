@@ -82,7 +82,9 @@ function stat(u, v, t) { return `<div class="stat"><b>${u.esc(v)}</b><span>${u.e
 
 function vagaItem(u, v) {
   const op = aberta === v.id, enc = !ativa(v);
-  return `<div class="item">${v.sos ? `<span class="sos">SOS · serviço imediato</span>` : ''}<div class="ih"><b>${u.esc(v.funcao)}</b><span class="price sm">${u.brl(v.valor_diaria)}</span></div>
+  const mod = enc ? '' : v.moderacao === 'analise' ? `<p class="note warn" style="margin-bottom:8px"><b>Em análise pela moderação.</b> A vaga não aparece para os trabalhadores até ser liberada (normalmente em até 24 h). Ela tem palavras que exigem conferência; se quiser, edite o texto.</p>`
+    : v.moderacao === 'oculta' ? `<p class="note warn" style="margin-bottom:8px"><b>Vaga oculta pela moderação.</b>${v.moderacao_motivo ? ' Motivo: ' + u.esc(v.moderacao_motivo) + '.' : ''} Ela não aparece para os trabalhadores. Dúvidas: <a href="/fale-conosco">Fale conosco</a>.</p>` : '';
+  return `<div class="item">${mod}${v.sos && !mod ? `<span class="sos">SOS · serviço imediato</span>` : ''}<div class="ih"><b>${u.esc(v.funcao)}</b><span class="price sm">${u.brl(v.valor_diaria)}</span></div>
   <div class="mut">${u.esc(String(v.hora_inicio || '').slice(0, 5))}–${u.esc(String(v.hora_fim || '').slice(0, 5))} · ${u.esc(v.bairro)} · ${num(v.n_confirmados)}/${num(v.qtd)} confirmados${enc ? ' · encerrada' : ''}</div>
   ${u.daysChips(v.dias || [], new Set())}
   <div class="brow"><button class="btn ghost" data-act="toggle" data-id="${u.esc(v.id)}" aria-expanded="${op}">${op ? 'Fechar' : 'Candidatos'} (${num(v.n_candidatos)})${num(v.n_novos) && !op ? ` · ${num(v.n_novos)} novo` : ''}</button>
@@ -456,8 +458,8 @@ function vNova(root, ctx, ed) {
         u.toast(!m.length ? 'Nada mudou para os trabalhadores. Vaga salva.' : n ? `Vaga alterada. ${n} candidato(s) avisado(s): podem continuar ou desistir sem penalidade.` : 'Vaga alterada.');
         return vVagas(root, ctx);
       }
-      await ctx.rpc('criar_vaga', { p: dados });
-      u.toast('Vaga publicada. Trabalhadores com esses dias livres já podem ver.');
+      const nova = await ctx.rpc('criar_vaga', { p: dados });
+      u.toast(nova && nova.moderacao === 'analise' ? 'Vaga enviada para análise da moderação: ela aparece para os trabalhadores depois de liberada.' : 'Vaga publicada. Trabalhadores com esses dias livres já podem ver.');
       ctx.go('#c/vagas');
     } catch (er) { err.textContent = er.message; btn.disabled = false; }
   };
