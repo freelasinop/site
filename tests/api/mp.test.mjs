@@ -36,6 +36,9 @@ globalThis.fetch = async (url, op = {}) => {
     if (m === 'PATCH') { linhas.forEach(r => Object.assign(r, body)); return resp(204); }
   }
   if (u.host === 'api.mercadopago.com') {
+    if (u.pathname === '/v1/payments' && m === 'POST' && body.payer.identification && body.payer.identification.number === '39053344705') {
+      return resp(400, { message: 'Error in Financial Identity Use Case' });
+    }
     if (u.pathname === '/v1/payments' && m === 'POST') {
       const id = String(1000 + Object.keys(mpPagamentos).length);
       mpPagamentos[id] = { id: Number(id), status: 'pending', ...body, point_of_interaction: { transaction_data: { qr_code: '000201PIXMP' + id, qr_code_base64: 'QUJD' } } };
@@ -150,6 +153,13 @@ r = await chamar(assinar, { body: { acao: 'cancelar' } });
 const put = chamadas.find(c => c.path === '/preapproval/pre_1' && c.m === 'PUT');
 rp = rpcs().pop();
 check(put && put.body.status === 'cancelled' && rp.body.p_ativa === false, 'cancelar renovação cancela no Mercado Pago', put && put.body);
+
+// 5b) Mercado Pago recusa o CPF do pagador: tenta de novo só com o e-mail
+reset(); db.profissionais[0].documento = '39053344705';
+r = await chamar(assinar, { body: { acao: 'pix', pagamento_id: PPAG } });
+const tent = chamadas.filter(c => c.path === '/v1/payments' && c.m === 'POST');
+check(r.status === 200 && r.json.copia_cola && tent.length === 2 && !tent[1].body.payer.identification && tent[0].headers['X-Idempotency-Key'] !== tent[1].headers['X-Idempotency-Key'],
+  'CPF recusado ("Financial Identity"): gera o PIX só com o e-mail', { status: r.status, tent: tent.length });
 
 // 6) cartão dentro do site (sem conta no Mercado Pago): token dos campos seguros
 reset();
