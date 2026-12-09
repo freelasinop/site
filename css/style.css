@@ -234,3 +234,7 @@ input::-ms-reveal{display:none}
 .modos .buscar.on{background:var(--pet);color:#fff}
 .sem-aval{color:var(--mut,#667);font-style:italic}
 mark{background:#ffd9b0;color:#4a1d00;border-radius:3px;padding:0 2px}
+.foot .versao{opacity:.7;font-size:12px}
+#nova-versao{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:60;display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;background:var(--pet,#003F4B);color:#fff;padding:12px 14px;border-radius:14px;box-shadow:0 6px 24px rgba(0,0,0,.25);max-width:560px;margin:0 auto;font-size:15px}
+#nova-versao button{background:var(--acc);color:#fff;border:0;border-radius:10px;padding:10px 14px;font-weight:700;font-size:15px;font-family:inherit;cursor:pointer}
+.recado{margin:4px 0;background:var(--warnbg);border-left:3px solid var(--acc);border-radius:8px;padding:8px 10px;font-size:14px}
