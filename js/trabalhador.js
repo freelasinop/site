@@ -94,11 +94,21 @@ async function vagas(root, ctx) {
     const v = lista.find(x => x.id === b.dataset.quero); if (!v) return;
     const escolhidos = [...root.querySelectorAll(`[data-vd="${CSS.escape(v.id)}"].on`)].map(x => x.dataset.d);
     if (!escolhidos.length) { ui.toast('Marque pelo menos um dia nesta vaga.'); return; }
-    const ok = await ui.confirmar(`Quero a vaga de ${v.funcao}`,
-      `${ui.esc(v.contratante_nome)} vai ver seu perfil (sem CPF e sem endereço) para ${escolhidos.length} dia(s): ${ui.esc(escolhidos.map(ui.lbl).join(', '))}.<br><br>Se ele liberar seu contato, confirme em até 12 h. Sumir depois de liberado conta como falta.`, 'Enviar candidatura');
+    let recado = '';
+    const pOk = ui.confirmar(`Quero a vaga de ${v.funcao}`,
+      `${ui.esc(v.contratante_nome)} vai ver seu perfil (sem CPF e sem endereço) para ${escolhidos.length} dia(s): ${ui.esc(escolhidos.map(ui.lbl).join(', '))}.</p>
+      <label class="lbl">Recado para ${ui.esc(v.contratante_nome)} <span class="mut small">(opcional)</span>
+        <textarea id="cmsg" rows="3" maxlength="300" placeholder="Por que você é a pessoa certa para esta vaga? Ex.: Já trabalhei 2 anos como garçom em buffet, sou pontual e tenho roupa preta."></textarea>
+        <span class="mut small" id="cmsgc">0 / 300 · não coloque telefone nem redes sociais</span></label>
+      <p class="mut small">Se ele liberar seu contato, confirme em até 12 h. Sumir depois de liberado conta como falta.`, 'Enviar candidatura');
+    const ta = document.getElementById('cmsg');
+    if (ta) ta.addEventListener('input', () => { recado = ta.value; document.getElementById('cmsgc').textContent = `${ta.value.length} / 300 · não coloque telefone nem redes sociais`; });
+    const ok = await pOk;
     if (!ok) return;
+    recado = recado.trim();
+    if (recado && ui.temContato(recado)) { ui.toast('Tire do recado telefone, WhatsApp, e-mail, redes sociais e links. O contratante recebe seu WhatsApp quando liberar o contato.'); return; }
     await ui.busy(b, async () => {
-      await rpc('candidatar', { p_vaga: v.id, p_dias: escolhidos });
+      await rpc('candidatar', { p_vaga: v.id, p_dias: escolhidos, p_mensagem: recado || null });
       ui.toast(`Candidatura enviada. ${v.contratante_nome} foi avisado(a).`);
       await vagas(root, ctx);
     });

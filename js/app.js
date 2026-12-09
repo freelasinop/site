@@ -39,6 +39,7 @@ function lerHash() {
 async function carregarPerfil() {
   try {
     perfil = await rpc('meu_perfil');
+    if (window.FS_VERSAO) rpc('registrar_versao', { p_versao: window.FS_VERSAO }).catch(() => {});
     if (!perfil || typeof perfil !== 'object') perfil = { tipo: null, dados: null };
     aplicarModo();
     if (user) { salvarCache('perfil-' + user.id, perfil); try { localStorage.setItem('fs-usuario', JSON.stringify({ id: user.id, email: user.email })); } catch (e) {} }

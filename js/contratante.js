@@ -150,6 +150,7 @@ function candCard(u, ctx, a, preco) {
   ${a.alteracao_pendente && ['enviada', 'liberada', 'confirmada'].includes(a.status) ? `<p class="note small">Avisado da alteração da vaga. Ainda não respondeu: pode continuar ou desistir sem penalidade até o início.</p>` : ''}
   <span class="mut">${a.idade != null ? u.esc(a.idade) + ' anos · ' : ''}${u.esc(a.bairro || '')}</span>
   <span class="small">${u.notaOuNova(a.nota, a.n_avaliacoes)} · ${num(a.presencas)} diárias · ${num(a.faltas)} falta(s)</span>
+  ${a.mensagem ? `<p class="recado"><b>Recado para você:</b> “${u.esc(a.mensagem)}”</p>` : ''}
   <p class="apres" style="margin:0">${u.esc(a.apresentacao || '')}</p>
   ${u.daysChips(a.dias || [], new Set())}${act}</div></div>`;
 }
