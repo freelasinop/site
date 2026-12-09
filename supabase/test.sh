@@ -939,6 +939,21 @@ update profissionais set descricao = 'Faço massagem tântrica a domicílio' whe
 select moderacao = 'analise' and not _prof_visivel(p) as ok from profissionais p where id = :'P2' \gset
 \if :ok \echo 'ok anúncio com palavra grave sai da vitrine' \else \echo 'FALHOU anúncio grave' \q \endif
 
+\echo '-- versão do app'
+select set_config('request.jwt.claim.sub', :'W1', false) as _sc \gset
+set role authenticated;
+select registrar_versao('1.6.0') is null as _x \gset
+select registrar_versao('<script>') is null as _x \gset
+reset role;
+select versao_app = '1.6.0' as ok from profiles where id = :'W1' \gset
+\if :ok \echo 'ok registra a versão do app' \else \echo 'FALHOU registrar_versao' \q \endif
+select set_config('request.jwt.claim.sub', :'AD', false) as _sc \gset
+set role authenticated;
+select exists (select 1 from jsonb_array_elements(admin_usuarios()->'versoes') x where x->>'versao' = '1.6.0')
+  and exists (select 1 from jsonb_array_elements(admin_usuarios()->'trabalhadores') x where x->>'id' = :'W1' and x->>'versao' = '1.6.0') as ok \gset
+\if :ok \echo 'ok moderação vê a versão de cada um' \else \echo 'FALHOU versão no admin' \q \endif
+reset role;
+
 \echo '-- anon não executa nada'
 select set_config('request.jwt.claim.sub', '', false) as _sc \gset
 set role anon;

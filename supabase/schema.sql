@@ -72,6 +72,9 @@ create table if not exists public.profiles (
 );
 -- Moderador: pode abrir a moderação sem perder o próprio perfil de trabalhador/contratante.
 alter table public.profiles add column if not exists moderador boolean not null default false;
+-- Versão do app que a pessoa usou por último (para a moderação saber quem está desatualizado)
+alter table public.profiles add column if not exists versao_app text;
+alter table public.profiles add column if not exists versao_em timestamptz;
 
 create table if not exists public.trabalhadores (
   id uuid primary key references public.profiles(id) on delete cascade,
@@ -183,6 +186,8 @@ alter table public.candidaturas add column if not exists checkin_relogio_dif_s i
 -- até o início da diária (ou tocar em "Continuo na vaga").
 alter table public.candidaturas add column if not exists alteracao_pendente boolean not null default false;
 alter table public.candidaturas add column if not exists alteracao_txt text;
+-- Recado do trabalhador ao se candidatar ("por que me contratar"), sem telefone/rede social
+alter table public.candidaturas add column if not exists mensagem text;
 alter table public.candidaturas add column if not exists alteracao_em timestamptz;
 alter table public.vagas add column if not exists alterada_em timestamptz;
 -- Moderação: ok = no ar | analise = oculta automaticamente (palavra grave) até a moderação ver | oculta = escondida pela moderação
@@ -733,10 +738,17 @@ begin
   order by b.dist_km nulls last, b.valor_diaria desc, b.created_at desc;
 end $$;
 
-create or replace function public.candidatar(p_vaga uuid, p_dias date[]) returns jsonb
+drop function if exists public.candidatar(uuid, date[]);
+create or replace function public.candidatar(p_vaga uuid, p_dias date[], p_mensagem text default null) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare t public.trabalhadores; v public.vagas; c public.contratantes; bloq text; ocup date[]; ds date[]; r public.candidaturas;
+  msg text := nullif(regexp_replace(btrim(coalesce(p_mensagem, '')), '\s+', ' ', 'g'), '');
 begin
+  if length(msg) > 300 then raise exception 'O recado pode ter até 300 caracteres.'; end if;
+  if public._tem_contato(msg) then
+    raise exception 'Tire do recado telefone, WhatsApp, e-mail, redes sociais e links. O contratante recebe seu WhatsApp quando liberar o contato.';
+  end if;
+  if public._tem_grave(public._alertas(msg)) then raise exception 'O recado tem palavras que não são permitidas na plataforma.'; end if;
   t := public._exigir_trabalhador();
   bloq := public._trabalhador_bloqueio(t);
   if bloq is not null then raise exception '%', bloq; end if;
@@ -753,7 +765,7 @@ begin
   if exists (select 1 from public.candidaturas where vaga_id = v.id and trabalhador_id = t.id) then
     raise exception 'Você já se candidatou a esta vaga.';
   end if;
-  insert into public.candidaturas (vaga_id, trabalhador_id, dias) values (v.id, t.id, ds) returning * into r;
+  insert into public.candidaturas (vaga_id, trabalhador_id, dias, mensagem) values (v.id, t.id, ds, msg) returning * into r;
   return to_jsonb(r);
 end $$;
 
@@ -1105,6 +1117,7 @@ begin
     'idade', date_part('year', age(public.hoje(), b.nascimento))::int,
     'bairro', b.t_bairro, 'foto_path', b.foto_path, 'nota', b.t_nota, 'n_avaliacoes', b.t_n,
     'presencas', b.presencas, 'faltas', b.t_faltas, 'apresentacao', public._esconder_contato(b.apresentacao),
+    'mensagem', nullif(public._esconder_contato(b.mensagem), ''),
     'whatsapp', case when b.status in ('liberada','confirmada','concluida','falta','contestada',
                      'sem_resposta','ocorrencia','justificada','encerrada') then b.t_wa end,
     'checkin_em', b.checkin_em, 'checkin_dist_m', b.checkin_dist_m, 'aval_contr', b.aval_contr,
@@ -1425,6 +1438,14 @@ begin
 end $$;
 
 -- Retorna {trabalhadores:[...], contratantes:[...]} (sem CPF completo).
+create or replace function public.registrar_versao(p_versao text) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null or coalesce(p_versao, '') !~ '^\d{1,3}\.\d{1,3}\.\d{1,3}$' then return; end if;
+  update public.profiles set versao_app = p_versao, versao_em = now()
+  where id = auth.uid() and (versao_app is distinct from p_versao or versao_em < now() - interval '1 hour');
+end $$;
+
 create or replace function public.admin_usuarios() returns jsonb
 language plpgsql stable security definer set search_path = public as $$
 begin
@@ -1434,15 +1455,20 @@ begin
         'id', t.id, 'nome', t.nome, 'whatsapp', t.whatsapp, 'bairro', t.bairro, 'nota', t.nota,
         'n_avaliacoes', t.n_avaliacoes, 'presencas', t.presencas, 'faltas', t.faltas, 'strikes', t.strikes,
         'suspenso_ate', t.suspenso_ate, 'banido', t.banido, 'created_at', t.created_at,
-        'situacao', coalesce(public._trabalhador_bloqueio(t), 'Ativo')) order by t.created_at desc)
+        'situacao', coalesce(public._trabalhador_bloqueio(t), 'Ativo'),
+        'versao', (select versao_app from public.profiles where id = t.id), 'versao_em', (select versao_em from public.profiles where id = t.id))
+        order by t.created_at desc)
       from public.trabalhadores t), '[]'::jsonb),
     'contratantes', coalesce((select jsonb_agg(jsonb_build_object(
         'id', c.id, 'nome', c.nome, 'tipo_doc', c.tipo_doc, 'documento', c.documento, 'whatsapp', c.whatsapp,
         'plano', c.plano, 'plano_ate', c.plano_ate, 'credito', c.credito, 'nota', c.nota,
         'n_avaliacoes', c.n_avaliacoes, 'strikes', c.strikes, 'status', c.status, 'created_at', c.created_at,
-        'situacao', case c.status when 'banida' then 'Banida' when 'advertida' then 'Advertida' else 'Ativa' end)
+        'situacao', case c.status when 'banida' then 'Banida' when 'advertida' then 'Advertida' else 'Ativa' end,
+        'versao', (select versao_app from public.profiles where id = c.id), 'versao_em', (select versao_em from public.profiles where id = c.id))
         order by c.created_at desc)
-      from public.contratantes c), '[]'::jsonb));
+      from public.contratantes c), '[]'::jsonb),
+    'versoes', coalesce((select jsonb_agg(jsonb_build_object('versao', v, 'n', n) order by v desc nulls last) from (
+        select versao_app v, count(*) n from public.profiles where tipo <> 'admin' or moderador group by versao_app) x), '[]'::jsonb));
 end $$;
 
 -- ---------------------------------------------------------------------
