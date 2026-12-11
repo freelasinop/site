@@ -1018,6 +1018,49 @@ select criar_vaga(jsonb_build_object('funcao','Servente','dias',jsonb_build_arra
 \if :ok \echo 'ok campanha acaba quando completa as vagas' \else \echo 'FALHOU limite da campanha' \q \endif
 reset role;
 
+\echo '-- notificações'
+select (select count(*) from notificacoes where usuario_id = :'C1' and tipo = 'candidato') > 0
+   and (select count(*) from notificacoes where usuario_id = :'W1' and tipo = 'liberado') > 0
+   and (select count(*) from notificacoes where usuario_id = :'C1' and tipo = 'confirmou') > 0 as ok \gset
+\if :ok \echo 'ok avisos de candidato, contato liberado e confirmação' \else \echo 'FALHOU avisos de candidatura' \q \endif
+select (select count(*) from notificacoes where tipo = 'vaga_mudou') > 0 as ok \gset
+\if :ok \echo 'ok aviso de vaga alterada' \else \echo 'FALHOU aviso vaga mudou' \q \endif
+update vagas set status = 'encerrada' where contratante_id = :'C2';
+select set_config('request.jwt.claim.sub', :'W2', false) as _sc \gset
+set role authenticated;
+select salvar_alerta_vagas(array[public.hoje() + 6], -11.86, -55.50, 10) is null as _x \gset
+select pg_temp.espera_erro($$select salvar_push('{"endpoint":"http://x","p256dh":"a","auth":"b"}')$$, 'Inscrição inválida');
+select (salvar_push(jsonb_build_object('endpoint','https://push.exemplo.com/abc','p256dh',repeat('A', 87),'auth',repeat('B', 22),'aparelho','teste')))->>'ok' = 'true' as ok \gset
+\if :ok \echo 'ok inscrição de push salva' \else \echo 'FALHOU salvar_push' \q \endif
+reset role;
+select set_config('request.jwt.claim.sub', :'C2', false) as _sc \gset
+set role authenticated;
+select criar_vaga(jsonb_build_object('funcao','Garçom de evento','dias',jsonb_build_array(public.hoje()+6),'valor_diaria',130,
+  'endereco','Rua X, 1','bairro','Centro','lat',-11.861,'lng',-55.501)) is not null as _x \gset
+select criar_vaga(jsonb_build_object('funcao','Longe demais','dias',jsonb_build_array(public.hoje()+6),'valor_diaria',130,
+  'endereco','Rua X, 1','bairro','Centro','lat',-12.5,'lng',-55.50)) is not null as _x \gset
+reset role;
+select (select count(*) from notificacoes where usuario_id = :'W2' and tipo = 'vaga_nova' and titulo like '%Garçom de evento') = 1
+   and (select count(*) from notificacoes where usuario_id = :'W2' and titulo like '%Longe demais') = 0 as ok \gset
+\if :ok \echo 'ok aviso de vaga nova perto nos dias livres (longe não avisa)' \else \echo 'FALHOU aviso vaga nova' \q \endif
+select set_config('request.jwt.claim.sub', :'W2', false) as _sc \gset
+set role authenticated;
+select notificacoes_nao_lidas() > 0 and jsonb_array_length(minhas_notificacoes()) > 0 as ok \gset
+\if :ok \echo 'ok sininho mostra os avisos' \else \echo 'FALHOU minhas_notificacoes' \q \endif
+select marcar_notificacoes_lidas() is null as _x \gset
+select notificacoes_nao_lidas() = 0 as ok \gset
+\if :ok \echo 'ok marcar como lidas' \else \echo 'FALHOU marcar lidas' \q \endif
+select pg_temp.espera_erro('select count(*) from notificacoes', 'permission denied');
+reset role;
+update profissionais set pago_ate = public.hoje() + 3, renovar = false, status = 'ativo' where id = :'P1';
+select set_config('request.jwt.claim.sub', '', false) as _sc \gset
+select public._notificar_vencimentos() >= 1 as _x \gset
+select public._notificar_vencimentos() >= 1 as _x \gset
+select (select count(*) from notificacoes where usuario_id = :'P1' and tipo = 'vence') = 1 as ok \gset
+\if :ok \echo 'ok aviso de anúncio vencendo (sem repetir)' \else \echo 'FALHOU aviso vencimento' \q \endif
+select (select count(*) from notificacoes where usuario_id = :'P1' and tipo = 'avaliacao') > 0 as ok \gset
+\if :ok \echo 'ok aviso de nova avaliação para o profissional' \else \echo 'FALHOU aviso avaliação prof' \q \endif
+
 \echo '-- anon não executa nada'
 select set_config('request.jwt.claim.sub', '', false) as _sc \gset
 set role anon;

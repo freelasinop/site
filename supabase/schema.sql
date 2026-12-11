@@ -1582,6 +1582,8 @@ begin
     perform public._aplicar_avaliacao(r.id);
     n_av := n_av + 1;
   end loop;
+  -- 4) avisa profissional com anúncio vencendo (3 dias antes e no dia)
+  perform public._notificar_vencimentos();
   return jsonb_build_object('faltas', n_faltas, 'sem_resposta', n_exp, 'ocorrencias', n_oc, 'avaliacoes', n_av);
 end $$;
 
@@ -3059,6 +3061,223 @@ begin
 end $$;
 
 -- ---------------------------------------------------------------------
+-- Notificações: sininho no app + push no celular (Web Push).
+-- Cada aviso vira uma linha em notificacoes; o servidor (/api/push) manda o push para os aparelhos inscritos.
+-- ---------------------------------------------------------------------
+create table if not exists public.notificacoes (
+  id uuid primary key default gen_random_uuid(),
+  usuario_id uuid not null references auth.users(id) on delete cascade,
+  tipo text not null,
+  titulo text not null,
+  texto text,
+  link text,
+  chave text,              -- evita aviso repetido (ex.: "vence:2026-12-20")
+  lida boolean not null default false,
+  push_enviado boolean not null default false,
+  created_at timestamptz not null default now()
+);
+create index if not exists notif_usuario_idx on public.notificacoes(usuario_id, created_at desc);
+create unique index if not exists notif_chave_idx on public.notificacoes(usuario_id, chave) where chave is not null;
+alter table public.notificacoes enable row level security;
+revoke all on public.notificacoes from anon, authenticated;
+grant all on public.notificacoes to service_role;
+
+create table if not exists public.push_inscricoes (
+  id uuid primary key default gen_random_uuid(),
+  usuario_id uuid not null references auth.users(id) on delete cascade,
+  endpoint text not null unique,
+  p256dh text not null,
+  auth text not null,
+  aparelho text,
+  created_at timestamptz not null default now()
+);
+create index if not exists push_usuario_idx on public.push_inscricoes(usuario_id);
+alter table public.push_inscricoes enable row level security;
+revoke all on public.push_inscricoes from anon, authenticated;
+grant all on public.push_inscricoes to service_role;
+
+-- Chaves do servidor (ex.: par VAPID do push), criadas pelo próprio servidor. Só a service_role lê.
+create table if not exists public.app_segredos (
+  chave text primary key,
+  valor jsonb not null,
+  created_at timestamptz not null default now()
+);
+alter table public.app_segredos enable row level security;
+revoke all on public.app_segredos from anon, authenticated;
+grant all on public.app_segredos to service_role;
+
+-- Onde o trabalhador procura vaga (para avisar de vaga nova perto, nos dias livres)
+alter table public.trabalhadores add column if not exists alerta_lat float8;
+alter table public.trabalhadores add column if not exists alerta_lng float8;
+alter table public.trabalhadores add column if not exists alerta_raio_km numeric;
+alter table public.trabalhadores add column if not exists alerta_dias date[];
+
+-- pg_net: o banco chama /api/push sozinho quando nasce um aviso (no Supabase: Database > Extensions > pg_net)
+do $$ begin
+  begin create extension if not exists pg_net; exception when others then raise notice 'pg_net indisponível: %', sqlerrm; end;
+end $$;
+
+create or replace function public._notificar(p_usuario uuid, p_tipo text, p_titulo text, p_texto text,
+  p_link text default null, p_chave text default null) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if p_usuario is null then return; end if;
+  insert into public.notificacoes (usuario_id, tipo, titulo, texto, link, chave)
+  values (p_usuario, p_tipo, left(p_titulo, 120), left(p_texto, 300), p_link, p_chave)
+  on conflict (usuario_id, chave) where chave is not null do nothing;
+end $$;
+
+create or replace function public.trg_notif_push() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if exists (select 1 from pg_extension where extname = 'pg_net')
+     and exists (select 1 from public.push_inscricoes where usuario_id = new.usuario_id) then
+    begin
+      execute 'select net.http_post(url := $1, body := $2, headers := $3)'
+        using 'https://www.freelasinop.com.br/api/push', jsonb_build_object('id', new.id),
+              '{"Content-Type": "application/json"}'::jsonb;
+    exception when others then raise notice 'push não disparado: %', sqlerrm;
+    end;
+  end if;
+  return new;
+end $$;
+drop trigger if exists notif_push on public.notificacoes;
+create trigger notif_push after insert on public.notificacoes for each row execute function public.trg_notif_push();
+
+-- Candidaturas: novo candidato, contato liberado, confirmou, desistiu, vaga mudou
+create or replace function public.trg_cand_notif() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare v public.vagas; v_nome text; quem uuid := auth.uid();
+begin
+  select * into v from public.vagas where id = new.vaga_id;
+  select split_part(btrim(t.nome), ' ', 1) into v_nome from public.trabalhadores t where t.id = new.trabalhador_id;
+  if tg_op = 'INSERT' then
+    perform public._notificar(v.contratante_id, 'candidato', 'Novo candidato: ' || v.funcao,
+      coalesce(v_nome, 'Alguém') || ' quer a vaga. Veja o perfil e libere o contato.', '#c/vagas');
+    return new;
+  end if;
+  if new.status is distinct from old.status then
+    if new.status = 'liberada' then
+      perform public._notificar(new.trabalhador_id, 'liberado', 'Contato liberado: ' || v.funcao,
+        'Quem contrata liberou seu contato. Confirme em até 12 horas na aba Minhas diárias.', '#t/minhas');
+    elsif new.status = 'confirmada' and old.status = 'liberada' then
+      perform public._notificar(v.contratante_id, 'confirmou', coalesce(v_nome, 'O trabalhador') || ' confirmou',
+        'Confirmou a diária de ' || v.funcao || '. Combine os detalhes pelo WhatsApp.', '#c/vagas');
+    elsif quem = new.trabalhador_id and new.status in ('cancelada','ocorrencia') then
+      perform public._notificar(v.contratante_id, 'desistiu', coalesce(v_nome, 'O trabalhador') || ' desistiu',
+        case when old.status = 'enviada' then 'Retirou a candidatura para ' || v.funcao || '.'
+             else 'Avisou que não vai na diária de ' || v.funcao || '. Veja as opções na vaga.' end, '#c/vagas');
+    end if;
+  end if;
+  if new.alteracao_pendente and new.alteracao_txt is distinct from old.alteracao_txt and new.alteracao_txt is not null then
+    perform public._notificar(new.trabalhador_id, 'vaga_mudou', 'A vaga de ' || v.funcao || ' mudou',
+      'Mudou: ' || new.alteracao_txt || '. Você pode continuar ou desistir sem penalidade.', '#t/minhas');
+  end if;
+  return new;
+end $$;
+drop trigger if exists cand_notif on public.candidaturas;
+create trigger cand_notif after insert or update on public.candidaturas for each row execute function public.trg_cand_notif();
+
+-- Vaga nova (ou liberada pela moderação): avisa trabalhadores perto, livres nesses dias (até 5 avisos por dia cada)
+create or replace function public.trg_vaga_notif() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare t record; sos boolean;
+begin
+  if new.status <> 'aberta' or new.moderacao <> 'ok' then return new; end if;
+  if tg_op = 'UPDATE' and old.moderacao = 'ok' and old.status = 'aberta' then return new; end if;
+  if new.lat is null then return new; end if;
+  sos := coalesce(public._proximo_inicio(new) < now() + interval '12 hours', false);
+  for t in
+    select tr.id from public.trabalhadores tr
+    where not tr.banido and tr.alerta_lat is not null and tr.id <> new.contratante_id
+      and coalesce(tr.alerta_dias, '{}') && new.dias
+      and public._dist_m(tr.alerta_lat, tr.alerta_lng, new.lat, new.lng) <= coalesce(tr.alerta_raio_km, 20) * 1000
+      and (select count(*) from public.notificacoes n where n.usuario_id = tr.id and n.tipo = 'vaga_nova'
+           and n.created_at > now() - interval '1 day') < 5
+  loop
+    perform public._notificar(t.id, 'vaga_nova', (case when sos then '🚨 SOS: ' else 'Vaga nova: ' end) || new.funcao,
+      case when new.valor_combinar then 'Valor a combinar' else 'R$ ' || replace(to_char(new.valor_diaria, 'FM999G990D00'), '.', ',') || '/dia' end
+        || ' · ' || new.bairro || ' · ' || (select string_agg(to_char(d, 'DD/MM'), ', ' order by d) from unnest(new.dias) d),
+      '#t/vagas', 'vaga:' || new.id);
+  end loop;
+  return new;
+end $$;
+drop trigger if exists vaga_notif on public.vagas;
+create trigger vaga_notif after insert or update of moderacao, status on public.vagas
+  for each row execute function public.trg_vaga_notif();
+
+-- Profissional: nova avaliação
+create or replace function public.trg_prof_aval_notif() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  perform public._notificar(new.profissional_id, 'avaliacao', 'Nova avaliação: ' || replace(to_char(new.nota, 'FM0D0'), '.', ',') || ' ★',
+    coalesce(new.nome_cliente, 'Um cliente') || ' avaliou seu atendimento. Você pode responder publicamente.', '#p/avaliacoes');
+  return new;
+end $$;
+drop trigger if exists prof_aval_notif on public.prof_avaliacoes;
+create trigger prof_aval_notif after insert on public.prof_avaliacoes for each row execute function public.trg_prof_aval_notif();
+
+-- Profissional: anúncio vencendo (chamado de hora em hora por processar_pendencias)
+create or replace function public._notificar_vencimentos() returns int
+language plpgsql security definer set search_path = public as $$
+declare p record; n int := 0;
+begin
+  for p in select id, pago_ate from public.profissionais
+           where status = 'ativo' and pago_ate in (public.hoje() + 3, public.hoje())
+             and not (renovar and forma = 'cartao') loop
+    perform public._notificar(p.id, 'vence',
+      case when p.pago_ate = public.hoje() then 'Seu anúncio vence hoje' else 'Seu anúncio vence em 3 dias' end,
+      'Pague R$ 5 pelo PIX ou cadastre o cartão para continuar aparecendo na vitrine.', '#p/assinatura',
+      'vence:' || p.pago_ate || ':' || (p.pago_ate - public.hoje()));
+    n := n + 1;
+  end loop;
+  return n;
+end $$;
+
+-- RPCs do app
+create or replace function public.minhas_notificacoes() returns jsonb
+language sql stable security definer set search_path = public as $$
+  select coalesce(jsonb_agg(jsonb_build_object('id', n.id, 'tipo', n.tipo, 'titulo', n.titulo, 'texto', n.texto,
+    'link', n.link, 'lida', n.lida, 'created_at', n.created_at) order by n.created_at desc), '[]'::jsonb)
+  from (select * from public.notificacoes where usuario_id = auth.uid() order by created_at desc limit 50) n
+$$;
+create or replace function public.notificacoes_nao_lidas() returns int
+language sql stable security definer set search_path = public as $$
+  select count(*)::int from public.notificacoes where usuario_id = auth.uid() and not lida
+$$;
+create or replace function public.marcar_notificacoes_lidas() returns void
+language sql security definer set search_path = public as $$
+  update public.notificacoes set lida = true where usuario_id = auth.uid() and not lida
+$$;
+create or replace function public.salvar_push(p jsonb) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare ep text := btrim(coalesce(p->>'endpoint', ''));
+begin
+  if auth.uid() is null then raise exception 'Faça login para continuar.'; end if;
+  if ep !~ '^https://' or length(ep) > 1000 or coalesce(p->>'p256dh', '') !~ '^[A-Za-z0-9_-]{40,120}$'
+     or coalesce(p->>'auth', '') !~ '^[A-Za-z0-9_-]{10,40}$' then raise exception 'Inscrição inválida.'; end if;
+  insert into public.push_inscricoes (usuario_id, endpoint, p256dh, auth, aparelho)
+  values (auth.uid(), ep, p->>'p256dh', p->>'auth', left(p->>'aparelho', 120))
+  on conflict (endpoint) do update set usuario_id = excluded.usuario_id, p256dh = excluded.p256dh, auth = excluded.auth,
+    aparelho = excluded.aparelho;
+  return jsonb_build_object('ok', true);
+end $$;
+create or replace function public.remover_push(p_endpoint text) returns void
+language sql security definer set search_path = public as $$
+  delete from public.push_inscricoes where usuario_id = auth.uid() and endpoint = p_endpoint
+$$;
+-- Onde o trabalhador está procurando: guardado quando ele lista as vagas
+create or replace function public.salvar_alerta_vagas(p_dias date[], p_lat float8, p_lng float8, p_raio_km numeric) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if p_lat is null or p_lng is null or p_lat not between -90 and 90 or p_lng not between -180 and 180 then return; end if;
+  update public.trabalhadores set alerta_lat = round(p_lat::numeric, 3), alerta_lng = round(p_lng::numeric, 3),
+    alerta_raio_km = least(greatest(coalesce(p_raio_km, 20), 1), 60),
+    alerta_dias = (select array_agg(d) from unnest(coalesce(p_dias, '{}')) d where d >= public.hoje())
+  where id = auth.uid();
+end $$;
+
+-- ---------------------------------------------------------------------
 -- Permissões das funções
 -- ---------------------------------------------------------------------
 revoke execute on all functions in schema public from public, anon;
@@ -3074,7 +3293,8 @@ revoke execute on function public._penalizar_trabalhador(uuid), public._penaliza
   public._codigo_presenca(text, bigint), public._codigo_confere(text, timestamptz, text),
   public._efetivar_pagamento(uuid), public._efetivar_pagamento_prof(uuid), public._validar_cupom(text, text, uuid),
   public._cupom_usos(uuid, uuid), public._reanalisar_conteudo(), public._campanha_contratante(uuid), public._mod_item_vaga(public.vagas),
-  public._mod_item_prof(public.profissionais), public._mod_item_trab(public.trabalhadores)
+  public._mod_item_prof(public.profissionais), public._mod_item_trab(public.trabalhadores),
+  public._notificar(uuid, text, text, text, text, text), public._notificar_vencimentos()
   from authenticated;
 
 -- ---------------------------------------------------------------------
