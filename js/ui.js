@@ -94,7 +94,7 @@ export const waLink = (numero, texto = '') => 'https://wa.me/55' + digits(numero
 
 // ---------- componentes ----------
 // Nota com estrelas; quem ainda não foi avaliado aparece como "Sem avaliação" (e não 5 estrelas).
-export const notaOuNova = (nota, n, comContagem = false) => !Number(n) ? '<span class="sem-aval">Sem avaliação ainda</span>'
+export const notaOuNova = (nota, n, comContagem = true) => !Number(n) ? '<span class="sem-aval">Sem avaliação ainda</span>'
   : `${stars(nota)} ${(Number(nota) || 0).toFixed(1).replace('.', ',')}${comContagem ? ` · ${Number(n)} avaliação(ões)` : ''}`;
 // Valor da vaga: "R$ 150,00/dia" ou "A combinar"
 // Vitrine de profissionais: R$ 5/mês; quem cria o anúncio até 10/01/2027 ganha 3 meses grátis (igual ao banco).
@@ -260,7 +260,7 @@ export async function desenharQr(el, texto) {
 // Selos e nota do profissional (vitrine, página pública e painel).
 export const SELOS = {
   destaque: ['🏆', 'Destaque freelaSinop', 'Nota 4,7 ou mais, 10+ avaliações e nenhum "não apareceu" em 6 meses'],
-  pontual: ['⏰', 'Pontual', '90% ou mais dos clientes disseram que chegou no horário'],
+  pontual: ['⏰', 'Pontual', '90% ou mais dos clientes disseram que chegou no horário (com 5 avaliações ou mais)'],
   verificado: ['🪪', 'Identidade verificada', 'Documento conferido pela moderação'],
   fundador: ['⭐', 'Fundador', 'Anunciou no lançamento do freelaSinop'],
   novo: ['🆕', 'Novo', 'Chegou ao freelaSinop nos últimos 30 dias'],

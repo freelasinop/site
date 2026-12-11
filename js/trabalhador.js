@@ -48,8 +48,8 @@ async function vagas(root, ctx) {
   if (!sit.ok) {
     const d = perfil.dados;
     root.innerHTML = d.banido
-      ? ui.empty('<h3>Conta banida</h3><span>A conta foi bloqueada depois de 3 faltas confirmadas. Você não vê vagas nem se candidata. Dúvidas: fale com o freelaSinop pelo WhatsApp.</span>')
-      : ui.empty(`<h3>Conta suspensa até ${ui.esc(new Date(d.suspenso_ate).toLocaleDateString('pt-BR'))}</h3><span>Uma falta foi confirmada. Durante a suspensão você não vê vagas nem se candidata. Dúvidas: fale com o freelaSinop pelo WhatsApp.</span>`);
+      ? ui.empty('<h3>Conta banida</h3><span>A conta foi bloqueada (3 faltas confirmadas ou decisão da moderação). Você não vê vagas nem se candidata. Dúvidas: <a href="/fale-conosco">Fale conosco</a>.</span>')
+      : ui.empty(`<h3>Conta suspensa até ${ui.esc(new Date(d.suspenso_ate).toLocaleDateString('pt-BR'))}</h3><span>Uma falta foi confirmada. Durante a suspensão você não vê vagas nem se candidata. Dúvidas: <a href="/fale-conosco">Fale conosco</a>.</span>`);
     return;
   }
   if (!S.posTentou) { root.innerHTML = ui.spinner() + '<p class="mut center">Buscando vagas perto de você…</p>'; await pegarPosicao(); }
@@ -383,7 +383,7 @@ async function perfil(root, ctx) {
     <div class="row2"><label>CEP<input id="tcep" value="${ui.esc(ui.fmtCep(d.cep || ''))}" inputmode="numeric" autocomplete="postal-code"></label><label>Cidade<input id="tcid" value="${ui.esc(d.cidade || 'Sinop-MT')}"></label></div>
     <div class="row3"><label>Rua<input id="tr" value="${ui.esc(d.rua || '')}" autocomplete="address-line1"></label><label>Nº<input id="tnum" value="${ui.esc(d.numero || '')}"></label></div>
     <div class="row2"><label>Bairro<input id="tbai" value="${ui.esc(d.bairro || '')}"></label><label>Complemento<input id="tcomp" value="${ui.esc(d.complemento || '')}"></label></div>
-    <p class="mut small" style="margin:-4px 0 0">Quem contrata vê só seu primeiro nome, idade, bairro e a apresentação. Nome completo e WhatsApp só depois de liberar o contato. CPF e endereço nunca.</p>
+    <p class="mut small" style="margin:-4px 0 0">Quem contrata vê só seu primeiro nome (com a inicial do sobrenome), foto, idade, bairro, nota e a apresentação. Nome completo e WhatsApp só depois de liberar o contato. CPF e endereço nunca.</p>
     <label>Mini apresentação: onde você já trabalhou e o que sabe fazer<textarea id="tp" rows="5" placeholder="Ex.: Trabalhei 2 anos como garçom em buffet e sei montar mesa e servir. Não coloque telefone nem redes sociais.">${ui.esc(d.apresentacao || '')}</textarea><span class="mut small" id="tpc"></span></label>
     <label class="ck"><input type="checkbox" id="tl" ${d.lgpd_aceite_em ? 'checked' : ''}> <span>Li e aceito os <a href="/legal/termos.html" target="_blank" rel="noopener">termos de uso</a> e a <a href="/legal/privacidade.html" target="_blank" rel="noopener">política de privacidade</a> (LGPD).</span></label>
     <p class="err" id="terr"></p><button class="btn full" id="tsave">Salvar cadastro</button></form>`;

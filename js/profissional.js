@@ -300,9 +300,9 @@ async function vAvaliacoes(root, ctx, a, sv) {
   root.innerHTML = `${situacao(u, a)}
   <div class="stats">${st(u, r.n ? u.notaBr(r.ajustada) : '–', 'nota')}${st(u, r.n || 0, 'avaliações')}${st(u, r.pontual_pct != null ? r.pontual_pct + '%' : '–', 'pontual')}${st(u, a.contatos_30d || 0, 'contatos 30 dias')}</div>
   ${(r.selos || []).length ? `<div class="chips" style="margin-bottom:10px">${u.selosHtml(r.selos)}</div>` : ''}
-  <div class="note"><b>Como subir sua nota:</b> chegue no horário combinado, cumpra o preço do orçamento e deixe o local limpo. Os selos ⏰ Pontual e 🏆 Destaque saem sozinhos quando os clientes confirmam isso. A nota começa em 4,0 e vai se ajustando conforme chegam avaliações.</div>
+  <div class="note"><b>Como subir sua nota:</b> chegue no horário combinado, cumpra o preço do orçamento e deixe o local limpo. Os selos ⏰ Pontual e 🏆 Destaque saem sozinhos quando os clientes confirmam isso. A nota é a média simples das avaliações e aparece junto com a quantidade de avaliações.</div>
   <h2 style="margin-top:18px">Peça avaliação aos seus clientes</h2>
-  <p class="mut">Clientes que chamam você pelo botão do app podem avaliar 24 h depois. Para clientes antigos, mande este link (avaliação pelo link aparece como "indicada pelo profissional" e pesa metade na nota).</p>
+  <p class="mut">Clientes que chamam você pelo botão do app podem avaliar 24 h depois. Para clientes antigos, mande este link (avaliação pelo link aparece como "indicada pelo profissional").</p>
   ${linkConv ? `<div class="brow"><button class="btn ghost" data-act="copiar" data-txt="${u.esc(linkConv)}">Copiar link</button>
    <a class="btn wa" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent('Olá! Pode avaliar o serviço que fiz para você? Leva 1 minuto: ' + linkConv)}">Pedir no WhatsApp</a></div>` : ''}
   <h2 style="margin-top:18px">Avaliações recebidas</h2>

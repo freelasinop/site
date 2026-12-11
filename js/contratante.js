@@ -62,8 +62,8 @@ async function vVagas(root, ctx) {
   const bar = campanhaAtiva
     ? `<div class="pbar on"><div><b>🎁 Contatos grátis até ${u.esc(u.dm(c.gratis_ate))}</b><span>Você está entre as 50 primeiras empresas e pessoas que publicaram vaga no freelaSinop: libere quantos contatos quiser sem pagar até essa data.</span></div></div>`
     : pl
-    ? `<div class="pbar on"><div><b>Plano Mensal ativo</b><span>Vagas e contatos ilimitados${c.plano_ate ? (c.plano_renovar === false ? ' · vale até ' + u.esc(u.dm(c.plano_ate)) + ' (renovação cancelada)' : ' · renova em ' + u.esc(u.dm(c.plano_ate))) : ''}${num(c.desconto_prox) && c.plano_renovar !== false ? ` por ${u.brl(PLANO - num(c.desconto_prox))} (desconto de ${u.brl(c.desconto_prox)} por desistência)` : ''}</span></div><button class="btn ghost" data-act="go" data-h="#c/perfil">Gerenciar</button></div>`
-    : `<div class="pbar"><div><b>Avulso · próximo contato ${u.brl(preco)}${preco === 10 ? ' (1º contato)' : ''}</b><span>O Plano Mensal (${u.brl(PLANO)}) tem contatos ilimitados e compensa a partir de 10 contatos por mês.</span></div><button class="btn" data-act="assinar">Assinar plano</button></div>`;
+    ? `<div class="pbar on"><div><b>Plano Mensal ativo</b><span>Contatos ilimitados e até 20 vagas ativas${c.plano_ate ? (c.plano_renovar === false ? ' · vale até ' + u.esc(u.dm(c.plano_ate)) + ' (renovação cancelada)' : ' · renova em ' + u.esc(u.dm(c.plano_ate))) : ''}${num(c.desconto_prox) && c.plano_renovar !== false ? ` por ${u.brl(PLANO - num(c.desconto_prox))} (desconto de ${u.brl(c.desconto_prox)} por desistência)` : ''}</span></div><button class="btn ghost" data-act="go" data-h="#c/perfil">Gerenciar</button></div>`
+    : `<div class="pbar"><div><b>Avulso · próximo contato ${u.brl(preco)}</b><span>O Plano Mensal (${u.brl(PLANO)}) tem contatos ilimitados e compensa a partir de 10 contatos por mês.</span></div><button class="btn" data-act="assinar">Assinar plano</button></div>`;
 
   root.innerHTML = `${bar}
   <div class="stats">${stat(u, at + '/' + lim, 'vagas ativas')}${stat(u, novos, 'novos candidatos')}${stat(u, conf, 'confirmados')}${stat(u, u.brl(c.credito || 0), 'crédito')}</div>
@@ -283,7 +283,7 @@ function liberar(ctx, cand, preco, reload) {
   };
   if (!preco) return go(false);
   const temCredito = num(c.credito) >= preco;
-  const box = u.openModal(`<h3>Liberar contato</h3><p>Você paga <b>${u.brl(preco)}</b>${preco === 10 ? ' (1º contato, uma vez por CPF/CNPJ)' : ''} e recebe nome completo e WhatsApp. Se a pessoa desistir antes, o valor volta como crédito na hora. Se ela sumir ou faltar, você pede o crédito com provas.</p>
+  const box = u.openModal(`<h3>Liberar contato</h3><p>Você paga <b>${u.brl(preco)}</b> e recebe nome completo e WhatsApp. Se a pessoa desistir antes, o valor volta como crédito na hora. Se ela sumir ou faltar, você pede o crédito com provas.</p>
   <div class="brow"><button class="btn ghost" data-x>Cancelar</button>${temCredito ? `<button class="btn ghost" data-cr>Usar crédito (${u.brl(c.credito)})</button>` : ''}<button class="btn" data-pix>Pagar com PIX</button></div>`);
   box.querySelector('[data-x]').onclick = () => u.closeModal();
   box.querySelector('[data-pix]').onclick = () => go(false);
@@ -292,7 +292,7 @@ function liberar(ctx, cand, preco, reload) {
 
 async function assinarPlano(ctx, depois) {
   const u = ctx.ui, c = ctx.perfil.dados, desc = num(c.desconto_prox);
-  const box = u.openModal(`<h3>Assinar Plano Mensal</h3><p><b>${u.brl(PLANO - desc)}</b>${desc ? ` (já com ${u.brl(desc)} de desconto)` : ''} por 30 dias: vagas e contatos ilimitados, até 20 vagas ativas e selo "Contratante Plano".</p><p class="mut small">Se alguém desistir no mês, a próxima mensalidade tem R$ 20 de desconto (um por mês).</p>
+  const box = u.openModal(`<h3>Assinar Plano Mensal</h3><p><b>${u.brl(PLANO - desc)}</b>${desc ? ` (já com ${u.brl(desc)} de desconto)` : ''} por 30 dias: contatos ilimitados, até 20 vagas ativas e selo "Contratante Plano".</p><p class="mut small">Se alguém desistir no mês, a próxima mensalidade tem R$ 20 de desconto (um por mês).</p>
   <div class="brow"><button class="btn ghost" data-x>Cancelar</button><button class="btn" data-ok>Gerar PIX</button></div>`);
   box.querySelector('[data-x]').onclick = () => u.closeModal();
   box.querySelector('[data-ok]').onclick = async () => {
@@ -491,9 +491,9 @@ async function vPerfil(root, ctx, novo) {
   ${num(c.n_avaliacoes) ? '<button type="button" class="btn ghost" data-minhasav style="margin-bottom:12px">Ver as avaliações que você recebeu</button>' : ''}
   <h2>Plano</h2><div class="plans">
    <div class="plan"${pl ? '' : ' style="border-color:var(--acc,#FF7900)"'}><b>Avulso</b><div class="price sm">${u.brl(20)} <small>por contato</small></div>
-    <span class="mut">1º contato: <b>${u.brl(10)}</b>, uma vez por CNPJ ou CPF${pl ? '' : preco === 10 ? ' (disponível)' : ' (já usado)'}. Se a pessoa desistir, o valor volta como crédito. Até 5 vagas ativas. Sem mensalidade.</span>${pl ? '' : '<span class="tag">Seu plano</span>'}</div>
+    <span class="mut">Se a pessoa desistir, o valor volta como crédito. Até 5 vagas ativas. Sem mensalidade.</span>${pl ? '' : '<span class="tag">Seu plano</span>'}</div>
    <div class="plan"${pl ? ' style="border-color:var(--acc,#FF7900)"' : ''}><b>Plano Mensal</b><div class="price sm">${u.brl(PLANO)} <small>por mês</small></div>
-    <span class="mut">Vagas e contatos ilimitados, até 20 vagas ativas ao mesmo tempo, selo "Contratante Plano". Se alguém desistir no mês, a próxima mensalidade tem R$ 20 de desconto (um por mês).</span>
+    <span class="mut">Contatos ilimitados, até 20 vagas ativas ao mesmo tempo, selo "Contratante Plano". Se alguém desistir no mês, a próxima mensalidade tem R$ 20 de desconto (um por mês).</span>
     ${num(c.desconto_prox) ? `<span class="note">Próxima mensalidade: <b>${u.brl(PLANO - num(c.desconto_prox))}</b></span>` : ''}
     ${pl ? `<span class="tag">Ativo${c.plano_ate ? ' até ' + u.esc(u.dm(c.plano_ate)) : ''}</span>${c.plano_renovar === false
       ? `<span class="mut small">Renovação cancelada: depois dessa data, volta para o avulso.</span><button class="btn ghost" data-act="assinar">Renovar plano</button>`

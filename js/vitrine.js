@@ -112,7 +112,7 @@ async function lista() {
         chamar(h.profissional, h.servico, `Olá, ${h.profissional.nome.split(' ')[0]}! Vi no freelaSinop seu horário livre ${diaTxt(h.inicio).toLowerCase()} das ${hm(h.inicio)} às ${hm(h.fim)} (${h.servico_nome}). Ainda está disponível?`);
       }));
       const lst = L || [];
-      res.innerHTML = lst.length ? `<p class="mut small">${lst.length} ${lst.length === 1 ? 'profissional' : 'profissionais'}${estado.servico ? ' em ' + ui.esc(nomeSv(estado.servico)) : ''}. Ordem: nota ajustada${pos ? ' e distância' : ''}.</p><div class="grade">` + lst.map(cardProf).join('') + '</div>'
+      res.innerHTML = lst.length ? `<p class="mut small">${lst.length} ${lst.length === 1 ? 'profissional' : 'profissionais'}${estado.servico ? ' em ' + ui.esc(nomeSv(estado.servico)) : ''}. Ordem: nota e número de avaliações${pos ? ' e distância' : ''}.</p><div class="grade">` + lst.map(cardProf).join('') + '</div>'
         : ui.empty(`<b>Ninguém encontrado com esses filtros.</b><span>Tire algum filtro ou escolha outro serviço. Conhece um bom profissional? Mostre o freelaSinop para ele.</span>${estado.servico || estado.bairro || estado.filtros.size ? '<button class="btn" type="button" data-limpafiltro>Limpar filtros</button>' : ''}`);
       res.querySelector('[data-limpafiltro]')?.addEventListener('click', () => { try { sessionStorage.removeItem('fs-vitrine'); } catch (e) { /* */ } location.href = '/profissionais'; });
       res.querySelectorAll('[data-wa]').forEach(b => b.addEventListener('click', () => {
@@ -137,7 +137,7 @@ async function lista() {
 function cardHorario(h) {
   const p = h.profissional;
   return `<div class="hcard"><div class="hct"><b>${ui.esc(diaTxt(h.inicio))} · ${hm(h.inicio)}–${hm(h.fim)}</b>${h.hoje ? '<span class="sos">Hoje</span>' : ''}</div>
-    <a class="hcp" href="/p/${encodeURIComponent(p.slug)}">${ui.avatar(p.nome, fotoUrl(p.foto_path), 36)}<span><b>${ui.esc(p.nome)}</b><span class="mut small">${ui.esc(h.servico_nome)}${p.reputacao && p.reputacao.n ? ` · ★ ${ui.notaBr(p.reputacao.ajustada)}` : ''}</span></span></a>
+    <a class="hcp" href="/p/${encodeURIComponent(p.slug)}">${ui.avatar(p.nome, fotoUrl(p.foto_path), 36)}<span><b>${ui.esc(p.nome)}</b><span class="mut small">${ui.esc(h.servico_nome)}${p.reputacao && p.reputacao.n ? ` · ★ ${ui.notaBr(p.reputacao.ajustada)} (${p.reputacao.n})` : ''}</span></span></a>
     ${h.valor_hora ? `<span class="price sm">${ui.brl(h.valor_hora)}<small>/hora</small></span>` : ''}
     ${h.obs ? `<span class="mut small">${ui.esc(h.obs)}</span>` : ''}
     <button class="btn wa" type="button" data-hq="${ui.esc(h.id)}">Quero esse horário</button></div>`;
@@ -187,7 +187,7 @@ async function perfil(slug) {
     <div class="mut">${svDe(p).map(ui.esc).join(' · ')}</div>${notaTxt(r)}</div></div>
   ${(r.selos || []).length ? `<div class="chips" style="margin-bottom:10px">${ui.selosHtml(r.selos)}</div>` : ''}
   <div class="brow" style="margin-bottom:12px"><button class="btn wa" type="button" data-wa>Chamar no WhatsApp</button><button class="btn ghost" type="button" data-share>Compartilhar</button></div>
-  ${r.n ? `<div class="stats">${st(ui.notaBr(r.ajustada), 'nota')}${st(r.pontual_pct != null ? r.pontual_pct + '%' : '–', 'no horário')}${st(r.recontrata_pct != null ? r.recontrata_pct + '%' : '–', 'contrataria de novo')}${st(r.preco_pct != null ? r.preco_pct + '%' : '–', 'cumpriu o preço')}</div>` : ''}
+  ${r.n ? `<div class="stats">${st(ui.notaBr(r.ajustada), 'nota')}${st(r.n, r.n === 1 ? 'avaliação' : 'avaliações')}${st(r.pontual_pct != null ? r.pontual_pct + '%' : '–', 'no horário')}${st(r.recontrata_pct != null ? r.recontrata_pct + '%' : '–', 'contrataria de novo')}${st(r.preco_pct != null ? r.preco_pct + '%' : '–', 'cumpriu o preço')}</div>` : ''}
   ${r.diarias ? `<p class="small">📋 Também trabalha por diária no freelaSinop: <b>${r.diarias.presencas}</b> diárias, ${Math.round(100 * r.diarias.presencas / (r.diarias.presencas + r.diarias.faltas))}% de presença.</p>` : ''}
   ${p.descricao ? `<p>${ui.esc(p.descricao)}</p>` : ''}
   <p class="mut small">${ui.esc(onde)}${p.preco_a_partir ? ` · a partir de ${ui.brl(p.preco_a_partir)}` : ''}${p.urgencia ? ' · atende urgência' : ''}${p.fim_de_semana ? ' · atende fim de semana' : ''} · no freelaSinop desde ${ui.esc(p.membro_desde)}</p>
@@ -203,7 +203,7 @@ async function perfil(slug) {
     ${v.resposta ? `<p class="note small" style="margin:0"><b>Resposta de ${ui.esc(p.nome.split(' ')[0])}:</b> ${ui.esc(v.resposta)}</p>` : ''}
     ${user && !p.meu ? `<button class="linkbtn small" data-den="${ui.esc(v.id)}" style="justify-self:start">Denunciar avaliação</button>` : ''}</div>`).join('')
     : '<p class="mut">Ainda sem avaliações. Contratou? Chame pelo botão acima e avalie depois do serviço.</p>'}
-  <div class="note small" style="margin-top:12px"><b>Como funcionam as notas:</b> só avalia quem chamou o profissional pelo app (✔ cliente verificado) ou recebeu o link dele (pesa metade). A nota é uma média ajustada: começa em 4,0 e vai para a média real conforme chegam avaliações, e as recentes valem mais. Ninguém paga para mudar nota.</div>
+  <div class="note small" style="margin-top:12px"><b>Como funcionam as notas:</b> só avalia quem chamou o profissional pelo app (✔ cliente verificado) ou recebeu o link dele (aparece como "indicada pelo profissional"). A nota é a média simples das avaliações e aparece sempre com a quantidade de avaliações. Ninguém paga para mudar nota.</div>
   ${user && !p.meu ? '<p style="margin-top:10px"><button class="linkbtn small" data-denp>Denunciar este anúncio</button></p>' : ''}`;
 
   view.querySelector('[data-wa]').onclick = () => chamar(p, p.servicos[0], `Olá, ${p.nome.split(' ')[0]}! Vi seu anúncio no freelaSinop e gostaria de um orçamento.`);
