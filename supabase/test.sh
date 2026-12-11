@@ -90,8 +90,8 @@ set role authenticated;
 select definir_tipo('contratante');
 select pg_temp.espera_erro($$select salvar_contratante('{"tipo_doc":"pj","nome":"Construtora Teste","documento":"11.222.333/0001-00","whatsapp":"66999000001","lgpd":true}')$$, 'CNPJ inválido');
 select salvar_contratante('{"tipo_doc":"pj","nome":"Construtora Teste","documento":"11.222.333/0001-81","responsavel":"Ana","whatsapp":"(66) 99900-0001","endereco":"Av. X, 1","lgpd":true}');
-select preco_contato() = 10 as ok \gset
-\if :ok \echo 'ok preço 1º contato = 10' \else \echo 'FALHOU preço 10' \q \endif
+select preco_contato() = 20 as ok \gset
+\if :ok \echo 'ok preço do contato = 20 (sem desconto no 1º)' \else \echo 'FALHOU preço 20' \q \endif
 select (criar_vaga(jsonb_build_object('funcao','Servente de obra','dias',jsonb_build_array(public.hoje()+1,public.hoje()+2),
   'valor_diaria',150,'hora_inicio','07:00','hora_fim','17:00','endereco','Av. das Indústrias, 1200','bairro','Setor Industrial',
   'lat',-11.86,'lng',-55.50,'qtd',2,'pagamento','PIX no fim do dia','extras',jsonb_build_array('EPI fornecido'),'info','Levar bota')))->>'id' as vaga1 \gset
@@ -120,9 +120,9 @@ select set_config('request.jwt.claim.sub', :'C1', false) as _sc \gset
 set role authenticated;
 select (x->>'whatsapp') is null and x->>'nome' = 'João P.' and x ? 'idade' and not x ? 'cpf' as ok from candidatos_da_vaga(:'vaga1') x \gset
 \if :ok \echo 'ok candidato sem whatsapp e nome abreviado antes de pagar' \else \echo 'FALHOU privacidade candidato' \q \endif
-select r->>'status' = 'pagamento' and (r->>'valor')::numeric = 10 as ok, r->>'pagamento_id' as pag1
+select r->>'status' = 'pagamento' and (r->>'valor')::numeric = 20 as ok, r->>'pagamento_id' as pag1
   from solicitar_liberacao(:'cand1', false) r \gset
-\if :ok \echo 'ok pagamento pendente de 10' \else \echo 'FALHOU solicitar_liberacao' \q \endif
+\if :ok \echo 'ok pagamento pendente de 20' \else \echo 'FALHOU solicitar_liberacao' \q \endif
 select pg_temp.espera_erro(format('select confirmar_pagamento(%L)', :'pag1'), 'restrito');
 select count(*) = 1 as ok from pagamentos where status = 'pendente' \gset
 \if :ok \echo 'ok contratante lê seus pagamentos' \else \echo 'FALHOU RLS pagamentos' \q \endif
@@ -134,9 +134,8 @@ set role authenticated;
 select (confirmar_pagamento(:'pag1'))->>'status' = 'pago' as ok \gset
 \if :ok \echo 'ok pagamento confirmado' \else \echo 'FALHOU confirmar_pagamento' \q \endif
 reset role;
-select (select status from candidaturas where id = :'cand1') = 'liberada'
-   and exists (select 1 from documentos_bonus where documento = '11222333000181') as ok \gset
-\if :ok \echo 'ok candidatura liberada e documento no bônus' \else \echo 'FALHOU liberação/bônus' \q \endif
+select (select status from candidaturas where id = :'cand1') = 'liberada' as ok \gset
+\if :ok \echo 'ok candidatura liberada' \else \echo 'FALHOU liberação' \q \endif
 
 select set_config('request.jwt.claim.sub', :'C1', false) as _sc \gset
 set role authenticated;
@@ -445,7 +444,7 @@ select set_config('request.jwt.claim.sub', :'AD', false) as _sc \gset
 set role authenticated;
 select resolver_ocorrencia((select (x->>'id')::uuid from admin_ocorrencias() x where x->>'candidatura_id' = :'cand6'), 'justificada', null);
 reset role;
-select (select credito from contratantes where id = :'C2') = 10 and (select strikes from trabalhadores where id = :'W3') = 0
+select (select credito from contratantes where id = :'C2') = 20 and (select strikes from trabalhadores where id = :'W3') = 0
    and (select status from candidaturas where id = :'cand6') = 'justificada' as ok \gset
 \if :ok \echo 'ok situação 2: justificada = crédito sem negativar' \else \echo 'FALHOU justificada' \q \endif
 
@@ -467,7 +466,7 @@ set role authenticated;
 select (desistir(:'cand7'))->>'resultado' = 'falta' as ok \gset
 \if :ok \echo 'ok desmarcou em cima da hora sem justificar = falta' \else \echo 'FALHOU desistir < 12 h' \q \endif
 reset role;
-select (select credito from contratantes where id = :'C2') = 30 and (select strikes from trabalhadores where id = :'W3') = 1 as ok \gset
+select (select credito from contratantes where id = :'C2') = 40 and (select strikes from trabalhadores where id = :'W3') = 1 as ok \gset
 \if :ok \echo 'ok crédito ao contratante e penalidade ao trabalhador' \else \echo 'FALHOU efeitos da situação 3' \q \endif
 
 \echo '-- quem fecha uma diária libera as outras candidaturas do mesmo dia'
@@ -486,7 +485,7 @@ select set_config('request.jwt.claim.sub', :'W1', false) as _sc \gset
 set role authenticated;
 select confirmar_presenca(:'cand8');
 reset role;
-select (select status from candidaturas where id = :'cand9') = 'cancelada' and (select credito from contratantes where id = :'C2') = 10 as ok \gset
+select (select status from candidaturas where id = :'cand9') = 'cancelada' and (select credito from contratantes where id = :'C2') = 20 as ok \gset
 \if :ok \echo 'ok candidatura do mesmo dia cancelada, nada cobrado' \else \echo 'FALHOU cancelar sobrepostas' \q \endif
 
 \echo '-- cancelar candidatura cancela o PIX pendente'
@@ -701,9 +700,9 @@ set role authenticated;
 select (avaliar_profissional(:'P1', '{"pontualidade":"faltou"}', :'convite'))->>'origem' = 'indicado' as ok \gset
 \if :ok \echo 'ok avaliação pelo link do profissional = indicada' \else \echo 'FALHOU convite' \q \endif
 reset role;
-select (r->>'n')::int = 2 and (r->>'ajustada')::numeric < 4.0 and (r->>'pontual_pct')::int = 0 as ok
+select (r->>'n')::int = 2 and (r->>'ajustada')::numeric = (r->>'media')::numeric and (r->>'pontual_pct')::int = 0 as ok
   from (select _prof_reputacao(:'P1') r) x \gset
-\if :ok \echo 'ok média ajustada (não apareceu pesa e indicada pesa metade)' \else \echo 'FALHOU reputação' \q \endif
+\if :ok \echo 'ok nota = média simples' \else \echo 'FALHOU reputação' \q \endif
 
 \echo '-- resposta, denúncia, documentos e pagamentos'
 select id as av_falta from prof_avaliacoes where origem = 'indicado' \gset

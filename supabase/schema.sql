@@ -1009,7 +1009,7 @@ begin
   c := public._exigir_contratante();
   if public.plano_ativo(c) then return 0; end if;
   if c.gratis_ate is not null and c.gratis_ate >= public.hoje() then return 0; end if;
-  if not exists (select 1 from public.documentos_bonus where documento = c.documento) then return 10; end if;
+  -- (o desconto de R$ 10 no 1º contato acabou: a campanha das 50 primeiras contratantes substituiu)
   return 20;
 end $$;
 
@@ -1838,9 +1838,8 @@ language sql immutable as $$
     / (1 + (p_qual is not null)::int + (p_preco is not null)::int + (p_limp is not null)::int + (p_atend is not null)::int), 2) end
 $$;
 
--- Reputação: média ajustada (bayesiana) – começa em 4,0 com peso de 3 avaliações, para 1 avaliação 5★ não passar
--- na frente de quem tem 30 avaliações 4,8. Cliente verificado pesa 1; indicado pelo profissional pesa 0,5;
--- avaliação com mais de 12 meses pesa metade. Selos calculados aqui.
+-- Reputação: nota = média simples das avaliações publicadas; empate na vitrine vai para quem tem mais avaliações.
+-- Selos calculados aqui.
 create or replace function public._prof_reputacao(p_id uuid) returns jsonb
 language plpgsql stable security definer set search_path = public as $$
 declare r record; t record; p public.profissionais; ajust numeric; selos text[] := '{}';
@@ -1859,7 +1858,8 @@ begin
   from (select a.*, (case when origem = 'verificado' then 1.0 else 0.5 end)
                     * (case when created_at > now() - interval '365 days' then 1.0 else 0.5 end) as w
         from public.prof_avaliacoes a where a.profissional_id = p_id and a.status = 'publicada') x;
-  ajust := round((3 * 4.0 + r.sw) / (3 + r.w), 2);
+  -- nota = média simples das avaliações publicadas (a tela mostra junto quantas avaliações a pessoa tem)
+  ajust := coalesce(round(r.media, 2), 0);
   select presencas, faltas into t from public.trabalhadores where id = p_id;
   if r.n >= 5 and r.pont_ok * 100 >= 90 * r.n then selos := selos || 'pontual'::text; end if;
   if ajust >= 4.7 and r.n >= 10 and r.faltou180 = 0 then selos := selos || 'destaque'::text; end if;
@@ -1943,6 +1943,7 @@ language sql stable security definer set search_path = public as $$
   order by
     case when x.created_at > now() - interval '30 days'
       then greatest((c->'reputacao'->>'ajustada')::numeric, 4.5) else (c->'reputacao'->>'ajustada')::numeric end desc,
+    (c->'reputacao'->>'n')::int desc,
     (c->>'dist_km')::numeric nulls last,
     md5(x.id::text || public.hoje()::text)
   limit 200
