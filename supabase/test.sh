@@ -312,7 +312,7 @@ reset role;
 select set_config('request.jwt.claim.sub', :'W2', false) as _sc \gset
 set role authenticated;
 select definir_tipo('trabalhador');
-select salvar_trabalhador('{"nome":"Maria Souza","nascimento":"1990-01-01","foto_path":"y/f.jpg","whatsapp":"66999992222","cpf":"111.444.777-35","rua":"Rua B","numero":"2","bairro":"Centro","cidade":"Sinop-MT","apresentacao":"Limpeza pós-obra.","lgpd":true}');
+select salvar_trabalhador('{"nome":"Maria Souza","nascimento":"1990-01-01","foto_path":"y/f.jpg","whatsapp":"66999992222","cpf":"935.411.347-80","rua":"Rua B","numero":"2","bairro":"Centro","cidade":"Sinop-MT","apresentacao":"Limpeza pós-obra.","lgpd":true}');
 select count(*) = 1 as ok from trabalhadores \gset
 \if :ok \echo 'ok W2 vê só a própria linha' \else \echo 'FALHOU RLS W2' \q \endif
 select (candidatar(:'vaga1', array[public.hoje()+1]))->>'id' as cand4 \gset
@@ -1060,6 +1060,25 @@ select (select count(*) from notificacoes where usuario_id = :'P1' and tipo = 'v
 \if :ok \echo 'ok aviso de anúncio vencendo (sem repetir)' \else \echo 'FALHOU aviso vencimento' \q \endif
 select (select count(*) from notificacoes where usuario_id = :'P1' and tipo = 'avaliacao') > 0 as ok \gset
 \if :ok \echo 'ok aviso de nova avaliação para o profissional' \else \echo 'FALHOU aviso avaliação prof' \q \endif
+
+\echo '-- cadastro sem foto, data de nascimento e excluir conta'
+insert into auth.users values ('77777777-7777-7777-7777-777777777777','x7@t.com');
+select set_config('request.jwt.claim.sub', '77777777-7777-7777-7777-777777777777', false) as _sc \gset
+set role authenticated;
+select definir_tipo('trabalhador') is not null as _x \gset
+select pg_temp.espera_erro($$select salvar_trabalhador('{"nome":"Zé Teste","nascimento":"1900-01-01","whatsapp":"66999887766","cpf":"418.273.650-80","rua":"Rua B","numero":"2","bairro":"Centro","cidade":"Sinop-MT","apresentacao":"Ajudante geral com experiência em obra.","lgpd":true}')$$, 'Confira a data');
+select (salvar_trabalhador('{"nome":"Zé Teste","nascimento":"1990-01-01","whatsapp":"66999887766","cpf":"418.273.650-80","rua":"Rua B","numero":"2","bairro":"Centro","cidade":"Sinop-MT","apresentacao":"Ajudante geral com experiência em obra.","lgpd":true}'))->>'foto_path' is null as ok \gset
+\if :ok \echo 'ok cadastro de trabalhador sem foto' \else \echo 'FALHOU sem foto' \q \endif
+select pg_temp.espera_erro($$select excluir_minha_conta('sim')$$, 'EXCLUIR');
+select (excluir_minha_conta('excluir'))->>'ok' = 'true' as ok \gset
+reset role;
+select not exists (select 1 from auth.users where id = '77777777-7777-7777-7777-777777777777')
+   and not exists (select 1 from trabalhadores where id = '77777777-7777-7777-7777-777777777777') as ok \gset
+\if :ok \echo 'ok conta excluída com os dados' \else \echo 'FALHOU excluir conta' \q \endif
+select set_config('request.jwt.claim.sub', :'AD', false) as _sc \gset
+set role authenticated;
+select pg_temp.espera_erro($$select excluir_minha_conta('EXCLUIR')$$, 'moderação');
+reset role;
 
 \echo '-- anon não executa nada'
 select set_config('request.jwt.claim.sub', '', false) as _sc \gset
