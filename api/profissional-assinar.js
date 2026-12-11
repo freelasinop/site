@@ -41,7 +41,7 @@ export default async function handler(req, res) {
         return json(res, 200, { modo: 'mp', valor, copia_cola: r.copia_cola, qr_base64: r.qr_base64 });
       }
       const chave = env('PIX_CHAVE_MANUAL');
-      if (!chave) return erro(res, 503, 'Pagamento ainda não configurado. Fale com o freelaSinop pelo WhatsApp.');
+      if (!chave) return erro(res, 503, 'Pagamento ainda não configurado. Fale com o freelaSinop em freelasinop.com.br/fale-conosco.');
       const recebedor = env('PIX_NOME', 'FREELASINOP');
       return json(res, 200, { modo: 'manual', chave, recebedor, valor,
         copia_cola: brCode({ chave, valor, nome: recebedor, cidade: env('PIX_CIDADE', 'SINOP'), txid: g.id }) });

@@ -26,7 +26,7 @@ export default async function handler(req, res) {
 
     if (!env('MP_ACCESS_TOKEN')) {
       const chave = env('PIX_CHAVE_MANUAL');
-      if (!chave) return erro(res, 503, 'Pagamento por PIX ainda não configurado. Fale com o freelaSinop pelo WhatsApp.');
+      if (!chave) return erro(res, 503, 'Pagamento por PIX ainda não configurado. Fale com o freelaSinop em freelasinop.com.br/fale-conosco.');
       const recebedor = env('PIX_NOME', 'FREELASINOP');
       const copiaCola = brCode({ chave, valor, nome: recebedor, cidade: env('PIX_CIDADE', 'SINOP'), txid: pag.id });
       return json(res, 200, { modo: 'manual', chave, recebedor, copia_cola: copiaCola, valor, pagamento_id: pag.id });
