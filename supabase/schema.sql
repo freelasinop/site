@@ -513,6 +513,42 @@ begin
   update public.avaliacoes set aplicada = true where id = a.id;
 end $$;
 
+-- Avaliações das diárias, como na vitrine: primeiro nome de quem avaliou (empresa: nome da empresa), estrelas,
+-- motivos e comentário. Só aparecem depois de valer (os dois avaliaram ou passaram 7 dias).
+-- p_de: 'candidatura' (contratante vê o candidato da sua vaga), 'vaga' (trabalhador vê o contratante), 'eu' (as minhas).
+create or replace function public.avaliacoes_recebidas(p_ref uuid, p_de text) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare alvo uuid; tp text;
+begin
+  if auth.uid() is null then raise exception 'Faça login para continuar.'; end if;
+  if p_de = 'candidatura' then
+    select ca.trabalhador_id into alvo from public.candidaturas ca join public.vagas v on v.id = ca.vaga_id
+      where ca.id = p_ref and (v.contratante_id = auth.uid() or public.is_admin());
+    tp := 'trabalhador';
+  elsif p_de = 'vaga' then
+    select v.contratante_id into alvo from public.vagas v where v.id = p_ref;
+    tp := 'contratante';
+  elsif p_de = 'eu' then
+    alvo := auth.uid();
+  else raise exception 'Consulta inválida.';
+  end if;
+  if alvo is null then raise exception 'Não encontrado.'; end if;
+  return jsonb_build_object('itens', coalesce((select jsonb_agg(x order by x->>'quando' desc) from (
+    select jsonb_build_object(
+      'nome', coalesce(
+        (select split_part(btrim(t.nome), ' ', 1) from public.trabalhadores t where t.id = a.autor_id and a.alvo_tipo = 'contratante'),
+        (select case when c.tipo_doc = 'pj' then c.nome else split_part(btrim(c.nome), ' ', 1) end
+           from public.contratantes c where c.id = a.autor_id and a.alvo_tipo = 'trabalhador'),
+        'Usuário'),
+      'tipo', a.alvo_tipo, 'estrelas', a.estrelas, 'motivos', a.motivos,
+      'comentario', nullif(public._esconder_contato(btrim(coalesce(a.comentario, ''))), ''),
+      'funcao', v.funcao, 'data', to_char(a.created_at, 'DD/MM/YYYY'), 'quando', a.created_at) x
+    from public.avaliacoes a
+    join public.candidaturas ca on ca.id = a.candidatura_id join public.vagas v on v.id = ca.vaga_id
+    where a.alvo_id = alvo and a.aplicada and (tp is null or a.alvo_tipo = tp)
+    order by a.created_at desc limit 50) y), '[]'::jsonb));
+end $$;
+
 create or replace function public._dist_m(lat1 float8, lng1 float8, lat2 float8, lng2 float8) returns int
 language sql immutable as $$
   select round(2 * 6371000 * asin(sqrt(

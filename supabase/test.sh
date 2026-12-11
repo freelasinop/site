@@ -212,6 +212,20 @@ reset role;
 select (select n_avaliacoes from contratantes where id = :'C1') = 1 and (select nota from contratantes where id = :'C1') = 4
    and (select n_avaliacoes from trabalhadores where id = :'W1') = 1 as ok \gset
 \if :ok \echo 'ok notas aplicadas após os dois avaliarem' \else \echo 'FALHOU aplicar notas' \q \endif
+select set_config('request.jwt.claim.sub', :'C1', false) as _sc \gset
+set role authenticated;
+select r->'itens'->0->>'nome' = 'Construtora Teste' and (r->'itens'->0->>'estrelas')::int = 5 as ok from avaliacoes_recebidas(:'cand1', 'candidatura') r \gset
+\if :ok \echo 'ok contratante vê as avaliações do candidato (empresa aparece pelo nome)' \else \echo 'FALHOU avaliacoes_recebidas candidatura' \q \endif
+select r->'itens'->0->>'nome' = 'João' and r->'itens'->0->>'comentario' = 'ok' and r->'itens'->0->'motivos' ? 'Passou do horário combinado' as ok
+  from avaliacoes_recebidas(null, 'eu') r \gset
+\if :ok \echo 'ok contratante vê as avaliações que recebeu (nome, motivo, comentário)' \else \echo 'FALHOU avaliacoes_recebidas eu' \q \endif
+reset role;
+select set_config('request.jwt.claim.sub', :'W1', false) as _sc \gset
+set role authenticated;
+select jsonb_array_length(r->'itens') = 1 as ok from avaliacoes_recebidas(:'vaga1', 'vaga') r \gset
+\if :ok \echo 'ok trabalhador vê as avaliações do contratante' \else \echo 'FALHOU avaliacoes_recebidas vaga' \q \endif
+select pg_temp.espera_erro(format('select avaliacoes_recebidas(%L, %L)', :'cand1', 'candidatura'), 'Não encontrado');
+reset role;
 
 \echo '-- plano mensal e desistência'
 select set_config('request.jwt.claim.sub', :'C1', false) as _sc \gset
