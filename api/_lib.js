@@ -89,6 +89,21 @@ export async function sbUpdate(tabela, filtro, valores) {
   if (!r.ok) throw new Error(mensagemDe(await lerResposta(r), `Erro ao atualizar ${tabela}.`));
 }
 
+export async function sbInsert(tabela, valores, { ignorarDuplicado = false } = {}) {
+  const { url } = supabaseBase();
+  const r = await fetch(`${url}/rest/v1/${tabela}`, {
+    method: 'POST', headers: headersServico({ Prefer: 'return=minimal' + (ignorarDuplicado ? ',resolution=ignore-duplicates' : '') }),
+    body: JSON.stringify(valores),
+  });
+  if (!r.ok) throw new Error(mensagemDe(await lerResposta(r), `Erro ao gravar ${tabela}.`));
+}
+
+export async function sbDelete(tabela, filtro) {
+  const { url } = supabaseBase();
+  const r = await fetch(`${url}/rest/v1/${tabela}?${filtro}`, { method: 'DELETE', headers: headersServico({ Prefer: 'return=minimal' }) });
+  if (!r.ok) throw new Error(mensagemDe(await lerResposta(r), `Erro ao apagar em ${tabela}.`));
+}
+
 export async function sbRpc(funcao, params = {}) {
   const { url } = supabaseBase();
   const r = await fetch(`${url}/rest/v1/rpc/${funcao}`, { method: 'POST', headers: headersServico(), body: JSON.stringify(params) });
