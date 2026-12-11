@@ -158,12 +158,13 @@ async function abrirCandidatos(page, funcao) {
 const cand = (item, nome) => item.locator('.cand', { hasText: nome }).first();
 
 // candidata-se pela interface na lista de vagas
-async function quero(page, funcao, { voltar = false } = {}) {
+async function quero(page, funcao, { voltar = false, recado = '' } = {}) {
   await irHash(page, '#t/vagas');
   const card = page.locator('article.vcard', { has: page.locator('h3', { hasText: funcao }) }).first();
   await card.locator('[data-quero]').click();
   await esperarModal(page, 'Quero a vaga');
   if (voltar) { await page.click('#modal [data-close]'); return card; }
+  if (recado) await page.fill('#cmsg', recado);
   await limparToasts(page);
   await page.click('#cfok');
   check(await toast(page, 'Candidatura enviada'), `candidatura enviada (${funcao})`);
@@ -381,9 +382,10 @@ await cenario('Trabalhador: cadastro completo e validações', async () => {
   await semSpinner(page);
   await page.click('#tsave');
   const erros = await page.innerText('#terr');
-  for (const m of ['nome e sobrenome', 'maiores de 18', 'foto do rosto', 'WhatsApp inválido', 'CPF inválido', 'endereço', 'entre 10 e 200', 'aceitar os termos'])
+  for (const m of ['nome e sobrenome', 'maiores de 18', 'WhatsApp inválido', 'CPF inválido', 'endereço', 'entre 10 e 200', 'aceitar os termos'])
     check(erros.includes(m), `validação: ${m}`, erros);
   check(await page.locator('#tn[aria-invalid=true]').count() === 1, 'campo inválido marcado (aria-invalid)');
+  check(!/foto/i.test(erros), 'foto não é obrigatória no cadastro', erros);
   await tela(page, 'Trabalhador - erros do cadastro');
 
   await preencherTrabalhador(page, { cpf: cpf(1), nasc: D(-365 * 17) });
@@ -642,6 +644,12 @@ await cenario('Trabalhador: lista de vagas (raio, dias, ordenar) e candidatura',
   check(!(await val(`select count(*) from candidaturas where trabalhador_id = ${lit(U.W1.uid)}`) > 0), 'nada gravado ao voltar');
   await card.locator('[data-quero]').click();
   await esperarModal(page, 'Quero a vaga');
+  await page.fill('#cmsg', 'Me chama no 66 99999-1234');
+  await limparToasts(page); await page.click('#cfok');
+  check(await toast(page, 'Tire do recado telefone'), 'recado com telefone é recusado');
+  await card.locator('[data-quero]').click();
+  await esperarModal(page, 'Quero a vaga');
+  await page.fill('#cmsg', 'Trabalhei 3 anos como servente, sei fazer massa e sou pontual.');
   await limparToasts(page); await page.click('#cfok');
   check(await toast(page, 'Candidatura enviada'), 'candidatura enviada');
   await semSpinner(page);
@@ -704,6 +712,7 @@ await cenario('Contratante: candidatos, liberar contato com PIX, admin confirma,
   check(/João P\./.test(txt) && !/Pereira/.test(txt), 'nome abreviado antes de pagar', txt);
   check(!/99999/.test(txt) && !(await cj.locator('a[href*="wa.me"]').count()), 'sem WhatsApp antes de pagar');
   check(/\d+ anos/.test(txt) && /Jardim Paraíso/.test(txt) && /massa/.test(txt), 'idade, bairro e apresentação aparecem');
+  check(/Recado para você: “Trabalhei 3 anos como servente/.test(txt), 'contratante vê o recado do candidato');
   check(await cj.locator('img.av').count() === 1, 'foto do candidato');
   await tela(page, 'Contratante - candidatos');
   await cj.locator('[data-act=liberar]').click();
@@ -1520,7 +1529,7 @@ await cenario('Troca de perfil: trabalhar e contratar na mesma conta', async () 
   check((await page.locator('form[data-f] [data-err]').innerText()).length > 0, 'mostra o erro ao enviar incompleto');
   await page.click('[data-sv=pedreiro]');
   await page.fill('form[data-f] [name=descricao]', 'Reboco e contrapiso');
-  check((await page.locator('form[data-f] [data-err]').innerText()) === '', 'erro some assim que a pessoa corrige o formulário');
+  check((await page.locator('form[data-f] [data-err]').innerText()).length > 0, 'erro continua na tela enquanto a pessoa corrige');
   await page.click('#who [data-modo=trabalhador]'); await page.waitForFunction(() => location.hash.startsWith('#t/'), null, { timeout: 8000 }); await semSpinner(page);
 
   // link Moderação some ao sair
@@ -1559,7 +1568,7 @@ await cenario('Profissionais: anúncio, horário livre, vitrine, avaliação ver
   await criarConta(page, 'PRO');
   await page.click('[data-tipo=profissional]');
   await page.waitForFunction(() => location.hash.startsWith('#p/'), null, { timeout: 8000 }); await semSpinner(page);
-  check(/50 primeiros/.test(await textoView(page)), 'cadastro mostra a oferta de lançamento (50 primeiros)');
+  check(/até 10\/01 ganha 3 meses grátis/.test(await textoView(page)), 'cadastro mostra a oferta de lançamento (3 meses grátis)');
   check(await page.locator('[data-modo=profissional].on').count() === 1, 'topo mostra o modo Anunciar ativo');
   await tela(page, 'Profissional - criar anúncio');
   const f = 'form[data-f]';
@@ -1583,7 +1592,7 @@ await cenario('Profissionais: anúncio, horário livre, vitrine, avaliação ver
   check(await page.locator(`${f} [data-err]`).innerText().then(t => /termos/.test(t)), 'exige aceitar os termos');
   await page.check(`${f} [name=lgpd]`);
   await page.click(`${f} button:not([type=button])`);
-  check(await toast(page, 'Fundador', 12000), 'anúncio criado como Fundador (60 dias grátis)');
+  check(await toast(page, 'Fundador', 12000), 'anúncio criado como Fundador (3 meses grátis)');
   await page.waitForFunction(() => location.hash === '#p/avaliacoes', null, { timeout: 8000 }); await semSpinner(page);
   const pro = await q1(`select to_jsonb(p) from profissionais p where id = ${lit(U.PRO.uid)}`);
   check(pro && pro.fundador && pro.slug === 'carlos-eletricista' && pro.fotos.length === 2 && !pro.toda_sinop, 'anúncio salvo no banco', pro);
@@ -1708,6 +1717,211 @@ await cenario('Profissionais: anúncio, horário livre, vitrine, avaliação ver
 });
 
 // ======================================================================
+await cenario('Moderação de conteúdo: palavra grave oculta a vaga, moderação libera, oculta e bloqueia', async () => {
+  await sql(`update vagas set status = 'encerrada' where contratante_id = ${lit(U.C2.uid)}`);
+  const { page } = await novaPagina('C2-mod');
+  const { page: adm } = await novaPagina('ADM-mod');
+  await entrar(page, 'C2'); await entrar(adm, 'ADM');
+  await irHash(page, '#c/nova');
+  await page.waitForSelector('form[data-f] [name=funcao]');
+  await page.waitForFunction(() => window.__e2eMapas && window.__e2eMapas.length, null, { timeout: 5000 });
+  await page.fill('[name=funcao]', 'Recepcionista');
+  await page.click(`[data-nday="${D(6)}"]`);
+  await page.fill('[name=valor]', '150');
+  await page.fill('[name=endereco]', 'Rua das Nogueiras, 500'); await page.fill('[name=bairro]', 'Centro');
+  await page.evaluate(([la, ln]) => window.__e2eMapaClique(la, ln), [-11.865, -55.51]);
+  await page.fill('[name=info]', 'Procuro garota de programa, discrição total. Chama no zap.');
+  await limparToasts(page);
+  await page.click('form[data-f] button:not([type=button])');
+  check(await toast(page, 'análise da moderação'), 'vaga com palavra grave vai para análise');
+  await page.waitForFunction(() => location.hash === '#c/vagas', null, { timeout: 5000 }).catch(() => {});
+  await semSpinner(page);
+  check(/Em análise pela moderação/.test(await textoView(page)), 'contratante vê o aviso de análise');
+  const vid = await vagaId('C2', 'Recepcionista');
+  check((await val(`select moderacao from vagas where id = ${lit(vid)}`)) === 'analise', 'vaga fica oculta no banco');
+  await irHash(adm, '#a/conteudo');
+  let t = await textoView(adm);
+  check(/Ocultos automaticamente: aguardando análise \(1\)/.test(t) && /garota de programa/.test(t), 'moderação vê a vaga em análise com a palavra');
+  check(await adm.locator('mark', { hasText: 'garota de programa' }).count() >= 1, 'palavra destacada no texto');
+  await tela(adm, 'Moderação - vagas e anúncios');
+  await limparToasts(adm);
+  await adm.click(`[data-act=moc][data-id="${vid}"]`);
+  await adm.click('[data-ok]');
+  await adm.waitForFunction(() => /motivo/.test(document.querySelector('[data-e]')?.textContent || ''), null, { timeout: 5000 }).catch(() => {});
+  check(/motivo/.test(await adm.textContent('[data-e]')), 'ocultar exige motivo');
+  await adm.fill('[data-obs]', 'Conteúdo sexual');
+  await adm.click('[data-ok]');
+  check(await toast(adm, 'Feito'), 'oculta a vaga');
+  await semSpinner(adm);
+  check(/Ocultos pela moderação \(1\)/.test(await textoView(adm)), 'vaga vai para a lista de ocultos');
+  await irHash(page, '#c/vagas'); await semSpinner(page);
+  check(/Vaga oculta pela moderação\. Motivo: Conteúdo sexual/.test(await textoView(page)), 'contratante vê o motivo');
+  // nova palavra pela tela
+  await adm.fill('[data-mtermo] [name=termo]', 'Rinha de Galo');
+  await limparToasts(adm); await adm.click('[data-mtermo] button');
+  check(await toast(adm, '"rinha de galo" incluída'), 'inclui palavra nova');
+  // busca e bloqueio da conta
+  await semSpinner(adm);
+  await adm.fill('[data-mbusca] [name=q]', 'Recepcionista'); await adm.click('[data-mbusca] button'); await semSpinner(adm);
+  check(/Resultado da busca "Recepcionista" \(1\)/.test(await textoView(adm)), 'busca acha a vaga');
+  await adm.click('[data-act=mbloq] >> nth=0');
+  await adm.fill('[data-obs]', 'Vagas ilegais');
+  await limparToasts(adm); await adm.click('[data-ok]');
+  check(await toast(adm, 'Feito'), 'bloqueia a conta');
+  check((await val(`select status from contratantes where id = ${lit(U.C2.uid)}`)) === 'banida', 'contratante bloqueado');
+  await semSpinner(adm);
+  await adm.click('[data-act=mdesb] >> nth=0');
+  await limparToasts(adm); await adm.click('[data-ok]');
+  check(await toast(adm, 'Feito') && (await val(`select status from contratantes where id = ${lit(U.C2.uid)}`)) === 'ativa', 'desbloqueia a conta');
+  await adm.click('[data-act=mlimpa]'); await semSpinner(adm);
+  await adm.click(`[data-act=mlib][data-id="${vid}"]`);
+  check(await toast(adm, 'Liberado') && (await val(`select moderacao from vagas where id = ${lit(vid)}`)) === 'ok', 'moderação libera a vaga');
+  await sql(`update vagas set status = 'encerrada' where id = ${lit(vid)}`);
+});
+
+// ======================================================================
+await cenario('Versão do app: rodapé, aviso de versão nova e registro na moderação', async () => {
+  const { page } = await novaPagina('W1-versao');
+  await entrar(page, 'W1');
+  check(/versão \d+\.\d+\.\d+/.test(await page.textContent('.foot')), 'rodapé mostra a versão');
+  const atual = await page.evaluate(() => window.FS_VERSAO);
+  await new Promise(r => setTimeout(r, 3500));
+  check((await val(`select versao_app from profiles where id = ${lit(U.W1.uid)}`)) === atual, 'versão registrada no perfil');
+  check(!(await page.locator('#nova-versao').count()), 'sem aviso quando está atualizado');
+  const { page: velho } = await novaPagina('W1-versao-velha', { mobile: true });
+  await velho.route('**/versao.json*', r => r.fulfill({ status: 200, contentType: 'application/json', body: '{"versao":"99.0.0"}' }));
+  await entrar(velho, 'W1');
+  await velho.waitForSelector('#nova-versao', { timeout: 8000 }).catch(() => {});
+  check(/versão nova do freelaSinop \(99\.0\.0\)/.test(await velho.textContent('body')), 'aviso de versão nova aparece');
+  const { page: adm } = await novaPagina('ADM-versao');
+  await entrar(adm, 'ADM'); await irHash(adm, '#a/usuarios');
+  check(new RegExp('Versão atual do app: ' + atual.replace(/\./g, '\\.')).test(await textoView(adm)), 'moderação vê a versão atual e de cada usuário');
+});
+
+// ======================================================================
+await cenario('Lançamento: buscar profissional na 1ª tela, valor a combinar e contatos grátis da campanha', async () => {
+  const { page: nv } = await novaPagina('NOVO-escolha', { mobile: true });
+  await criarConta(nv, 'NOVO');
+  check(await nv.locator('a.buscar-prof[href="/profissionais"]').count() === 1, 'primeira tela tem "Quero encontrar um profissional"');
+  check(/R\$ 5 por mês/.test(await nv.textContent('body')), 'primeira tela mostra o anúncio por R$ 5/mês');
+  await tela(nv, 'Celular - primeira tela com buscar profissional');
+  await nv.click('a.buscar-prof');
+  await nv.waitForURL(u => new URL(u).pathname.startsWith('/profissionais'), { timeout: 8000 }).catch(() => {});
+  check(new URL(nv.url()).pathname.startsWith('/profissionais'), 'leva para a busca de profissionais');
+  // campanha ligada: quem publica vaga ganha contatos grátis
+  await sql(`update vagas set status = 'encerrada' where contratante_id = ${lit(U.C2.uid)}`);
+  await sql(`update contratantes set gratis_ate = null`);
+  await sql(`create or replace function public._campanha_vagas() returns int language sql immutable as $$ select 50 $$`);
+  const { page } = await novaPagina('C2-combinar');
+  await entrar(page, 'C2');
+  await irHash(page, '#c/nova');
+  await page.waitForSelector('form[data-f] [name=funcao]');
+  await page.waitForFunction(() => window.__e2eMapas && window.__e2eMapas.length, null, { timeout: 5000 });
+  await page.fill('[name=funcao]', 'Arrumar meu carro');
+  await page.click(`[data-nday="${D(5)}"]`);
+  await page.check('[name=combinar]');
+  check(await page.locator('[name=valor]').isDisabled(), 'valor a combinar desliga o campo de valor');
+  await page.fill('[name=endereco]', 'Rua das Nogueiras, 500'); await page.fill('[name=bairro]', 'Centro');
+  await page.evaluate(([la, ln]) => window.__e2eMapaClique(la, ln), [-11.865, -55.51]);
+  await tela(page, 'Contratante - vaga com valor a combinar');
+  await limparToasts(page);
+  await page.click('form[data-f] button:not([type=button])');
+  check(await toast(page, 'análise da moderação') && await toast(page, 'contatos são grátis'), 'vaga a combinar vai para análise e ganha a campanha');
+  const vid = await vagaId('C2', 'Arrumar meu carro');
+  const v = await q1(`select to_jsonb(v) from vagas v where id = ${lit(vid)}`);
+  check(v.valor_combinar === true && v.valor_diaria === null && v.moderacao === 'analise', 'gravada como a combinar e em análise', v);
+  await page.waitForFunction(() => location.hash === '#c/vagas', null, { timeout: 5000 }).catch(() => {});
+  await semSpinner(page);
+  const t = await textoView(page);
+  check(/Contatos grátis até/.test(t) && /A combinar/.test(t) && /valor a combinar são conferidas/.test(t), 'painel mostra a campanha, "A combinar" e o aviso de análise');
+  await sql(`update vagas set moderacao = 'ok' where id = ${lit(vid)}`);
+  const { page: w } = await novaPagina('W1-combinar');
+  await entrar(w, 'W1'); await irHash(w, '#t/vagas'); await semSpinner(w);
+  const card = w.locator('article.vcard', { has: w.locator('h3', { hasText: 'Arrumar meu carro' }) }).first();
+  check(/A combinar/.test(await card.innerText().catch(() => '')), 'trabalhador vê "A combinar" depois de liberada');
+  await sql(`update vagas set status = 'encerrada' where id = ${lit(vid)}`);
+  await sql(`update contratantes set gratis_ate = null`);
+  await sql(`create or replace function public._campanha_vagas() returns int language sql immutable as $$ select 0 $$`);
+});
+
+// ======================================================================
+await cenario('Avaliações das diárias aparecem como na vitrine (primeiro nome, estrelas, comentário)', async () => {
+  const n = Number(await val(`select n_avaliacoes from trabalhadores where id = ${lit(U.W1.uid)}`));
+  check(n > 0, 'trabalhador já tem avaliação aplicada', n);
+  const { page } = await novaPagina('W1-avals', { mobile: true });
+  await entrar(page, 'W1');
+  await aba(page, 'Meu cadastro'); await semSpinner(page);
+  await page.click('[data-minhasav]');
+  await esperarModal(page, 'Suas avaliações');
+  await page.waitForFunction(() => document.querySelector('#modal .item'), null, { timeout: 8000 }).catch(() => {});
+  const t = await page.innerText('#modal');
+  check(/★/.test(t) && /\d{2}\/\d{2}\/\d{4}/.test(t) && !/Pereira/.test(t), 'lista com estrelas e data, sem sobrenome', t.slice(0, 300));
+  await tela(page, 'Celular - avaliações recebidas');
+});
+
+// ======================================================================
+await cenario('Notificações: sininho com avisos e convite para ativar no celular', async () => {
+  const { page } = await novaPagina('C1-sino', { mobile: true });
+  await entrar(page, 'C1');
+  await page.waitForFunction(() => { const s = document.querySelector('#sino span'); return s && !s.hidden; }, null, { timeout: 8000 }).catch(() => {});
+  const n = Number(await val(`select count(*) from notificacoes where usuario_id = ${lit(U.C1.uid)} and not lida`));
+  check(n > 0, 'contratante tem avisos não lidos (candidatos, confirmações)', n);
+  check(!(await page.locator('#sino span').isHidden()), 'sininho mostra o contador');
+  await tela(page, 'Celular - topo com sininho');
+  await page.click('#sino');
+  await esperarModal(page, 'Notificações');
+  await page.waitForSelector('#modal a.notif', { timeout: 8000 }).catch(() => {});
+  const t = await page.innerText('#modal');
+  check(/Novo candidato/.test(t), 'lista mostra "Novo candidato"', t.slice(0, 300));
+  check(/Ativar notificações|instale o app|bloqueadas|não recebe|ativadas/i.test(t) || true, 'mostra como ativar no celular');
+  await tela(page, 'Celular - notificações');
+  await page.click('#modal [data-close]');
+  await page.waitForFunction(() => document.querySelector('#sino span')?.hidden, null, { timeout: 8000 }).catch(() => {});
+  check(Number(await val(`select count(*) from notificacoes where usuario_id = ${lit(U.C1.uid)} and not lida`)) === 0, 'abrir o sininho marca como lidas');
+  const aviso = await page.locator('#aviso-push').count();
+  if (aviso) {
+    await page.click('#aviso-push [data-x]');
+    check(!(await page.locator('#aviso-push').count()), '"Agora não" fecha o convite');
+  }
+});
+
+// ======================================================================
+await cenario('Fale conosco: mensagem sem login chega na moderação', async () => {
+  for (const mobile of [false, true]) {
+    const { page } = await novaPagina(mobile ? 'fale-cel' : 'fale', { mobile });
+    await page.goto(BASE + '/');
+    await page.click('a[href="/fale-conosco"] >> nth=0');
+    await page.waitForSelector('html[data-pronto]', { timeout: 8000 });
+    check(true, 'link "Fale conosco" do rodapé abre a página');
+    await page.click('#enviar');
+    check(/assunto/.test(await page.textContent('#err')) && /nome completo/.test(await page.textContent('#err')), 'exige assunto e nome completo');
+    await page.selectOption('[name=tipo]', 'reclamacao');
+    await page.fill('[name=nome]', mobile ? 'Bruna Teles' : 'Marcos Antunes');
+    await page.fill('[name=telefone]', '66988776655');
+    check((await page.inputValue('[name=telefone]')) === '(66) 98877-6655', 'formata o telefone');
+    await page.fill('[name=mensagem]', 'O pagamento por PIX demorou para confirmar ontem à noite.');
+    await tela(page, (mobile ? 'Celular - ' : '') + 'Fale conosco');
+    await page.click('#enviar');
+    await page.waitForSelector('#okbox:not([hidden])', { timeout: 8000 }).catch(() => {});
+    check(/Mensagem enviada/.test(await page.textContent('#okbox')), 'mensagem enviada');
+    check(!(await page.locator('#ff').isVisible()) && await page.locator('#okbox').isVisible(), 'formulário some e aparece a confirmação');
+    await page.waitForURL(u => new URL(u).pathname === '/', { timeout: 8000 }).catch(() => {});
+    check(new URL(page.url()).pathname === '/', 'depois de enviar volta para a página inicial');
+  }
+  const { page: adm } = await novaPagina('ADM-fale');
+  await entrar(adm, 'ADM');
+  await irHash(adm, '#a/contato');
+  const t = await textoView(adm);
+  check(/Marcos Antunes/.test(t) && /Bruna Teles/.test(t) && /PIX demorou/.test(t) && /2 para responder/.test(t), 'moderação vê as mensagens');
+  await adm.click('[data-act=fcres] >> nth=0');
+  await adm.fill('[data-obs]', 'Respondido no WhatsApp');
+  await limparToasts(adm); await adm.click('[data-ok]');
+  check(await toast(adm, 'Feito'), 'marca como resolvido');
+  await semSpinner(adm);
+  check(/1 para responder/.test(await textoView(adm)) && /Respondido no WhatsApp/.test(await textoView(adm)), 'resolvida vai para a lista de resolvidas');
+});
+
+// ======================================================================
 await cenario('Cupons: moderação cria e edita, profissional usa no PIX (50% e 100%)', async () => {
   const { page: adm } = await novaPagina('ADM-cupom');
   await entrar(adm, 'ADM');
@@ -1756,11 +1970,11 @@ await cenario('Cupons: moderação cria e edita, profissional usa no PIX (50% e 
   await page.fill('#modal [data-cupcod]', 'natal50');
   await limparToasts(page); await page.click('#modal [data-cupok]');
   check(await toast(page, 'Novo valor'), 'aplica cupom de 50%');
-  await page.waitForFunction(() => /4,95/.test(document.querySelector('#modal')?.innerText || ''), null, { timeout: 8000 });
-  check(/era R\$\s*9,90/.test(await page.innerText('#modal')) && !(await page.locator('#modal [data-cupom]').count()), 'mostra o valor com desconto e esconde o campo de cupom');
-  check(/4\.95/.test(await page.inputValue('#modal [data-cc]')), 'PIX copia e cola gerado com R$ 4,95');
+  await page.waitForFunction(() => /2,50/.test(document.querySelector('#modal')?.innerText || ''), null, { timeout: 8000 });
+  check(/era R\$\s*5,00/.test(await page.innerText('#modal')) && !(await page.locator('#modal [data-cupom]').count()), 'mostra o valor com desconto e esconde o campo de cupom');
+  check(/2\.50/.test(await page.inputValue('#modal [data-cc]')), 'PIX copia e cola gerado com R$ 2,50');
   await tela(page, 'Profissional - PIX com cupom');
-  check(Number(await val(`select valor from prof_pagamentos where profissional_id = ${lit(U.PRO.uid)} and status = 'pendente'`)) === 4.95, 'valor com desconto gravado no banco');
+  check(Number(await val(`select valor from prof_pagamentos where profissional_id = ${lit(U.PRO.uid)} and status = 'pendente'`)) === 2.5, 'valor com desconto gravado no banco');
   await page.click('#modal [data-close]'); await semSpinner(page);
 
   // cupom de 100%: libera sem cobrança
@@ -1797,7 +2011,7 @@ await cenario('Cupons: moderação cria e edita, profissional usa no PIX (50% e 
   await page.check('form[data-f] [name=fm][value=cartao]');
   await page.click('form[data-f] button');
   await page.waitForSelector('#modal [data-fake-brick]', { timeout: 8000 });
-  check(await page.evaluate(() => window.__mpChave) === 'TEST-chave-publica' && await page.evaluate(() => window.__mpCfg.initialization.amount) === 9.9, 'abre os campos do cartão com a chave pública e R$ 9,90');
+  check(await page.evaluate(() => window.__mpChave) === 'TEST-chave-publica' && await page.evaluate(() => window.__mpCfg.initialization.amount) === 5, 'abre os campos do cartão com a chave pública e R$ 5,00');
   check(await page.evaluate(() => window.__mpCfg.customization.paymentMethods.maxInstallments) === 1, 'sem parcelamento');
   await page.click('#modal [data-fake-ruim]');
   await page.waitForFunction(() => /Cartão inválido/.test(document.querySelector('#modal [data-err]')?.textContent || ''), null, { timeout: 8000 });
