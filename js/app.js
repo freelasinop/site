@@ -4,6 +4,7 @@ import * as ui from './ui.js';
 import * as auth from './auth.js';
 import { salvarCache, lerCache, limparCaches, ehErroDeRede, sincronizarCheckins, filaParaEnviar } from './offline.js';
 import { upload } from './sb.js';
+import { ligarSino } from './notificacoes.js';
 
 const $ = s => document.querySelector(s);
 const view = $('#view'), tabs = $('#tabs'), who = $('#who');
@@ -97,6 +98,7 @@ function cabecalho() {
   who.innerHTML = `<b title="${ui.esc(nome)}">${ui.esc(String(nome).split(' ')[0])}</b>` +
     (outro ? `<div class="modos" role="group" aria-label="Modo da conta">${modoBtn('trabalhador', 'Trabalhar')}${modoBtn('contratante', 'Contratar')}${modoBtn('profissional', 'Anunciar')}<a class="buscar" href="/profissionais" title="Buscar profissionais">Buscar</a></div>` : '') +
     (perfil?.tipoReal ? `<button class="btn ghost sm" id="modo" type="button">Sair da moderação</button>` : '') +
+    `<button class="sino" id="sino" type="button" aria-label="Notificações">🔔<span hidden></span></button>` +
     `<button class="linkbtn" id="sair" type="button">Sair</button>`;
   // Moderação fica no rodapé: só moderadores usam.
   const foot = document.querySelector('.foot');
@@ -107,6 +109,7 @@ function cabecalho() {
       lk.addEventListener('click', async () => { try { sessionStorage.setItem('fs-modo', 'mod'); } catch (e) {} await carregarPerfil(); cabecalho(); go('#a/'); }); }
     if (!mostrar && lk) lk.remove();
   }
+  ligarSino({ rpc, ui, el: $('#sino') });
   $('#sair').addEventListener('click', async () => {
     await sb.auth.signOut(); user = null; perfil = null; mod = null; modTipo = null; tabs.innerHTML = '';
     document.querySelector('#modlink')?.remove(); try { sessionStorage.removeItem('fs-modo'); } catch (e) {}

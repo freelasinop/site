@@ -60,6 +60,8 @@ async function vagas(root, ctx) {
   let lista = S.sel.size ? (await rpc('vagas_disponiveis', {
     p_dias: [...S.sel], p_lat: S.pos?.lat ?? null, p_lng: S.pos?.lng ?? null, p_raio_km: usarRaio ? S.raio : null
   }) || []) : [];
+  // guarda onde e quando a pessoa procura, para avisar de vaga nova perto nos dias livres
+  if (S.sel.size && S.pos) rpc('salvar_alerta_vagas', { p_dias: [...S.sel], p_lat: S.pos.lat, p_lng: S.pos.lng, p_raio_km: usarRaio ? S.raio : 20 }).catch(() => {});
   const val = v => Number(v.valor_diaria) || 0;  // valor a combinar vai para o fim
   if (S.ord === 'valor') lista.sort((a, b) => val(b) - val(a));
   else lista.sort((a, b) => (a.dist_km ?? 9e9) - (b.dist_km ?? 9e9) || val(b) - val(a));
