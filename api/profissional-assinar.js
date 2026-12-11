@@ -9,7 +9,7 @@
 import { env, json, erro, lerJson, usuarioDoToken, sbSelect, sbUpdate, sbRpc, mp, siteUrl, dataMP, hojeSinop, uuidValido } from './_lib.js';
 import { brCode, pixMercadoPago } from './pix.js';
 
-const PRECO = { mensal: 9.9, anual: 100 };
+const PRECO = { mensal: 5, anual: 60 }; // só o mensal é oferecido; 'anual' fica para assinaturas antigas
 
 export default async function handler(req, res) {
   if (req.method === 'OPTIONS') { res.statusCode = 204; return res.end(); }
@@ -58,7 +58,7 @@ export default async function handler(req, res) {
 
     if (acao !== 'assinar' && acao !== 'assinar_cartao') return erro(res, 400, 'Ação inválida.');
     if (!temMP) return erro(res, 503, 'O pagamento no cartão ainda não está disponível. Por enquanto, pague pelo PIX.');
-    const plano = corpo.plano === 'anual' ? 'anual' : 'mensal';
+    const plano = 'mensal'; // plano anual saiu em dez/2026
 
     // Troca de plano: cancela a assinatura anterior no cartão
     if (p.asaas_assinatura) {
