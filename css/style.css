@@ -140,6 +140,9 @@ th{color:var(--mut);font-weight:600}td.n,th.n{text-align:right}
 .choice button{display:grid;gap:4px;text-align:left;padding:18px;border-radius:16px;border:1.5px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;font:inherit}
 .choice button b{font:800 20px 'Aptos Display','Noto Sans',sans-serif;color:var(--brand)}
 .choice button:hover{border-color:var(--acc)}
+.choice .buscar-prof{display:grid;gap:4px;padding:18px;border-radius:16px;border:1.5px dashed var(--line);color:var(--ink);text-decoration:none}
+.choice .buscar-prof b{font:800 20px 'Aptos Display','Noto Sans',sans-serif;color:var(--brand)}
+.choice .buscar-prof:hover{border-color:var(--acc)}
 .foot{padding:14px 16px;border-top:1px solid var(--line);font-size:13px;color:var(--mut);display:flex;gap:14px;flex-wrap:wrap;justify-content:center}
 @media(max-width:600px){.deck{height:440px}.vc h3{font-size:24px}.price{font-size:30px}}
 @media(prefers-reduced-motion:reduce){.vc.top{transition:none}#toast{transition:none}.spin i{animation-duration:3s}}
