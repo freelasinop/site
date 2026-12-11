@@ -469,7 +469,7 @@ await cenario('Contratante PJ: cadastro, logo e nova vaga (mapa, busca offline, 
   check(c && c.tipo_doc === 'pj' && c.documento === cnpj(1) && c.logo_path && arquivos.has('fotos/' + c.logo_path), 'contratante PJ e logo no banco', c);
   await irHash(page, '#c/perfil');
   check(await page.locator('[data-lprev] img').count() === 1, 'logo atual aparece');
-  check(/R\$\s*10,00.*disponível/.test(await textoView(page)), '1º contato R$ 10 disponível');
+  check(!/1º contato/.test(await textoView(page)) && /R\$\s*20,00/.test(await textoView(page)), 'sem desconto de 1º contato: R$ 20');
   await tela(page, 'Contratante - cadastro e plano');
   // remover logo
   await page.click('[data-rmlogo]');
@@ -718,13 +718,13 @@ await cenario('Contratante: candidatos, liberar contato com PIX, admin confirma,
   await cj.locator('[data-act=liberar]').click();
   await esperarModal(page, 'Liberar contato');
   const tl = await page.innerText('#modal .box');
-  check(/R\$\s*10,00/.test(tl) && /1º contato/.test(tl), 'liberar: R$ 10 no 1º contato', tl);
+  check(/R\$\s*20,00/.test(tl) && !/1º contato/.test(tl), 'liberar: R$ 20 desde o 1º contato', tl);
   check(!(await page.locator('#modal [data-cr]').count()), 'sem botão de crédito sem saldo');
   await page.click('#modal [data-pix]');
   await esperarModal(page, 'Pagamento PIX');
   await page.waitForSelector('#modal [data-cc]', { timeout: 8000 });
   const cc = await page.inputValue('#modal [data-cc]');
-  check(cc.startsWith('000201') && cc.includes('pix-teste@freelasinop.com.br') && /5405\d*10\.00/.test(cc), 'PIX copia e cola (BR Code) com chave e valor', cc);
+  check(cc.startsWith('000201') && cc.includes('pix-teste@freelasinop.com.br') && /5405\d*20\.00/.test(cc), 'PIX copia e cola (BR Code) com chave e valor', cc);
   await page.waitForSelector('#modal [data-qr] svg', { timeout: 5000 }).catch(() => {});
   check(await page.locator('#modal [data-qr] svg').count() === 1, 'QR Code desenhado');
   check((await page.getAttribute('#modal [data-qr] svg', 'data-texto').catch(() => '')) === cc, 'QR com o mesmo código do copia e cola');
@@ -733,12 +733,12 @@ await cenario('Contratante: candidatos, liberar contato com PIX, admin confirma,
   check(await toast(page, 'Copiado|Selecione e copie'), 'botão copiar código');
   await tela(page, 'Contratante - modal PIX');
   const pag = await q1(`select to_jsonb(p) from pagamentos p where contratante_id = ${lit(U.C1.uid)} and status = 'pendente'`);
-  check(pag && Number(pag.valor) === 10 && pag.tipo === 'contato', 'pagamento pendente de R$ 10', pag);
+  check(pag && Number(pag.valor) === 20 && pag.tipo === 'contato', 'pagamento pendente de R$ 20', pag);
   // moderação confirma
   await irHash(adm, '#a/pagamentos');
   await tela(adm, 'Admin - pagamentos');
-  check(/Construtora Horizonte/.test(await textoView(adm)) && /R\$\s*10,00/.test(await textoView(adm)), 'admin vê o PIX pendente');
-  check(await adminConfirmaPix(adm, 'Construtora Horizonte', '10,00'), 'admin confirma PIX');
+  check(/Construtora Horizonte/.test(await textoView(adm)) && /R\$\s*20,00/.test(await textoView(adm)), 'admin vê o PIX pendente');
+  check(await adminConfirmaPix(adm, 'Construtora Horizonte', '20,00'), 'admin confirma PIX');
   check(await toast(page, 'Pagamento confirmado. Contato liberado', 12000), 'tela do contratante atualiza sozinha após o PIX');
   check(await modalFechado(page), 'modal do PIX fecha');
   await semSpinner(page);
@@ -747,7 +747,6 @@ await cenario('Contratante: candidatos, liberar contato com PIX, admin confirma,
   check(/João Pereira/.test(t2) && /\(66\) 99999-1111/.test(t2), 'nome completo e WhatsApp depois de pagar', t2);
   check(/Aguardando confirmação/.test(t2), 'status aguardando confirmação');
   check(!(await cand(it2, 'João').locator('[data-act=presenca]').count()), 'sem "Compareceu" antes do início (liberada)');
-  check((await val(`select count(*) from documentos_bonus where documento = ${lit(cnpj(1))}`)) === '1', 'CNPJ entra no bônus do 1º contato');
   // trabalhador confirma
   await irHash(w, '#t/minhas');
   const wi = w.locator('.item', { hasText: 'Servente de obra' });
@@ -922,10 +921,10 @@ await cenario('Situação 3: faltou (só após o início), trabalhador contesta,
   let it = await abrirCandidatos(page, 'Faxina residencial');
   await cand(it, 'Rafael').locator('[data-act=liberar]').click();
   await esperarModal(page, 'Liberar contato');
-  check(/R\$\s*10,00/.test(await page.innerText('#modal .box')), 'PF: 1º contato R$ 10 (CPF)');
+  check(/R\$\s*20,00/.test(await page.innerText('#modal .box')), 'PF: contato R$ 20 (CPF)');
   await page.click('#modal [data-pix]');
   await page.waitForSelector('#modal [data-cc]', { timeout: 8000 });
-  check(await adminConfirmaPix(adm, 'Ana Paula', '10,00'), 'admin confirma PIX do PF');
+  check(await adminConfirmaPix(adm, 'Ana Paula', '20,00'), 'admin confirma PIX do PF');
   check(await toast(page, 'Contato liberado', 12000), 'liberado');
   await irHash(w, '#t/minhas');
   await w.locator('.item', { hasText: 'Faxina' }).locator('[data-act=confirmar]').click(); await toast(w, 'Presença confirmada'); await semSpinner(w);
@@ -1146,7 +1145,7 @@ await cenario('Desmarcar < 12 h sem justificativa = falta imediata; ≥ 12 h sem
   await esperarModal(w, 'Não vai poder ir?');
   await limparToasts(w); await w.click('#cfok'); await toast(w, 'contratante foi avisado'); await semSpinner(w);
   check((await statusCand(cA)) === 'recusada' && (await val(`select strikes from trabalhadores where id = ${lit(U.W6.uid)}`)) === '0', '≥ 12 h: sem penalidade');
-  check(Number(await val(`select credito from contratantes where id = ${lit(U.C4.uid)}`)) === cred0 + 10, 'contratante recebeu o crédito de volta', cred0);
+  check(Number(await val(`select credito from contratantes where id = ${lit(U.C4.uid)}`)) === cred0 + 20, 'contratante recebeu o crédito de volta', cred0);
   // < 12 h sem justificativa
   await sql(`update candidaturas set dias = array[((now() at time zone 'America/Cuiaba') + interval '2 hours')::date] where id = ${lit(cB)};
              update vagas set hora_inicio = ((now() at time zone 'America/Cuiaba') + interval '2 hours')::time where id = (select vaga_id from candidaturas where id = ${lit(cB)})`);
