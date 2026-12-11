@@ -128,8 +128,12 @@ function cabecalho() {
 
 function trocarPara(b) {
   const outro = b.dataset.modo;
+  // limpa a tela na hora: não deixa o conteúdo do modo anterior aparecer enquanto o novo carrega
+  rendering++; ui.closeModal(); tabs.innerHTML = ''; view.innerHTML = ui.spinner();
+  who.querySelectorAll('[data-modo]').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); });
   return ui.busy(b, async () => {
-    await rpc('definir_tipo', { p_tipo: outro });
+    try { await rpc('definir_tipo', { p_tipo: outro }); }
+    catch (e) { ui.toast(ui.traduzErro(e)); cabecalho(); route(); return; }
     await carregarPerfil(); cabecalho();
     ui.toast(outro === 'contratante' ? 'Modo contratar: publique vagas e libere contatos.' : outro === 'profissional' ? 'Modo anunciar: divulgue seus serviços para quem procura.' : 'Modo trabalhar: veja as vagas perto de você.');
     go('#' + PREFIX[outro] + '/');

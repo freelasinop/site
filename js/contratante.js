@@ -3,6 +3,7 @@ import { fotoUrl, upload } from './sb.js';
 import { seletorDeLocal, buscarEndereco, minhaPosicao, enderecoDoPonto } from './mapa.js';
 import { codigoPresenca, segundosParaTrocar, guardarSegredos, segredosGuardados } from './codigo.js';
 import { ehErroDeRede } from './offline.js';
+import { blocoConta, ligarConta } from './conta.js';
 let campanhaAtiva = false; // campanha de lançamento: contatos grátis (50 primeiros que publicam vaga)
 
 export const abas = [['vagas', 'Minhas vagas'], ['nova', 'Nova vaga'], ['perfil', 'Cadastro e plano']];
@@ -513,6 +514,7 @@ async function vPerfil(root, ctx, novo) {
   ${novo ? '' : `<h2 style="margin-top:20px">Extrato</h2>${pags.length ? `<table class="stack"><thead><tr><th>Data</th><th>Descrição</th><th>Situação</th><th style="text-align:right">Valor</th></tr></thead><tbody>${pags.map(p => `<tr><td data-l="Data">${u.esc(dataBR(p.created_at))}</td><td data-l="Descrição">${u.esc(IX_PAG[p.tipo] || p.tipo)}</td><td data-l="Situação">${u.esc(p.status === 'pago' ? 'Pago' : p.status === 'pendente' ? 'Aguardando PIX' : 'Cancelado')}</td><td data-l="Valor" style="text-align:right">${u.brl(p.valor)}</td></tr>`).join('')}<tr><td></td><td><b>Total pago</b></td><td></td><td style="text-align:right"><b>${u.brl(total)}</b></td></tr></tbody></table>` : `<p class="mut">Nenhum pagamento ainda.</p>`}`}`;
 
   root.querySelector('[data-minhasav]')?.addEventListener('click', () => u.verAvaliacoes(ctx.rpc, null, 'eu', 'Suas avaliações'));
+  if (!novo) { root.insertAdjacentHTML('beforeend', blocoConta()); ligarConta(root); }
   const f = root.querySelector('[data-f]');
   let logoNovo = null, logoRemover = false;
   f.tipo.onchange = () => { const p = f.tipo.value === 'pf'; f.querySelector('[data-lnome]').textContent = p ? 'Nome completo' : 'Razão social'; f.querySelector('[data-ldoc]').textContent = p ? 'CPF' : 'CNPJ'; f.querySelector('[data-llogo]').textContent = p ? 'Foto ou logo (opcional)' : 'Logo da empresa (opcional)'; };

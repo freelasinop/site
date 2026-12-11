@@ -12,7 +12,13 @@ let user = null, servicos = [], pos = null;
 const FILTROS = [['destaque', '🏆 Destaque'], ['pontual', '⏰ Pontual'], ['verificado', '🪪 Identidade verificada'], ['horario_livre', '🕒 Horário livre'], ['urgencia', '⚡ Urgência'], ['fim_de_semana', 'Fim de semana']];
 const PONT = { no_horario: 'Chegou no horário', pouco: 'Atrasou pouco', muito: 'Atrasou muito', faltou: 'Não apareceu' };
 const estado = { servico: null, bairro: '', filtros: new Set() };
-try { Object.assign(estado, JSON.parse(sessionStorage.getItem('fs-vitrine') || '{}')); estado.filtros = new Set(estado.filtros || []); } catch (e) {}
+// Filtros guardados só valem ao VOLTAR para a lista (botão voltar do celular). Visita nova começa sem filtro.
+try {
+  const nav = performance.getEntriesByType('navigation')[0];
+  if (nav && nav.type === 'back_forward') Object.assign(estado, JSON.parse(sessionStorage.getItem('fs-vitrine') || '{}'));
+  else sessionStorage.removeItem('fs-vitrine');
+  estado.filtros = new Set(estado.filtros || []);
+} catch (e) { estado.filtros = new Set(); }
 const guardarEstado = () => { try { sessionStorage.setItem('fs-vitrine', JSON.stringify({ ...estado, filtros: [...estado.filtros] })); } catch (e) {} };
 
 const hm = ts => new Date(ts).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
@@ -107,7 +113,8 @@ async function lista() {
       }));
       const lst = L || [];
       res.innerHTML = lst.length ? `<p class="mut small">${lst.length} ${lst.length === 1 ? 'profissional' : 'profissionais'}${estado.servico ? ' em ' + ui.esc(nomeSv(estado.servico)) : ''}. Ordem: nota ajustada${pos ? ' e distância' : ''}.</p><div class="grade">` + lst.map(cardProf).join('') + '</div>'
-        : ui.empty(`<b>Ninguém encontrado com esses filtros.</b><span>Tire algum filtro ou escolha outro serviço. Conhece um bom profissional? Mostre o freelaSinop para ele.</span>`);
+        : ui.empty(`<b>Ninguém encontrado com esses filtros.</b><span>Tire algum filtro ou escolha outro serviço. Conhece um bom profissional? Mostre o freelaSinop para ele.</span>${estado.servico || estado.bairro || estado.filtros.size ? '<button class="btn" type="button" data-limpafiltro>Limpar filtros</button>' : ''}`);
+      res.querySelector('[data-limpafiltro]')?.addEventListener('click', () => { try { sessionStorage.removeItem('fs-vitrine'); } catch (e) { /* */ } location.href = '/profissionais'; });
       res.querySelectorAll('[data-wa]').forEach(b => b.addEventListener('click', () => {
         const p = lst.find(x => x.id === b.dataset.wa);
         chamar(p, estado.servico || p.servicos[0], `Olá, ${p.nome.split(' ')[0]}! Vi seu anúncio no freelaSinop e gostaria de um orçamento${estado.servico ? ' de ' + nomeSv(estado.servico).toLowerCase() : ''}.`);

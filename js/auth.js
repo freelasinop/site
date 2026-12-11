@@ -57,8 +57,19 @@ function criar(root, sb, go, onLogin) {
     if (p1.length < 8) { er.textContent = 'A senha precisa ter pelo menos 8 caracteres.'; return; }
     if (p1 !== p2) { er.textContent = 'As senhas não conferem.'; return; }
     if (!root.querySelector('#ut').checked) { er.textContent = 'É preciso aceitar os termos de uso e a política de privacidade.'; return; }
-    busy(root.querySelector('#ubtn'), async () => {
-      const { data, error } = await sb.auth.signUp({ email: em, password: p1, options: { emailRedirectTo: location.origin + '/app.html' } });
+    const btn = root.querySelector('#ubtn');
+    btn.textContent = 'Criando sua conta…';
+    er.textContent = '';
+    let av = root.querySelector('#uaviso');
+    if (!av) { av = document.createElement('p'); av.id = 'uaviso'; av.className = 'mut'; btn.after(av); }
+    av.textContent = 'Isso pode levar alguns segundos (enviamos um e-mail de confirmação).';
+    busy(btn, async () => {
+      // O envio do e-mail de confirmação às vezes demora: depois de 12 s mostra a tela de "confira seu e-mail"
+      // (a conta já foi criada; o e-mail chega em seguida).
+      const demorou = new Promise(r => setTimeout(() => r({ demorou: true }), 12000));
+      const res = await Promise.race([sb.auth.signUp({ email: em, password: p1, options: { emailRedirectTo: location.origin + '/app.html' } }), demorou]);
+      btn.textContent = 'Criar conta'; av.remove();
+      const { data, error } = res.demorou ? { data: null, error: null } : res;
       if (error) { er.textContent = traduzErro(error); return; }
       // Sem confirmação de e-mail o Supabase já devolve a sessão: entra direto.
       if (data && data.session) { await onLogin(); return; }

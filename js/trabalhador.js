@@ -2,6 +2,7 @@
 import { fotoUrl, upload } from './sb.js';
 import { minhaPosicao } from './mapa.js';
 import { salvarCache, lerCache, ehErroDeRede, guardarCheckin, checkinPendente, comprimirFoto, sincronizarCheckins, descartarCheckin } from './offline.js';
+import { blocoConta, ligarConta } from './conta.js';
 
 export const abas = [['vagas', 'Vagas'], ['minhas', 'Minhas diárias'], ['perfil', 'Meu cadastro']];
 
@@ -171,6 +172,9 @@ async function minhas(root, ctx) {
     const a = L.find(x => x.id === b.dataset.id); if (a) ACT[b.dataset.act](a, b, root, ctx);
   }));
 }
+
+// limite da data de nascimento (AAAA-MM-DD) para 'anos' atrás
+const limiteNasc = anos => { const d = new Date(); d.setFullYear(d.getFullYear() - anos); return d.toISOString().slice(0, 10); };
 
 const MOTIVO_TXT = { sem_resposta: 'informou que você não respondeu depois que ele liberou seu contato', faltou: 'informou que você confirmou e não foi', desmarcou: 'recebeu seu aviso de que não ia' };
 
@@ -372,9 +376,9 @@ async function perfil(root, ctx) {
   ${novo ? '' : `<div class="stats"><div class="stat"><b>${Number(d.presencas || 0)}</b><span>diárias</span></div><div class="stat"><b>${Number(d.faltas || 0)}</b><span>faltas</span></div><div class="stat"><b>${Number(d.strikes || 0)}</b><span>ocorrências</span></div><div class="stat"><b>${Number(d.n_avaliacoes || 0)}</b><span>avaliações</span></div></div>${Number(d.n_avaliacoes) ? '<button type="button" class="btn ghost" data-minhasav style="margin-bottom:12px">Ver as avaliações que você recebeu</button>' : ''}`}
   <form id="fTrab" class="form" novalidate>
     ${sug ? `<p class="note" style="margin:0">Trouxemos ${['nome', 'whatsapp', 'cpf', 'foto_path'].filter(k => sug[k]).map(k => ({ nome: 'nome', whatsapp: 'WhatsApp', cpf: 'CPF', foto_path: 'foto' })[k]).join(', ')} do seu outro cadastro. Confira e complete o resto.</p>` : ''}
-    <label>Foto do rosto (obrigatória)<input type="file" id="tf" accept="image/*"></label>
+    <label>Foto do rosto (recomendada: quem contrata escolhe mais quem tem foto)<input type="file" id="tf" accept="image/*"></label>
     <label>Nome completo<input id="tn" value="${ui.esc(d.nome || '')}" autocomplete="name"></label>
-    <div class="row2"><label>Data de nascimento<input id="tb" type="date" value="${ui.esc(String(d.nascimento || '').slice(0, 10))}"></label><label>Idade<input id="ta" value="${d.nascimento ? ui.idade(d.nascimento) + ' anos' : ''}" disabled></label></div>
+    <div class="row2"><label>Data de nascimento<input id="tb" type="date" min="${ui.esc(limiteNasc(100))}" max="${ui.esc(limiteNasc(18))}" value="${ui.esc(String(d.nascimento || '').slice(0, 10))}"><span class="err small" data-nascerr></span></label><label>Idade<input id="ta" value="${d.nascimento ? ui.idade(d.nascimento) + ' anos' : ''}" disabled></label></div>
     <div class="row2"><label>WhatsApp<input id="tw" value="${ui.esc(ui.fmtWa(d.whatsapp || ''))}" inputmode="tel" autocomplete="tel" placeholder="(66) 99999-9999"></label><label>CPF<input id="tc" value="${ui.esc(ui.fmtCpf(d.cpf || ''))}" inputmode="numeric" placeholder="000.000.000-00"></label></div>
     <div class="row2"><label>CEP<input id="tcep" value="${ui.esc(ui.fmtCep(d.cep || ''))}" inputmode="numeric" autocomplete="postal-code"></label><label>Cidade<input id="tcid" value="${ui.esc(d.cidade || 'Sinop-MT')}"></label></div>
     <div class="row3"><label>Rua<input id="tr" value="${ui.esc(d.rua || '')}" autocomplete="address-line1"></label><label>Nº<input id="tnum" value="${ui.esc(d.numero || '')}"></label></div>
@@ -389,11 +393,16 @@ async function perfil(root, ctx) {
   upW();
   $('#tp').addEventListener('input', upW);
   root.querySelector('[data-minhasav]')?.addEventListener('click', () => ui.verAvaliacoes(rpc, null, 'eu', 'Suas avaliações'));
+  if (!novo) { root.insertAdjacentHTML('beforeend', blocoConta()); ligarConta(root); }
   $('#fTrab').addEventListener('input', e => { if (e.target.getAttribute('aria-invalid') === 'true') e.target.setAttribute('aria-invalid', 'false'); });
   $('#tw').addEventListener('input', e => e.target.value = ui.fmtWa(e.target.value));
   $('#tc').addEventListener('input', e => e.target.value = ui.fmtCpf(e.target.value));
   $('#tcep').addEventListener('input', e => e.target.value = ui.fmtCep(e.target.value));
-  $('#tb').addEventListener('input', e => { const a = ui.idade(e.target.value); $('#ta').value = a == null || isNaN(a) ? '' : a + ' anos'; });
+  $('#tb').addEventListener('input', e => {
+    const a = ui.idade(e.target.value); $('#ta').value = a == null || isNaN(a) ? '' : a + ' anos';
+    const msg = !e.target.value ? '' : a == null || isNaN(a) ? 'Data inválida.' : a < 18 ? 'O cadastro é só para maiores de 18 anos.' : a > 100 ? 'Confira a data de nascimento.' : '';
+    root.querySelector('[data-nascerr]').textContent = msg; e.target.setAttribute('aria-invalid', msg ? 'true' : 'false');
+  });
   $('#tf').addEventListener('change', e => {
     const f = e.target.files[0]; if (!f) return;
     if (!/^image\//.test(f.type)) { ui.toast('Escolha uma imagem.'); e.target.value = ''; return; }
@@ -407,7 +416,6 @@ async function perfil(root, ctx) {
     if (g('tn').split(/\s+/).length < 2) { E.push('Informe nome e sobrenome.'); bad.add('tn'); }
     const id = ui.idade(g('tb')); if (!g('tb') || id == null || isNaN(id) || id < 18) { E.push('O cadastro é só para maiores de 18 anos.'); bad.add('tb'); }
     if (id > 100) { E.push('Confira a data de nascimento.'); bad.add('tb'); }
-    if (!fotoNova && !d.foto_path) E.push('Envie uma foto do rosto.');
     const w = ui.digits(g('tw')); if (w.length !== 11 || w[2] !== '9') { E.push('WhatsApp inválido: use DDD + 9 dígitos.'); bad.add('tw'); }
     if (!ui.cpfOk(g('tc'))) { E.push('CPF inválido.'); bad.add('tc'); }
     ['tr', 'tnum', 'tbai', 'tcid'].forEach(i => { if (!g(i)) bad.add(i); });

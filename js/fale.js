@@ -10,7 +10,6 @@ if (assunto && f.tipo.querySelector(`option[value="${CSS.escape(assunto)}"]`)) f
 
 f.telefone.addEventListener('input', e => { e.target.value = fmtWa(e.target.value); });
 f.mensagem.addEventListener('input', () => { cont.textContent = f.mensagem.value.length + ' / 2000'; });
-f.addEventListener('input', () => { if (err.textContent) err.textContent = ''; });
 
 // quem está logado já vem com nome, telefone e e-mail preenchidos
 (async () => {

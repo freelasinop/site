@@ -1,6 +1,7 @@
 // freelaSinop – painel do profissional que anuncia serviços (R$ 5/mês; cadastro até 10/01/2027: 3 meses grátis)
 import { fotoUrl, upload } from './sb.js';
 import { minhaPosicao } from './mapa.js';
+import { blocoConta, ligarConta } from './conta.js';
 
 export const abas = [['perfil', 'Meu anúncio'], ['horarios', 'Horários livres'], ['avaliacoes', 'Avaliações'], ['assinatura', 'Assinatura']];
 
@@ -93,7 +94,7 @@ function vAnuncio(root, ctx, a, sv) {
   <h2>${novo ? 'Criar meu anúncio' : 'Meu anúncio'}</h2>
   <form class="form" novalidate data-f>
     <div class="phead"><span data-pv>${u.avatar(a.nome || 'Você', fotoUrl(a.foto_path), 72)}</span>
-      <label class="lbl" style="flex:1">Sua foto (ou o logo, se for empresa)<input type="file" accept="image/*" data-foto></label></div>
+      <label class="lbl" style="flex:1">Sua foto ou logo (recomendada: anúncio com foto recebe mais clientes)<input type="file" accept="image/*" data-foto></label></div>
     <label>Nome que aparece no anúncio<input name="nome" maxlength="60" value="${u.esc(a.nome || '')}" autocomplete="name" placeholder="Ex.: Carlos Souza ou Elétrica Souza"></label>
     <div class="row2"><label>WhatsApp<input name="whatsapp" inputmode="tel" autocomplete="tel" value="${u.esc(a.whatsapp ? u.fmtWa(a.whatsapp) : '')}" placeholder="(66) 99999-9999"></label>
     <label>CPF ou CNPJ<input name="documento" inputmode="numeric" ${a.verificado ? 'disabled' : ''} value="${a.existe ? '•••' + u.esc(a.documento_final || '') : sug && sug.documento ? u.esc(String(sug.documento).length === 11 ? u.fmtCpf(sug.documento) : (u.fmtCnpj ? u.fmtCnpj(sug.documento) : sug.documento)) : ''}" placeholder="Não aparece no anúncio"></label></div>
@@ -142,6 +143,7 @@ function vAnuncio(root, ctx, a, sv) {
       <div class="copy"><input type="file" accept="image/*,.pdf" multiple data-docf="${u.esc(s.id)}"><button type="button" class="btn ghost" data-doc="${u.esc(s.id)}">Enviar</button></div>`}</div>`; }).join('')}
   <div class="brow" style="margin-top:12px">${a.status === 'ativo' ? '<button class="btn ghost" data-act="pausar">Pausar anúncio</button>' : ''}</div>` : ''}`;
 
+  if (a.existe) { root.insertAdjacentHTML('beforeend', blocoConta()); ligarConta(root); }
   const f = root.querySelector('[data-f]');
   const cont = () => { root.querySelector('[data-cont]').textContent = `${f.descricao.value.length}/300`; };
   cont(); f.descricao.oninput = cont;
@@ -209,7 +211,6 @@ function vAnuncio(root, ctx, a, sv) {
     const zap = u.digits(f.whatsapp.value), docTxt = f.documento.value, doc = u.digits(docTxt);
     const manterDoc = a.existe && (docTxt.startsWith('•') || a.verificado);
     if (f.nome.value.trim().length < 3) E.push('Informe seu nome.');
-    if (!fotoNova && !a.foto_path) E.push('Envie uma foto sua (ou o logo).');
     if (!/^[1-9]{2}9\d{8}$/.test(zap)) E.push('WhatsApp inválido: use DDD + 9 dígitos.');
     if (!manterDoc && !(u.cpfOk(doc) || u.cnpjOk(doc))) E.push('CPF ou CNPJ inválido.');
     if (!marcados.size) E.push('Escolha pelo menos 1 serviço.');

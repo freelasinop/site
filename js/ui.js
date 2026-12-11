@@ -271,11 +271,12 @@ export const notaBr = n => Number(n || 0).toFixed(1).replace('.', ',');
 export const nomeServico = (lista, id) => (lista.find(s => s.id === id) || {}).nome || id;
 
 // Mensagem de erro em vermelho some assim que a pessoa mexe no formulário (volta se ainda houver erro ao enviar).
+// Ao corrigir um campo, tira só a marcação de erro DESSE campo. A lista de erros continua na tela até a
+// pessoa tentar salvar de novo (assim ela vê o que ainda falta).
 export function limparErrosAoDigitar() {
   const limpar = e => {
-    const f = e.target.closest && e.target.closest('form, .box, .item');
-    if (!f) return;
-    f.querySelectorAll('[data-err], .err').forEach(x => { if (x.textContent) x.textContent = ''; });
+    const el = e.target;
+    if (el && el.getAttribute && el.getAttribute('aria-invalid') === 'true') el.setAttribute('aria-invalid', 'false');
   };
   document.addEventListener('input', limpar);
   document.addEventListener('change', limpar);
