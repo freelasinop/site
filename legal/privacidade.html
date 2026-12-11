@@ -44,16 +44,16 @@ footer{text-align:center;color:var(--mut);font-size:14px;padding-bottom:28px}
 <div class="scroll"><table>
 <thead><tr><th>Quem</th><th>Dados</th></tr></thead>
 <tbody>
-<tr><td>Trabalhador</td><td>Nome completo, data de nascimento, foto do rosto, CPF, WhatsApp, endereço (CEP, rua, número, bairro, cidade), apresentação profissional, dias disponíveis, candidaturas, presenças e faltas, avaliações dadas e recebidas.</td></tr>
-<tr><td>Contratante</td><td>Nome ou razão social, CPF ou CNPJ, nome do responsável, WhatsApp, endereço, vagas publicadas, pagamentos, avaliações dadas e recebidas.</td></tr>
-<tr><td>Profissional que anuncia</td><td>Nome, foto, WhatsApp, CPF ou CNPJ, serviços, descrição, bairros atendidos, ponto de referência no mapa (opcional), fotos de trabalhos, horários livres, documentos enviados para selo ou serviço regulamentado, assinatura e pagamentos, avaliações recebidas e respostas.</td></tr>
+<tr><td>Trabalhador</td><td>Nome completo, data de nascimento, foto do rosto (opcional), CPF, WhatsApp, endereço (CEP, rua, número, bairro, cidade), apresentação profissional, dias disponíveis, recados enviados nas candidaturas, região aproximada em que procura vagas (para avisar de vagas perto), candidaturas, presenças e faltas, avaliações dadas e recebidas.</td></tr>
+<tr><td>Contratante</td><td>Nome ou razão social, CPF ou CNPJ, nome do responsável, WhatsApp, endereço, logo ou foto (opcional), vagas publicadas (com o local marcado no mapa), pagamentos, avaliações dadas e recebidas.</td></tr>
+<tr><td>Profissional que anuncia</td><td>Nome, foto ou logo (opcional), WhatsApp, CPF ou CNPJ, serviços, descrição, bairros atendidos, ponto de referência no mapa (opcional), fotos de trabalhos, horários livres, documentos enviados para selo ou serviço regulamentado, assinatura e pagamentos, avaliações recebidas e respostas.</td></tr>
 <tr><td>Cliente que usa a vitrine</td><td>Profissionais que chamou pelo botão de WhatsApp (data e serviço), avaliações e denúncias feitas, primeiro nome informado na avaliação.</td></tr>
 <tr><td>Check-in</td><td>Horário, localização (latitude e longitude) no momento do check-in e, se o trabalhador enviar, uma foto no local.</td></tr>
 <tr><td>Disputas</td><td>Texto da contestação e arquivos enviados como prova.</td></tr>
-<tr><td>Todos</td><td>E-mail e senha de acesso (a senha fica criptografada), registros de acesso exigidos pelo Marco Civil da Internet (Lei nº 12.965/2014).</td></tr>
+<tr><td>Todos</td><td>E-mail e senha de acesso (a senha fica criptografada), avisos do app (sininho) e, se você ativar, a inscrição do aparelho para receber notificações no celular, mensagens enviadas pelo Fale conosco (nome, telefone e e-mail informados), registros de acesso exigidos pelo Marco Civil da Internet (Lei nº 12.965/2014).</td></tr>
 </tbody>
 </table></div>
-<p>A localização só é coletada quando o trabalhador toca em "fazer check-in". Não acompanhamos a localização em segundo plano.</p>
+<p>A localização do aparelho só é usada quando você permite e está com o app aberto: no check-in (posição exata, como prova de presença), na lista de vagas (para mostrar as vagas perto de você; guardamos só uma região aproximada, de cerca de 100 metros, para avisar de vagas novas por perto) e quando você toca em "Estou no local agora" ou "Usar minha localização". Não acompanhamos a localização em segundo plano.</p>
 
 <h2>3. Para que usamos e com qual base legal</h2>
 <div class="scroll"><table>
@@ -71,9 +71,9 @@ footer{text-align:center;color:var(--mut);font-size:14px;padding-bottom:28px}
 
 <h2>4. Quem vê o quê</h2>
 <ul>
-<li><b>O contratante vê do trabalhador candidato:</b> primeiro nome e inicial do sobrenome, foto, idade, bairro, apresentação, nota, número de diárias e de faltas. Depois que libera o contato, vê também o <b>nome completo e o WhatsApp</b>.</li>
+<li><b>O contratante vê do trabalhador candidato:</b> primeiro nome e inicial do sobrenome, foto (se tiver), idade, bairro, apresentação, recado da candidatura, nota e avaliações recebidas, número de diárias e de faltas. Depois que libera o contato, vê também o <b>nome completo e o WhatsApp</b>.</li>
 <li><b>O contratante nunca vê</b> o CPF, o endereço completo nem a data de nascimento do trabalhador.</li>
-<li><b>O trabalhador vê do contratante:</b> nome ou razão social, nota, dados da vaga (incluindo o local de trabalho) e, depois da liberação, o WhatsApp.</li>
+<li><b>O trabalhador vê do contratante:</b> nome ou razão social, logo (se tiver), nota e avaliações recebidas, dados da vaga (incluindo o local de trabalho) e, depois da liberação, o WhatsApp.</li>
 <li><b>Vitrine de profissionais (pública, sem login):</b> nome do anúncio, foto, WhatsApp, serviços, descrição, bairros, fotos de trabalhos, horários livres, nota, selos e avaliações (com o primeiro nome de quem avaliou). O CPF/CNPJ e os documentos do profissional <b>nunca</b> aparecem. O profissional não vê quem clicou no WhatsApp; vê só o total de contatos.</li>
 <li><b>A moderação</b> vê os dados necessários para analisar disputas, pagamentos e denúncias.</li>
 </ul>
@@ -84,6 +84,8 @@ footer{text-align:center;color:var(--mut);font-size:14px;padding-bottom:28px}
 <li>Supabase – banco de dados, login e armazenamento de fotos;</li>
 <li>Vercel – hospedagem do site;</li>
 <li>Mercado Pago – cobrança por PIX e cartão (recebe nome, CPF/CNPJ e e-mail de quem paga; os dados do cartão são digitados nos campos seguros do próprio Mercado Pago e vão direto para ele; o freelaSinop recebe só um código, sem o número do cartão);</li>
+<li>OpenStreetMap (Nominatim) e ViaCEP – busca do endereço quando você marca um local no mapa;</li>
+<li>serviços de notificação do navegador e do celular (Google, Apple, Mozilla) – entregam as notificações no celular de quem ativou, com o título e o texto do aviso;</li>
 <li>Meta (WhatsApp) – quando houver envio de avisos pelo WhatsApp.</li>
 </ul>
 <p>Alguns desses fornecedores podem armazenar dados fora do Brasil, sempre com as garantias previstas nos arts. 33 a 36 da LGPD. Também podemos compartilhar dados quando uma autoridade exigir por lei ou ordem judicial.</p>
@@ -91,12 +93,12 @@ footer{text-align:center;color:var(--mut);font-size:14px;padding-bottom:28px}
 <h2>6. Por quanto tempo guardamos</h2>
 <ul>
 <li>Dados da conta: enquanto a conta estiver ativa.</li>
-<li>Após a exclusão da conta: apagamos ou anonimizamos em até 30 dias, exceto o que precisamos guardar por lei ou para prevenir fraude (por exemplo, CPF/CNPJ de contas banidas, registros de pagamento por 5 anos e registros de acesso por 6 meses).</li>
+<li>Exclusão da conta: você mesmo pode excluir a conta em "Minha conta" (no fim da tela de cadastro). O cadastro, as vagas, as candidaturas, o anúncio e as avaliações são apagados na hora. Guardamos só o que a lei exige ou o que evita fraude: os registros dos pagamentos já feitos (arquivados por 5 anos, por obrigação fiscal), o CPF/CNPJ que já usou o desconto do 1º contato (para que ele valha uma vez só) e os registros de acesso por 6 meses.</li>
 <li>Fotos e localização de check-in e provas de disputa: até 12 meses após a diária, ou até o fim de uma disputa em andamento.</li>
 </ul>
 
 <h2>7. Seus direitos</h2>
-<p>Você pode, a qualquer momento e sem custo (LGPD, art. 18): confirmar se tratamos seus dados; acessar seus dados; corrigir dados incompletos ou errados; pedir anonimização, bloqueio ou eliminação de dados desnecessários; pedir a portabilidade; saber com quem compartilhamos; revogar consentimentos; e pedir a exclusão da conta.</p>
+<p>Você pode, a qualquer momento e sem custo (LGPD, art. 18): confirmar se tratamos seus dados; acessar seus dados; corrigir dados incompletos ou errados; pedir anonimização, bloqueio ou eliminação de dados desnecessários; pedir a portabilidade; saber com quem compartilhamos; revogar consentimentos; e excluir a conta (você mesmo faz isso em "Minha conta", ou pode pedir para nós).</p>
 <p>Envie seu pedido para <b>contato@freelasinop.com.br</b>. Respondemos em até 15 dias. Você também pode reclamar à Autoridade Nacional de Proteção de Dados (ANPD).</p>
 
 <h2>8. Segurança</h2>
