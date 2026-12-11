@@ -91,6 +91,7 @@ async function vagas(root, ctx) {
   const geo = root.querySelector('#geo'); if (geo) geo.addEventListener('click', () => ui.busy(geo, async () => { await pegarPosicao(); if (S.posErr) ui.toast(S.posErr); await vagas(root, ctx); }));
   const ord = root.querySelector('#ord'); if (ord) ord.addEventListener('change', () => { S.ord = ord.value; again(); });
   root.querySelectorAll('[data-vd]').forEach(b => b.addEventListener('click', () => { b.classList.toggle('on'); b.setAttribute('aria-pressed', b.classList.contains('on')); }));
+  root.querySelectorAll('[data-vavalc]').forEach(b => b.addEventListener('click', () => ui.verAvaliacoes(rpc, b.dataset.vavalc, 'vaga', 'Avaliações de ' + (b.dataset.nome || 'quem contrata'))));
   root.querySelectorAll('[data-quero]').forEach(b => b.addEventListener('click', async () => {
     const v = lista.find(x => x.id === b.dataset.quero); if (!v) return;
     const escolhidos = [...root.querySelectorAll(`[data-vd="${CSS.escape(v.id)}"].on`)].map(x => x.dataset.d);
@@ -122,7 +123,7 @@ function card(v, ui, ocup) {
   const vd = (v.dias || []).map(dia).filter(d => !ocup.has(d) && d >= ui.hoje());
   return `<article class="vcard" aria-label="${ui.esc(v.funcao)}">
     <div class="vtop">${logo}<div><b>${ui.esc(v.contratante_nome)}</b>
-      <span class="mut small">${ui.notaOuNova(v.contratante_nota, v.contratante_n, true)}${v.contratante_pf ? ' · Pessoa física' : ''}</span>
+      <span class="mut small">${ui.notaOuNova(v.contratante_nota, v.contratante_n, true)}${Number(v.contratante_n) ? ` <button type="button" class="linkbtn" data-vavalc="${ui.esc(v.id)}" data-nome="${ui.esc(v.contratante_nome || '')}">ver</button>` : ''}${v.contratante_pf ? ' · Pessoa física' : ''}</span>
       ${v.contratante_plano ? '<span class="selo">Contratante Plano · contrata com frequência</span>' : ''}</div></div>
     ${v.sos ? `<span class="sos" title="Serviço imediato">SOS · serviço imediato, começa ${ui.esc(quandoComeca(v.proximo_inicio))}</span>` : ''}
     <div class="ih"><h3>${ui.esc(v.funcao)}</h3><div class="price sm">${v.valor_combinar ? 'A combinar' : `${ui.brl(v.valor_diaria)}<small>/dia</small>`}</div></div>
@@ -366,7 +367,7 @@ async function perfil(root, ctx) {
   root.innerHTML = `${novo ? '<div class="note" style="margin-bottom:12px">Complete seu cadastro para ver as vagas. CPF e endereço nunca aparecem para quem contrata.</div>' : ''}
   <div class="phead"><span id="pv">${ui.avatar(d.nome || 'Você', foto, 72)}</span><div><h2>${ui.esc(d.nome || 'Meu cadastro')}</h2>
     ${novo ? '' : `<span class="mut">${ui.notaOuNova(d.nota, d.n_avaliacoes)} · ${ui.esc(sit.txt)}</span>`}</div></div>
-  ${novo ? '' : `<div class="stats"><div class="stat"><b>${Number(d.presencas || 0)}</b><span>diárias</span></div><div class="stat"><b>${Number(d.faltas || 0)}</b><span>faltas</span></div><div class="stat"><b>${Number(d.strikes || 0)}</b><span>ocorrências</span></div><div class="stat"><b>${Number(d.n_avaliacoes || 0)}</b><span>avaliações</span></div></div>`}
+  ${novo ? '' : `<div class="stats"><div class="stat"><b>${Number(d.presencas || 0)}</b><span>diárias</span></div><div class="stat"><b>${Number(d.faltas || 0)}</b><span>faltas</span></div><div class="stat"><b>${Number(d.strikes || 0)}</b><span>ocorrências</span></div><div class="stat"><b>${Number(d.n_avaliacoes || 0)}</b><span>avaliações</span></div></div>${Number(d.n_avaliacoes) ? '<button type="button" class="btn ghost" data-minhasav style="margin-bottom:12px">Ver as avaliações que você recebeu</button>' : ''}`}
   <form id="fTrab" class="form" novalidate>
     ${sug ? `<p class="note" style="margin:0">Trouxemos ${['nome', 'whatsapp', 'cpf', 'foto_path'].filter(k => sug[k]).map(k => ({ nome: 'nome', whatsapp: 'WhatsApp', cpf: 'CPF', foto_path: 'foto' })[k]).join(', ')} do seu outro cadastro. Confira e complete o resto.</p>` : ''}
     <label>Foto do rosto (obrigatória)<input type="file" id="tf" accept="image/*"></label>
@@ -385,6 +386,7 @@ async function perfil(root, ctx) {
   const upW = () => { const n = ui.words($('#tp').value); $('#tpc').textContent = n + ' de 200 palavras'; $('#tpc').className = 'small ' + (n > 200 ? 'warn' : 'mut'); };
   upW();
   $('#tp').addEventListener('input', upW);
+  root.querySelector('[data-minhasav]')?.addEventListener('click', () => ui.verAvaliacoes(rpc, null, 'eu', 'Suas avaliações'));
   $('#fTrab').addEventListener('input', e => { if (e.target.getAttribute('aria-invalid') === 'true') e.target.setAttribute('aria-invalid', 'false'); });
   $('#tw').addEventListener('input', e => e.target.value = ui.fmtWa(e.target.value));
   $('#tc').addEventListener('input', e => e.target.value = ui.fmtCpf(e.target.value));

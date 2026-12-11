@@ -103,6 +103,20 @@ export const PROMO_PROF_ATE = '2027-01-10';
 export const promoProfAtiva = () => new Date(Date.now() - 4 * 3600e3).toISOString().slice(0, 10) <= PROMO_PROF_ATE;
 export const textoPrecoProf = () => 'R$ 5 por mês' + (promoProfAtiva() ? '. Cadastre-se até 10/01 e ganhe 3 meses grátis' : '');
 export const valorVaga = (v, sufixo = '/dia') => v && v.valor_combinar ? 'A combinar' : brl(v && v.valor_diaria) + sufixo;
+// Avaliações das diárias, como na vitrine: primeiro nome, estrelas, motivos e comentário.
+export function listaAvaliacoes(itens) {
+  if (!itens || !itens.length) return '<p class="mut">Nenhuma avaliação ainda.</p>';
+  return itens.map(a => `<div class="item"><div class="ih"><b>${esc(a.nome)}</b><span>${stars(a.estrelas)} ${esc(String(a.estrelas))},0</span></div>
+    ${(a.motivos || []).length ? `<div class="chips" style="margin:4px 0">${a.motivos.map(m => `<span class="tag">${esc(m)}</span>`).join(' ')}</div>` : ''}
+    ${a.comentario ? `<p style="margin:4px 0">“${esc(a.comentario)}”</p>` : ''}
+    <span class="mut small">${esc(a.funcao || '')} · ${esc(a.data || '')}</span></div>`).join('');
+}
+export async function verAvaliacoes(rpc, ref, de, titulo) {
+  const box = openModal(`<h3>${esc(titulo)}</h3><div data-av>${spinner()}</div><div class="mact"><button class="btn ghost" data-close>Fechar</button></div>`);
+  const area = box.querySelector('[data-av]');
+  try { const r = await rpc('avaliacoes_recebidas', { p_ref: ref, p_de: de }); area.innerHTML = listaAvaliacoes(r && r.itens); }
+  catch (e) { area.innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+}
 export const stars = n => { const r = Math.max(0, Math.min(5, Math.round(Number(n) || 0))); return '★'.repeat(r) + '☆'.repeat(5 - r); };
 const COLS = ['#FF7900', '#003F4B', '#1d7437', '#8a4baf', '#b7791f'];
 export const ini = n => String(n || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(p => p[0]).join('').toUpperCase();
@@ -186,15 +200,15 @@ function setOnClose(f) { onClose = f; }
 const R_CONTRATANTE = ['Não pagou a diária', 'Atrasou o pagamento', 'Serviço diferente do anunciado', 'Passou do horário combinado', 'Sem EPI ou condição insegura', 'Local diferente do anunciado', 'Falta de respeito'];
 const R_TRABALHADOR = ['Chegou atrasado', 'Saiu antes do horário', 'Baixa produtividade', 'Não seguiu orientação de segurança', 'Comportamento inadequado', 'Perfil não condiz com a experiência'];
 
-// Avaliação anônima e às cegas: abaixo de 5 estrelas o motivo é obrigatório. Resolve com os dados ou null (cancelou).
+// Avaliação às cegas (aparece com o primeiro nome, como na vitrine): abaixo de 5 estrelas o motivo é obrigatório. Resolve com os dados ou null (cancelou).
 export function rateModal({ alvo = 'contratante', nome = '' } = {}) {
   return new Promise(resolve => {
     let n = 0; const sel = new Set(); const R = alvo === 'contratante' ? R_CONTRATANTE : R_TRABALHADOR; let done = false;
     const box = openModal(`<h3>Avaliar ${esc(nome)}</h3>
       <div class="stars">${[1, 2, 3, 4, 5].map(i => `<button type="button" data-s="${i}" aria-label="${i} estrela(s)">★</button>`).join('')}</div>
       <div id="rs" hidden><p class="mut">Menos de 5 estrelas: marque o que aconteceu (obrigatório).</p><div class="chips" style="margin-top:8px">${R.map(r => `<button type="button" class="chip pick" data-r="${esc(r)}">${esc(r)}</button>`).join('')}</div></div>
-      <label class="lbl">Comentário (opcional, só a moderação lê)<textarea id="rc" rows="2" maxlength="500"></textarea></label>
-      <p class="mut small">🔒 <b>Avaliação anônima:</b> a pessoa avaliada vê só a média das notas, nunca quem avaliou nem o comentário. A nota só passa a contar quando os dois avaliarem, ou depois de 7 dias.</p>
+      <label class="lbl">Comentário (opcional)<textarea id="rc" rows="2" maxlength="500"></textarea></label>
+      <p class="mut small">Como na vitrine de profissionais: sua avaliação aparece no perfil da pessoa com o seu <b>primeiro nome</b>, as estrelas, os motivos e o comentário. Ela só aparece quando os dois avaliarem, ou depois de 7 dias. Não coloque telefone nem dados pessoais.</p>
       <p class="err" id="re"></p>
       <div class="mact"><button class="btn ghost" data-close>Cancelar</button><button class="btn" id="rok">Enviar avaliação</button></div>`);
     setOnClose(() => { if (!done) { done = true; resolve(null); } });

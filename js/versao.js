@@ -2,7 +2,7 @@
 // AO PUBLICAR UMA ATUALIZAÇÃO: aumente o número aqui E em /versao.json (os dois iguais).
 // Quem estiver com o app aberto numa versão antiga recebe o aviso "Atualizar".
 (function () {
-  var VERSAO = '1.7.0';
+  var VERSAO = '1.7.1';
   window.FS_VERSAO = VERSAO;
 
   function maior(a, b) { // a > b ?
