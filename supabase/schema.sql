@@ -120,6 +120,8 @@ create table if not exists public.contratantes (
   created_at timestamptz not null default now()
 );
 alter table public.contratantes add column if not exists logo_path text;
+-- Campanha de lançamento: os 50 primeiros que publicam vaga liberam contatos grátis por 30 dias
+alter table public.contratantes add column if not exists gratis_ate date;
 -- false = contratante cancelou a renovação: o plano vale até plano_ate e depois volta sozinho para o avulso.
 alter table public.contratantes add column if not exists plano_renovar boolean not null default true;
 
@@ -190,6 +192,12 @@ alter table public.candidaturas add column if not exists alteracao_txt text;
 alter table public.candidaturas add column if not exists mensagem text;
 alter table public.candidaturas add column if not exists alteracao_em timestamptz;
 alter table public.vagas add column if not exists alterada_em timestamptz;
+-- Valor a combinar (ex.: "arrumar meu carro"): passa pela moderação antes de aparecer
+alter table public.vagas add column if not exists valor_combinar boolean not null default false;
+alter table public.vagas alter column valor_diaria drop not null;
+alter table public.vagas drop constraint if exists vagas_valor_diaria_check;
+alter table public.vagas drop constraint if exists vagas_valor_check;
+alter table public.vagas add constraint vagas_valor_check check (valor_combinar or valor_diaria > 0);
 -- Moderação: ok = no ar | analise = oculta automaticamente (palavra grave) até a moderação ver | oculta = escondida pela moderação
 alter table public.vagas add column if not exists moderacao text not null default 'ok';
 alter table public.vagas drop constraint if exists vagas_moderacao_check;
@@ -724,7 +732,7 @@ begin
              and x.status in ('liberada','confirmada','concluida')) < v.qtd
   )
   select jsonb_build_object(
-    'id', b.id, 'funcao', b.funcao, 'dias', b.dias, 'valor_diaria', b.valor_diaria,
+    'id', b.id, 'funcao', b.funcao, 'dias', b.dias, 'valor_diaria', b.valor_diaria, 'valor_combinar', b.valor_combinar,
     'hora_inicio', to_char(b.hora_inicio, 'HH24:MI'), 'hora_fim', to_char(b.hora_fim, 'HH24:MI'),
     'bairro', b.bairro, 'qtd', b.qtd, 'pagamento', b.pagamento,
     'extras', b.extras, 'info', b.info, 'dist_km', b.dist_km,
@@ -735,7 +743,7 @@ begin
                       and x.status in ('liberada','confirmada','concluida')))
   from base b
   where p_raio_km is null or b.dist_km is null or b.dist_km <= p_raio_km
-  order by b.dist_km nulls last, b.valor_diaria desc, b.created_at desc;
+  order by b.dist_km nulls last, b.valor_diaria desc nulls last, b.created_at desc;
 end $$;
 
 drop function if exists public.candidatar(uuid, date[]);
@@ -775,7 +783,7 @@ begin
   perform public._exigir_trabalhador();
   return query
   select to_jsonb(ca) || jsonb_build_object(
-    'vaga', jsonb_build_object('funcao', v.funcao, 'valor_diaria', v.valor_diaria,
+    'vaga', jsonb_build_object('funcao', v.funcao, 'valor_diaria', v.valor_diaria, 'valor_combinar', v.valor_combinar,
        'hora_inicio', to_char(v.hora_inicio, 'HH24:MI'), 'hora_fim', to_char(v.hora_fim, 'HH24:MI'),
        'endereco', v.endereco, 'bairro', v.bairro, 'dias', v.dias, 'pagamento', v.pagamento),
     'contratante_nome', c.nome, 'contratante_logo', c.logo_path,
@@ -934,12 +942,35 @@ end $$;
 -- ---------------------------------------------------------------------
 -- RPC: contratante
 -- ---------------------------------------------------------------------
+-- Campanha de lançamento (contratantes): os 50 primeiros que publicam vaga liberam contatos grátis por 30 dias.
+create or replace function public._campanha_vagas() returns int language sql immutable as $$ select 50 $$;
+create or replace function public._campanha_dias() returns int language sql immutable as $$ select 30 $$;
+create or replace function public._campanha_contratante(p_id uuid) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if (select gratis_ate from public.contratantes where id = p_id) is not null then return; end if;
+  perform pg_advisory_xact_lock(hashtext('campanha_contratantes'));
+  if (select count(*) from public.contratantes where gratis_ate is not null) < public._campanha_vagas() then
+    update public.contratantes set gratis_ate = public.hoje() + public._campanha_dias() where id = p_id and gratis_ate is null;
+  end if;
+end $$;
+create or replace function public.campanhas() returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+begin
+  return jsonb_build_object(
+    'contratantes_restantes', greatest(public._campanha_vagas() - (select count(*) from public.contratantes where gratis_ate is not null), 0),
+    'contratantes_dias', public._campanha_dias(),
+    'prof_promo_ate', public._prof_promo_ate(), 'prof_meses_gratis', public._prof_meses_promo(),
+    'prof_preco', public._prof_preco('mensal'));
+end $$;
+
 create or replace function public.preco_contato() returns numeric
 language plpgsql stable security definer set search_path = public as $$
 declare c public.contratantes;
 begin
   c := public._exigir_contratante();
   if public.plano_ativo(c) then return 0; end if;
+  if c.gratis_ate is not null and c.gratis_ate >= public.hoje() then return 0; end if;
   if not exists (select 1 from public.documentos_bonus where documento = c.documento) then return 10; end if;
   return 20;
 end $$;
@@ -968,23 +999,28 @@ begin
   c := public._exigir_contratante();
   select array_agg(x::date) into ds from jsonb_array_elements_text(coalesce(p->'dias', '[]'::jsonb)) x;
   if length(btrim(coalesce(p->>'funcao', ''))) < 2 then raise exception 'Diga o que a pessoa vai fazer.'; end if;
-  if coalesce((p->>'valor_diaria')::numeric, 0) <= 0 then raise exception 'Informe o valor da diária.'; end if;
+  if not coalesce((p->>'valor_combinar')::boolean, false) and coalesce((p->>'valor_diaria')::numeric, 0) <= 0 then
+    raise exception 'Informe o valor da diária (ou marque "Valor a combinar").';
+  end if;
   if nullif(btrim(p->>'endereco'), '') is null or nullif(btrim(p->>'bairro'), '') is null then
     raise exception 'Informe endereço e bairro.';
   end if;
   if nullif(p->>'lat', '') is null or nullif(p->>'lng', '') is null then
     raise exception 'Marque no mapa o local do serviço.';
   end if;
-  insert into public.vagas (contratante_id, funcao, dias, valor_diaria, hora_inicio, hora_fim, endereco, bairro,
+  insert into public.vagas (contratante_id, funcao, dias, valor_diaria, valor_combinar, hora_inicio, hora_fim, endereco, bairro,
     lat, lng, qtd, pagamento, extras, info)
-  values (c.id, btrim(p->>'funcao'), ds, (p->>'valor_diaria')::numeric,
+  values (c.id, btrim(p->>'funcao'), ds,
+    case when coalesce((p->>'valor_combinar')::boolean, false) then null else (p->>'valor_diaria')::numeric end,
+    coalesce((p->>'valor_combinar')::boolean, false),
     coalesce(nullif(p->>'hora_inicio', ''), '07:00')::time, coalesce(nullif(p->>'hora_fim', ''), '17:00')::time,
     btrim(p->>'endereco'), btrim(p->>'bairro'),
     nullif(p->>'lat', '')::float8, nullif(p->>'lng', '')::float8,
     greatest(coalesce((p->>'qtd')::int, 1), 1), p->>'pagamento',
     public._jsonb_text_array(p->'extras'), p->>'info')
   returning * into r;
-  return to_jsonb(r);
+  perform public._campanha_contratante(c.id);
+  return to_jsonb(r) || jsonb_build_object('gratis_ate', (select gratis_ate from public.contratantes where id = c.id));
 end $$;
 
 create or replace function public.encerrar_vaga(p_vaga uuid) returns jsonb
@@ -1021,7 +1057,9 @@ begin
   if public.hoje() = any(ds) and hi <= public.agora_local()::time then
     raise exception 'Para hoje, o horário de início já passou. Escolha um horário mais tarde ou outro dia.';
   end if;
-  if coalesce((p->>'valor_diaria')::numeric, 0) <= 0 then raise exception 'Informe o valor da diária.'; end if;
+  if not coalesce((p->>'valor_combinar')::boolean, false) and coalesce((p->>'valor_diaria')::numeric, 0) <= 0 then
+    raise exception 'Informe o valor da diária (ou marque "Valor a combinar").';
+  end if;
   if nullif(btrim(p->>'endereco'), '') is null or nullif(btrim(p->>'bairro'), '') is null then
     raise exception 'Informe endereço e bairro.';
   end if;
@@ -1037,8 +1075,10 @@ begin
 
   if btrim(p->>'funcao') <> v.funcao then mud := mud || ('função: ' || btrim(p->>'funcao')); end if;
   if ds <> v.dias then mud := mud || ('dias: ' || (select string_agg(to_char(d, 'DD/MM'), ', ') from unnest(ds) d)); end if;
-  if (p->>'valor_diaria')::numeric <> v.valor_diaria then
-    mud := mud || ('valor: R$ ' || replace(to_char((p->>'valor_diaria')::numeric, 'FM999G990D00'), '.', ',')); end if;
+  if coalesce((p->>'valor_combinar')::boolean, false) is distinct from v.valor_combinar
+     or (not coalesce((p->>'valor_combinar')::boolean, false) and (p->>'valor_diaria')::numeric is distinct from v.valor_diaria) then
+    mud := mud || case when coalesce((p->>'valor_combinar')::boolean, false) then 'valor: a combinar'
+      else 'valor: R$ ' || replace(to_char((p->>'valor_diaria')::numeric, 'FM999G990D00'), '.', ',') end; end if;
   if hi <> v.hora_inicio or hf <> v.hora_fim then
     mud := mud || ('horário: ' || to_char(hi, 'HH24:MI') || '–' || to_char(hf, 'HH24:MI')); end if;
   if btrim(p->>'endereco') <> v.endereco or btrim(p->>'bairro') <> v.bairro
@@ -1048,7 +1088,9 @@ begin
   if public._jsonb_text_array(p->'extras') <> v.extras then mud := mud || 'o que é oferecido'::text; end if;
   if coalesce(p->>'info', '') <> coalesce(v.info, '') then mud := mud || 'informações complementares'::text; end if;
 
-  update public.vagas set funcao = btrim(p->>'funcao'), dias = ds, valor_diaria = (p->>'valor_diaria')::numeric,
+  update public.vagas set funcao = btrim(p->>'funcao'), dias = ds,
+    valor_combinar = coalesce((p->>'valor_combinar')::boolean, false),
+    valor_diaria = case when coalesce((p->>'valor_combinar')::boolean, false) then null else (p->>'valor_diaria')::numeric end,
     hora_inicio = hi, hora_fim = hf, endereco = btrim(p->>'endereco'), bairro = btrim(p->>'bairro'),
     lat = (p->>'lat')::float8, lng = (p->>'lng')::float8, qtd = greatest(coalesce((p->>'qtd')::int, 1), 1),
     pagamento = p->>'pagamento', extras = public._jsonb_text_array(p->'extras'), info = p->>'info',
@@ -1508,7 +1550,7 @@ begin
 end $$;
 
 -- =====================================================================
--- PROFISSIONAIS: vitrine de serviços (R$ 9,90/mês ou R$ 100/ano) com reputação verificada
+-- PROFISSIONAIS: vitrine de serviços (R$ 5/mês) com reputação verificada
 -- =====================================================================
 alter table public.profiles drop constraint if exists profiles_tipo_check;
 alter table public.profiles add constraint profiles_tipo_check check (tipo in ('trabalhador','contratante','admin','profissional'));
@@ -1727,10 +1769,17 @@ create policy prof_pag_proprio on public.prof_pagamentos for select to authentic
 grant select on public.prof_pagamentos to authenticated;
 
 -- Preços e lançamento
+-- R$ 5/mês (o plano anual saiu; 'anual' fica só para o histórico). Lançamento: quem cria o anúncio até 10/01/2027
+-- ganha 3 meses grátis e o selo "Fundador".
 create or replace function public._prof_preco(p_plano text) returns numeric
-language sql immutable as $$ select case p_plano when 'anual' then 100 else 9.90 end::numeric $$;
-create or replace function public._prof_vagas_fundador() returns int language sql immutable as $$ select 50 $$;
-create or replace function public._prof_dias_fundador() returns int language sql immutable as $$ select 60 $$;
+language sql immutable as $$ select case p_plano when 'anual' then 60 else 5 end::numeric $$;
+create or replace function public._prof_promo_ate() returns date language sql immutable as $$ select date '2027-01-10' $$;
+create or replace function public._prof_meses_promo() returns int language sql immutable as $$ select 3 $$;
+-- quem já anunciou até a data da promoção também fica com os 3 meses (contados do cadastro)
+update public.profissionais set fundador = true, plano = coalesce(nullif(plano, 'fundador'), 'fundador'),
+  pago_ate = greatest(coalesce(pago_ate, date '2000-01-01'), ((created_at at time zone 'America/Cuiaba')::date + interval '3 months')::date)
+where (created_at at time zone 'America/Cuiaba')::date <= date '2027-01-10'
+  and (pago_ate is null or pago_ate < ((created_at at time zone 'America/Cuiaba')::date + interval '3 months')::date);
 
 -- Aparece na vitrine: ativo e pago (3 dias de tolerância se a cobrança atrasar).
 create or replace function public._prof_visivel(p public.profissionais) returns boolean
@@ -2006,7 +2055,7 @@ begin
   return p;
 end $$;
 
--- Cria ou atualiza o anúncio. Os 50 primeiros anúncios ganham 60 dias grátis (selo "Fundador").
+-- Cria ou atualiza o anúncio. Quem cria até 10/01/2027 ganha 3 meses grátis (selo "Fundador").
 create or replace function public.salvar_profissional(p jsonb) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare tp text; r public.profissionais; existe boolean; sv text[]; doc text; fotos text[]; bairros text[]; n_fund int; zap text;
@@ -2076,17 +2125,11 @@ begin
     end if;
   end if;
 
-  if not existe then
-    -- trava para dois cadastros ao mesmo tempo não passarem do limite de fundadores
-    perform pg_advisory_xact_lock(hashtext('prof_fundador'));
-    select count(*) into n_fund from public.profissionais where fundador;
-    if n_fund < public._prof_vagas_fundador() then
-      update public.profissionais set fundador = true, plano = 'fundador',
-        pago_ate = public.hoje() + public._prof_dias_fundador() where id = r.id returning * into r;
-    end if;
+  if not existe and public.hoje() <= public._prof_promo_ate() then
+    update public.profissionais set fundador = true, plano = 'fundador',
+      pago_ate = (public.hoje() + make_interval(months => public._prof_meses_promo()))::date where id = r.id returning * into r;
   end if;
-  return to_jsonb(r) || jsonb_build_object('fundador_vagas_restantes',
-    greatest(public._prof_vagas_fundador() - (select count(*) from public.profissionais where fundador), 0));
+  return to_jsonb(r) || jsonb_build_object('promo_ate', public._prof_promo_ate());
 end $$;
 
 create or replace function public.pausar_anuncio(p_pausar boolean) returns jsonb
@@ -2124,7 +2167,7 @@ declare p public.profissionais;
 begin
   select * into p from public.profissionais where id = auth.uid();
   if p.id is null then return jsonb_build_object('existe', false,
-    'fundador_vagas_restantes', greatest(public._prof_vagas_fundador() - (select count(*) from public.profissionais where fundador), 0),
+    'promo_ate', case when public.hoje() <= public._prof_promo_ate() then public._prof_promo_ate() end,
     -- dados que a pessoa já cadastrou como trabalhador ou contratante, para não digitar de novo
     'sugestao', coalesce(
       (select jsonb_build_object('nome', t.nome, 'whatsapp', t.whatsapp, 'foto_path', t.foto_path, 'documento', t.cpf) from public.trabalhadores t where t.id = auth.uid()),
@@ -2140,7 +2183,7 @@ begin
     'documentos', coalesce((select jsonb_agg(to_jsonb(d) order by d.created_at desc) from public.prof_documentos d where d.profissional_id = p.id), '[]'::jsonb),
     'pagamentos', coalesce((select jsonb_agg(to_jsonb(g) order by g.created_at desc) from public.prof_pagamentos g where g.profissional_id = p.id), '[]'::jsonb),
     'convite', (select token from public.prof_convites where profissional_id = p.id order by created_at desc limit 1),
-    'precos', jsonb_build_object('mensal', public._prof_preco('mensal'), 'anual', public._prof_preco('anual')));
+    'precos', jsonb_build_object('mensal', public._prof_preco('mensal')));
 end $$;
 
 create or replace function public.gerar_convite_prof() returns text
@@ -2201,7 +2244,7 @@ language plpgsql security definer set search_path = public as $$
 declare p public.profissionais; g public.prof_pagamentos;
 begin
   p := public._exigir_prof();
-  if p_plano not in ('mensal','anual') then raise exception 'Plano inválido.'; end if;
+  if p_plano is distinct from 'mensal' then raise exception 'Agora o anúncio tem só o plano mensal.'; end if;
   update public.prof_pagamentos set status = 'cancelado' where profissional_id = p.id and status = 'pendente';
   insert into public.prof_pagamentos (profissional_id, plano, valor, metodo) values (p.id, p_plano, public._prof_preco(p_plano), 'manual')
   returning * into g;
@@ -2764,18 +2807,25 @@ $$;
 -- vaga nova ou com texto mudado: confere as palavras; termo grave oculta até a moderação liberar
 create or replace function public.trg_vaga_moderacao() returns trigger
 language plpgsql security definer set search_path = public as $$
+declare combinar_novo boolean := new.valor_combinar and (tg_op = 'INSERT' or not old.valor_combinar);
 begin
   if tg_op = 'INSERT' or public._texto_vaga(new) is distinct from public._texto_vaga(old) then
     new.alertas := public._alertas(public._texto_vaga(new));
     new.alertas_revisado := cardinality(new.alertas) = 0;
     if public._tem_grave(new.alertas) and new.moderacao = 'ok' then new.moderacao := 'analise';
-    elsif not public._tem_grave(new.alertas) and new.moderacao = 'analise' then new.moderacao := 'ok';  -- tirou a palavra grave
+    elsif not public._tem_grave(new.alertas) and new.moderacao = 'analise' and not new.valor_combinar then
+      new.moderacao := 'ok';  -- tirou a palavra grave
     end if;
   end if;
+  -- valor a combinar: a moderação confere antes de aparecer
+  if combinar_novo and new.moderacao = 'ok' then new.moderacao := 'analise'; end if;
+  -- voltou a ter valor fixo e não tem palavra grave: sai da análise
+  if tg_op = 'UPDATE' and old.valor_combinar and not new.valor_combinar and new.moderacao = 'analise'
+     and not public._tem_grave(new.alertas) then new.moderacao := 'ok'; end if;
   return new;
 end $$;
 drop trigger if exists vaga_moderacao on public.vagas;
-create trigger vaga_moderacao before insert or update of funcao, info, pagamento, extras
+create trigger vaga_moderacao before insert or update of funcao, info, pagamento, extras, valor_combinar
   on public.vagas for each row execute function public.trg_vaga_moderacao();
 
 create or replace function public.trg_prof_moderacao() returns trigger
@@ -2829,7 +2879,8 @@ language sql stable security definer set search_path = public as $$
   select jsonb_build_object('tipo', 'vaga', 'id', v.id, 'titulo', v.funcao, 'texto', public._texto_vaga(v),
     'alertas', v.alertas, 'graves', (select coalesce(array_agg(termo), '{}') from public.moderacao_termos where termo = any(v.alertas) and gravidade = 'grave'),
     'moderacao', v.moderacao, 'motivo', v.moderacao_motivo, 'revisado', v.alertas_revisado, 'situacao', v.status,
-    'detalhe', v.bairro || ' · R$ ' || replace(to_char(v.valor_diaria, 'FM999G990D00'), '.', ',') || ' · '
+    'valor_combinar', v.valor_combinar,
+    'detalhe', v.bairro || ' · ' || case when v.valor_combinar then 'valor a combinar' else 'R$ ' || replace(to_char(v.valor_diaria, 'FM999G990D00'), '.', ',') end || ' · '
       || (select string_agg(to_char(d, 'DD/MM'), ', ' order by d) from unnest(v.dias) d),
     'created_at', v.created_at, 'dono_tipo', 'contratante', 'dono_id', c.id, 'dono_nome', c.nome,
     'dono_whatsapp', c.whatsapp, 'dono_bloqueado', c.status = 'banida')
@@ -2979,14 +3030,14 @@ grant execute on all functions in schema public to authenticated, service_role;
 -- Vitrine de profissionais: leitura pública (sem login)
 grant execute on function public.servicos_lista(), public.listar_profissionais(text, text, float8, float8, text[]),
   public.perfil_profissional(text), public.registrar_contato_prof(uuid, text), public.convite_prof(text),
-  public.horarios_livres(text), public.enviar_fale_conosco(jsonb) to anon;
+  public.horarios_livres(text), public.enviar_fale_conosco(jsonb), public.campanhas() to anon;
 -- funções internas não ficam expostas a usuários logados
 revoke execute on function public._penalizar_trabalhador(uuid), public._penalizar_contratante(uuid),
   public._liberar(uuid, numeric), public._devolver(uuid), public._aplicar_avaliacao(uuid),
   public._decidir_ocorrencia(uuid, text, text, boolean),
   public._codigo_presenca(text, bigint), public._codigo_confere(text, timestamptz, text),
   public._efetivar_pagamento(uuid), public._efetivar_pagamento_prof(uuid), public._validar_cupom(text, text, uuid),
-  public._cupom_usos(uuid, uuid), public._reanalisar_conteudo(), public._mod_item_vaga(public.vagas),
+  public._cupom_usos(uuid, uuid), public._reanalisar_conteudo(), public._campanha_contratante(uuid), public._mod_item_vaga(public.vagas),
   public._mod_item_prof(public.profissionais), public._mod_item_trab(public.trabalhadores)
   from authenticated;
 

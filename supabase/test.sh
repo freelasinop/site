@@ -46,6 +46,8 @@ echo "== aplicando schema.sql (2ª vez, idempotência)"
 $PSQL -f /tmp/freelasinop-schema.sql 2>&1 | grep -v NOTICE || true
 # conferir que as duas aplicações não deram erro
 $PSQL -v ON_ERROR_STOP=1 -f /tmp/freelasinop-schema.sql >/dev/null 2>/tmp/freelasinop-err.txt || { cat /tmp/freelasinop-err.txt; exit 1; }
+# campanha de lançamento (contatos grátis) desligada nos testes gerais; testada à parte no fim
+$PSQL -c 'create or replace function public._campanha_vagas() returns int language sql immutable as $$ select 0 $$;' >/dev/null
 
 echo "== roteiro de testes"
 $PSQL <<'SQL' 2>&1 | tee /tmp/freelasinop-test.txt
@@ -624,9 +626,11 @@ select definir_tipo('profissional');
 select pg_temp.espera_erro($$select salvar_profissional('{"nome":"Carlos Souza","foto_path":"x/c.jpg","whatsapp":"66999112233","documento":"111.444.777-35","servicos":["cassino"],"lgpd":true}')$$, 'fora da lista');
 select pg_temp.espera_erro($$select salvar_profissional('{"nome":"Carlos Souza","foto_path":"x/c.jpg","whatsapp":"66999112233","documento":"111.444.777-35","servicos":["pedreiro","pintor","eletricista","encanador"],"lgpd":true}')$$, 'de 1 a 3');
 select pg_temp.espera_erro($$select salvar_profissional('{"nome":"Carlos Souza","foto_path":"x/c.jpg","whatsapp":"66999112233","documento":"111.444.777-00","servicos":["pedreiro"],"lgpd":true}')$$, 'CPF ou CNPJ inválido');
-select (x->>'fundador')::boolean and (x->>'pago_ate')::date = public.hoje() + 60 and x->>'slug' = 'carlos-pedreiro' as ok
+select (x->>'fundador')::boolean = (public.hoje() <= public._prof_promo_ate())
+  and (x->>'pago_ate')::date is not distinct from case when public.hoje() <= public._prof_promo_ate() then (public.hoje() + interval '3 months')::date end
+  and x->>'slug' = 'carlos-pedreiro' as ok
   from (select salvar_profissional('{"nome":"Carlos Souza","foto_path":"x/c.jpg","whatsapp":"(66) 99911-2233","documento":"111.444.777-35","servicos":["pedreiro","personal"],"descricao":"Reboco, contrapiso e muro.","toda_sinop":true,"lgpd":true}') x) s \gset
-\if :ok \echo 'ok anúncio criado: fundador com 60 dias grátis' \else \echo 'FALHOU salvar_profissional' \q \endif
+\if :ok \echo 'ok anúncio criado: lançamento com 3 meses grátis' \else \echo 'FALHOU salvar_profissional' \q \endif
 select meu_perfil()->>'tipo' = 'profissional' and meu_perfil()->'dados'->>'documento' is null as ok \gset
 \if :ok \echo 'ok perfil profissional sem expor documento' \else \echo 'FALHOU meu_perfil profissional' \q \endif
 select (publicar_horario('pedreiro', public.hoje() + 1, '13:00', '17:00', 40, 'Cliente desmarcou'))->>'status' = 'aberto' as ok \gset
@@ -695,7 +699,8 @@ select (responder_avaliacao_prof(:'av_falta', 'Nunca atendi esta pessoa.'))->>'r
 \if :ok \echo 'ok profissional responde publicamente' \else \echo 'FALHOU responder' \q \endif
 select denunciar_prof(:'P1', :'av_falta', 'Avaliação falsa', 'Não conheço');
 select enviar_documento_prof('personal', array['a5555555-5555-5555-5555-555555555555/cref.pdf']);
-select (criar_pagamento_prof('anual'))->>'id' as pagp1 \gset
+select pg_temp.espera_erro($$select criar_pagamento_prof('anual')$$, 'só o plano mensal');
+select (criar_pagamento_prof('mensal'))->>'id' as pagp1 \gset
 reset role;
 select set_config('request.jwt.claim.sub', :'AD', false) as _sc \gset
 set role authenticated;
@@ -703,8 +708,8 @@ select jsonb_array_length(admin_profissionais()->'denuncias') = 1 as ok \gset
 \if :ok \echo 'ok moderação vê denúncia' \else \echo 'FALHOU admin_profissionais' \q \endif
 select admin_decidir_denuncia((select (admin_profissionais()->'denuncias'->0->>'id')::uuid), true, 'Sem contato no app');
 select admin_decidir_documento((select (admin_profissionais()->'documentos'->0->>'id')::uuid), true, null);
-select ((confirmar_pagamento_prof(:'pagp1'))->>'pago_ate')::date = (public.hoje() + 60 + interval '1 year')::date as ok \gset
-\if :ok \echo 'ok anual soma 1 ano depois do período grátis' \else \echo 'FALHOU confirmar_pagamento_prof' \q \endif
+select ((confirmar_pagamento_prof(:'pagp1'))->>'pago_ate')::date = (public.hoje() + interval '3 months' + interval '1 month')::date as ok \gset
+\if :ok \echo 'ok mensal soma 1 mês depois do período grátis' \else \echo 'FALHOU confirmar_pagamento_prof' \q \endif
 reset role;
 select count(*) = 1 as ok from prof_avaliacoes where status = 'oculta' \gset
 \if :ok \echo 'ok denúncia procedente oculta a avaliação' \else \echo 'FALHOU ocultar' \q \endif
@@ -777,7 +782,7 @@ select (criar_pagamento_prof('mensal'))->>'id' as pagv \gset
 select (r->>'liberado')::boolean and (r->>'valor')::numeric = 0 as ok from aplicar_cupom_prof(:'pagv', 'vitrine100') r \gset
 \if :ok \echo 'ok cupom de 100% libera o anúncio sem cobrar' \else \echo 'FALHOU aplicar_cupom_prof' \q \endif
 reset role;
-select status = 'pago' and valor_original = 9.90 as ok from prof_pagamentos where id = :'pagv' \gset
+select status = 'pago' and valor_original = 5 as ok from prof_pagamentos where id = :'pagv' \gset
 \if :ok \echo 'ok pagamento registrado com valor original' \else \echo 'FALHOU registro cupom prof' \q \endif
 select pago_ate > :'antes'::date as ok from profissionais where id = :'P1' \gset
 \if :ok \echo 'ok período somado ao anúncio' \else \echo 'FALHOU período cupom' \q \endif
@@ -952,6 +957,51 @@ set role authenticated;
 select exists (select 1 from jsonb_array_elements(admin_usuarios()->'versoes') x where x->>'versao' = '1.6.0')
   and exists (select 1 from jsonb_array_elements(admin_usuarios()->'trabalhadores') x where x->>'id' = :'W1' and x->>'versao' = '1.6.0') as ok \gset
 \if :ok \echo 'ok moderação vê a versão de cada um' \else \echo 'FALHOU versão no admin' \q \endif
+reset role;
+
+\echo '-- valor a combinar e campanha de lançamento'
+update vagas set status = 'encerrada' where contratante_id in (:'C1', :'C2');
+select set_config('request.jwt.claim.sub', :'C1', false) as _sc \gset
+set role authenticated;
+select pg_temp.espera_erro($$select criar_vaga(jsonb_build_object('funcao','Mecânico','dias',jsonb_build_array(public.hoje()+4),'endereco','Rua X, 1','bairro','Centro','lat',-11.86,'lng',-55.50))$$, 'Valor a combinar');
+select r->>'id' as vcomb, r->>'moderacao' = 'analise' and (r->>'valor_combinar')::boolean and r->>'valor_diaria' is null as ok
+  from (select criar_vaga(jsonb_build_object('funcao','Arrumar meu carro','dias',jsonb_build_array(public.hoje()+4),'valor_combinar',true,
+  'endereco','Rua X, 1','bairro','Centro','lat',-11.86,'lng',-55.50)) r) x \gset
+\if :ok \echo 'ok vaga com valor a combinar vai para a moderação' \else \echo 'FALHOU valor a combinar' \q \endif
+reset role;
+select set_config('request.jwt.claim.sub', :'AD', false) as _sc \gset
+set role authenticated;
+select exists (select 1 from jsonb_array_elements(admin_moderacao()->'analise') x where x->>'id' = :'vcomb' and (x->>'valor_combinar')::boolean) as ok \gset
+\if :ok \echo 'ok moderação vê a vaga a combinar' \else \echo 'FALHOU admin a combinar' \q \endif
+select admin_moderar('vaga', :'vcomb', 'liberar') is not null as _x \gset
+reset role;
+select moderacao = 'ok' as ok from vagas where id = :'vcomb' \gset
+\if :ok \echo 'ok moderação libera a vaga a combinar' \else \echo 'FALHOU liberar a combinar' \q \endif
+update vagas set info = 'Trocar pastilha de freio' where id = :'vcomb';
+select moderacao = 'ok' as ok from vagas where id = :'vcomb' \gset
+\if :ok \echo 'ok vaga liberada continua no ar depois de editar o texto' \else \echo 'FALHOU a combinar editada' \q \endif
+-- campanha: os 50 primeiros que publicam vaga liberam contatos grátis por 30 dias
+create or replace function public._campanha_vagas() returns int language sql immutable as $$ select 50 $$;
+update contratantes set gratis_ate = null;
+select set_config('request.jwt.claim.sub', :'C2', false) as _sc \gset
+set role authenticated;
+select (r->>'gratis_ate')::date = public.hoje() + 30 as ok
+  from (select criar_vaga(jsonb_build_object('funcao','Ajudante','dias',jsonb_build_array(public.hoje()+4),'valor_diaria',120,
+  'endereco','Rua X, 1','bairro','Centro','lat',-11.86,'lng',-55.50)) r) x \gset
+\if :ok \echo 'ok contratante entra na campanha ao publicar vaga' \else \echo 'FALHOU campanha' \q \endif
+select preco_contato() = 0 as ok \gset
+\if :ok \echo 'ok contato grátis durante a campanha' \else \echo 'FALHOU preço campanha' \q \endif
+reset role;
+set role anon;
+select (campanhas()->>'contratantes_restantes')::int = 49 and (campanhas()->>'prof_preco')::numeric = 5 as ok \gset
+\if :ok \echo 'ok vagas restantes da campanha' \else \echo 'FALHOU campanhas()' \q \endif
+reset role;
+create or replace function public._campanha_vagas() returns int language sql immutable as $$ select 1 $$;
+select set_config('request.jwt.claim.sub', :'C1', false) as _sc \gset
+set role authenticated;
+select criar_vaga(jsonb_build_object('funcao','Servente','dias',jsonb_build_array(public.hoje()+4),'valor_diaria',120,
+  'endereco','Rua X, 1','bairro','Centro','lat',-11.86,'lng',-55.50))->>'gratis_ate' is null as ok \gset
+\if :ok \echo 'ok campanha acaba quando completa as vagas' \else \echo 'FALHOU limite da campanha' \q \endif
 reset role;
 
 \echo '-- anon não executa nada'
