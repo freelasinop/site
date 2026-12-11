@@ -309,6 +309,9 @@ begin
   if new.nascimento is null or new.nascimento > (public.hoje() - interval '18 years')::date then
     raise exception 'Cadastro permitido apenas para maiores de 18 anos.';
   end if;
+  if new.nascimento < (public.hoje() - interval '100 years')::date then
+    raise exception 'Confira a data de nascimento.';
+  end if;
   if length(btrim(coalesce(new.nome, ''))) < 3 or position(' ' in btrim(new.nome)) = 0 then
     raise exception 'Informe nome e sobrenome.';
   end if;
@@ -679,7 +682,6 @@ begin
   if not existe and not (coalesce((p->>'lgpd')::boolean, false) or coalesce((p->>'lgpd_aceite')::boolean, false) or nullif(p->>'lgpd_aceite_em', '') is not null) then
     raise exception 'É preciso aceitar os termos de uso e a política de privacidade.';
   end if;
-  if not existe and nullif(p->>'foto_path', '') is null then raise exception 'Envie uma foto do rosto.'; end if;
   begin
     insert into public.trabalhadores as t (id, nome, nascimento, foto_path, whatsapp, cpf, cep, rua, numero,
       complemento, bairro, cidade, apresentacao, lgpd_aceite_em)
@@ -2107,7 +2109,6 @@ begin
     raise exception 'É preciso aceitar os termos de uso e a política de privacidade.';
   end if;
   if length(btrim(coalesce(p->>'nome', ''))) < 3 then raise exception 'Informe seu nome.'; end if;
-  if nullif(p->>'foto_path', '') is null then raise exception 'Envie uma foto sua (ou o logo, se for empresa).'; end if;
   zap := public._digitos(p->>'whatsapp');
   if zap !~ '^[1-9][0-9]9[0-9]{8}$' then raise exception 'WhatsApp inválido: use DDD + 9 dígitos.'; end if;
   if existe and p->>'documento' = '__manter__' then
@@ -3275,6 +3276,42 @@ begin
     alerta_raio_km = least(greatest(coalesce(p_raio_km, 20), 1), 60),
     alerta_dias = (select array_agg(d) from unnest(coalesce(p_dias, '{}')) d where d >= public.hoje())
   where id = auth.uid();
+end $$;
+
+-- ---------------------------------------------------------------------
+-- Excluir a própria conta (LGPD). Pagamentos ficam arquivados (sem uso pessoal) para a contabilidade.
+-- ---------------------------------------------------------------------
+create table if not exists public.pagamentos_arquivo (
+  id uuid primary key default gen_random_uuid(),
+  usuario_id uuid,
+  origem text not null,
+  dados jsonb not null,
+  arquivado_em timestamptz not null default now()
+);
+alter table public.pagamentos_arquivo enable row level security;
+revoke all on public.pagamentos_arquivo from anon, authenticated;
+grant all on public.pagamentos_arquivo to service_role;
+
+create or replace function public.excluir_minha_conta(p_confirmacao text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare eu uuid := auth.uid();
+begin
+  if eu is null then raise exception 'Faça login para continuar.'; end if;
+  if upper(btrim(coalesce(p_confirmacao, ''))) <> 'EXCLUIR' then raise exception 'Digite EXCLUIR para confirmar.'; end if;
+  if public.is_admin() then raise exception 'A conta da moderação não pode ser excluída por aqui.'; end if;
+  -- diárias em andamento: precisa terminar ou desistir antes (o outro lado conta com isso)
+  if exists (select 1 from public.candidaturas ca join public.vagas v on v.id = ca.vaga_id
+             where (ca.trabalhador_id = eu or v.contratante_id = eu)
+               and ca.status in ('liberada','confirmada','falta','contestada','ocorrencia')
+               and (select max(d) from unnest(ca.dias) d) >= public.hoje() - 2) then
+    raise exception 'Você tem diária em andamento (contato liberado, confirmada ou em análise). Conclua ou desista dela antes de excluir a conta.';
+  end if;
+  insert into public.pagamentos_arquivo (usuario_id, origem, dados)
+    select eu, 'contratante', to_jsonb(p) from public.pagamentos p where p.contratante_id = eu and p.status = 'pago';
+  insert into public.pagamentos_arquivo (usuario_id, origem, dados)
+    select eu, 'profissional', to_jsonb(p) from public.prof_pagamentos p where p.profissional_id = eu and p.status = 'pago';
+  delete from auth.users where id = eu;
+  return jsonb_build_object('ok', true);
 end $$;
 
 -- ---------------------------------------------------------------------
