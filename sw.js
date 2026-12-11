@@ -1,9 +1,9 @@
 // Service worker: deixa o app abrir sem internet (check-in offline e código de presença).
 // Arquivos do site: rede primeiro, cópia guardada se estiver sem internet. Bibliotecas do CDN: cópia guardada
 // primeiro, atualizada em segundo plano. Banco (Supabase) e pagamentos nunca passam pelo cache.
-const VERSAO = 'fs-v5';
+const VERSAO = 'fs-v6';
 const BASE = ['/app.html', '/css/style.css', '/js/app.js', '/js/sb.js', '/js/ui.js', '/js/auth.js', '/js/config.js',
-  '/js/versao.js', '/js/trabalhador.js', '/js/contratante.js', '/js/admin.js', '/js/mapa.js', '/js/codigo.js', '/js/offline.js',
+  '/js/versao.js', '/js/notificacoes.js', '/js/trabalhador.js', '/js/contratante.js', '/js/admin.js', '/js/mapa.js', '/js/codigo.js', '/js/offline.js',
   '/img/logo-email.png'];
 
 self.addEventListener('install', e => {
@@ -63,3 +63,23 @@ async function cachePrimeiro(req) {
   const buscar = fetch(req).then(r => { if (r.ok) cache.put(req, r.clone()); return r; }).catch(() => null);
   return salvo || (await buscar) || Response.error();
 }
+
+// Notificações no celular (Web Push): mostra o aviso e, ao tocar, abre o app na tela certa.
+self.addEventListener('push', e => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch (er) { d = { titulo: 'freelaSinop', texto: e.data ? e.data.text() : '' }; }
+  e.waitUntil(self.registration.showNotification(d.titulo || 'freelaSinop', {
+    body: d.texto || '', icon: '/img/icone-192.png', badge: '/img/icone-192.png', tag: d.tag || undefined,
+    renotify: !!d.tag, data: { link: d.link || '/app.html' },
+  }));
+});
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  const alvo = new URL((e.notification.data && e.notification.data.link) || '/app.html', self.location.origin).href;
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(lista => {
+    for (const c of lista) {
+      if (new URL(c.url).pathname.startsWith('/app')) { c.navigate(alvo).catch(() => {}); return c.focus(); }
+    }
+    return self.clients.openWindow(alvo);
+  }));
+});
