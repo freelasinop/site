@@ -60,8 +60,9 @@ async function vagas(root, ctx) {
   let lista = S.sel.size ? (await rpc('vagas_disponiveis', {
     p_dias: [...S.sel], p_lat: S.pos?.lat ?? null, p_lng: S.pos?.lng ?? null, p_raio_km: usarRaio ? S.raio : null
   }) || []) : [];
-  if (S.ord === 'valor') lista.sort((a, b) => Number(b.valor_diaria) - Number(a.valor_diaria));
-  else lista.sort((a, b) => (a.dist_km ?? 9e9) - (b.dist_km ?? 9e9) || Number(b.valor_diaria) - Number(a.valor_diaria));
+  const val = v => Number(v.valor_diaria) || 0;  // valor a combinar vai para o fim
+  if (S.ord === 'valor') lista.sort((a, b) => val(b) - val(a));
+  else lista.sort((a, b) => (a.dist_km ?? 9e9) - (b.dist_km ?? 9e9) || val(b) - val(a));
 
   const filtroLocal = S.pos
     ? `<div class="chips" role="group" aria-label="Distância">${RAIOS.map(([r, t]) => `<button type="button" class="chip pick ${S.raio === r ? 'on' : ''}" data-raio="${r}" aria-pressed="${S.raio === r}">${t}</button>`).join('')}</div>`
@@ -124,7 +125,7 @@ function card(v, ui, ocup) {
       <span class="mut small">${ui.notaOuNova(v.contratante_nota, v.contratante_n, true)}${v.contratante_pf ? ' · Pessoa física' : ''}</span>
       ${v.contratante_plano ? '<span class="selo">Contratante Plano · contrata com frequência</span>' : ''}</div></div>
     ${v.sos ? `<span class="sos" title="Serviço imediato">SOS · serviço imediato, começa ${ui.esc(quandoComeca(v.proximo_inicio))}</span>` : ''}
-    <div class="ih"><h3>${ui.esc(v.funcao)}</h3><div class="price sm">${ui.brl(v.valor_diaria)}<small>/dia</small></div></div>
+    <div class="ih"><h3>${ui.esc(v.funcao)}</h3><div class="price sm">${v.valor_combinar ? 'A combinar' : `${ui.brl(v.valor_diaria)}<small>/dia</small>`}</div></div>
     <div class="mut">${v.dist_km != null ? `<b class="dist">${km(v.dist_km)}</b> · ` : ''}${ui.esc(v.bairro || '')} · ${ui.esc(ui.hora(v.hora_inicio))} às ${ui.esc(ui.hora(v.hora_fim))}</div>
     <div class="chips" role="group" aria-label="Dias que você quer">${vd.map(d => { const on = S.sel.has(d); return `<button type="button" class="chip pick ${on ? 'on' : ''}" data-vd="${ui.esc(v.id)}" data-d="${d}" aria-pressed="${on}">${ui.esc(ui.lbl(d))}</button>`; }).join('')}</div>
     <dl class="kv"><dt>Pagamento</dt><dd>${ui.esc(v.pagamento || 'A combinar')}</dd><dt>Vagas</dt><dd>${qtd} pessoa(s)${conf ? ` · ${conf} já fechada(s)` : ''}</dd></dl>
@@ -204,7 +205,7 @@ function item(a, ui, offline) {
   }
   if (offline && !pend) act = act.replace(/<button class="btn( ghost)?" type="button" data-act="(cancelar|confirmar|desistir|desistiralt|ciente|responder|avaliar)"[^>]*>[^<]*<\/button>/g, '');
   return `<div class="item"><div class="ih"><b>${ui.esc(v.funcao || 'Vaga')}</b><span class="tag t-${ui.esc(st)}">${ui.esc(ST[st] || st)}</span></div>
-    <div class="mut">${ui.esc(a.contratante_nome || '')} · ${ui.brl(v.valor_diaria)}/dia · ${ui.esc(ui.hora(v.hora_inicio))}–${ui.esc(ui.hora(v.hora_fim))}</div>
+    <div class="mut">${ui.esc(a.contratante_nome || '')} · ${ui.esc(ui.valorVaga(v))} · ${ui.esc(ui.hora(v.hora_inicio))}–${ui.esc(ui.hora(v.hora_fim))}</div>
     ${ui.daysChips(a.dias)}${act}</div>`;
 }
 

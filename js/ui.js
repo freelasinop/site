@@ -96,6 +96,13 @@ export const waLink = (numero, texto = '') => 'https://wa.me/55' + digits(numero
 // Nota com estrelas; quem ainda não foi avaliado aparece como "Sem avaliação" (e não 5 estrelas).
 export const notaOuNova = (nota, n, comContagem = false) => !Number(n) ? '<span class="sem-aval">Sem avaliação ainda</span>'
   : `${stars(nota)} ${(Number(nota) || 0).toFixed(1).replace('.', ',')}${comContagem ? ` · ${Number(n)} avaliação(ões)` : ''}`;
+// Valor da vaga: "R$ 150,00/dia" ou "A combinar"
+// Vitrine de profissionais: R$ 5/mês; quem cria o anúncio até 10/01/2027 ganha 3 meses grátis (igual ao banco).
+export const PRECO_PROF = 5;
+export const PROMO_PROF_ATE = '2027-01-10';
+export const promoProfAtiva = () => new Date(Date.now() - 4 * 3600e3).toISOString().slice(0, 10) <= PROMO_PROF_ATE;
+export const textoPrecoProf = () => 'R$ 5 por mês' + (promoProfAtiva() ? '. Cadastre-se até 10/01 e ganhe 3 meses grátis' : '');
+export const valorVaga = (v, sufixo = '/dia') => v && v.valor_combinar ? 'A combinar' : brl(v && v.valor_diaria) + sufixo;
 export const stars = n => { const r = Math.max(0, Math.min(5, Math.round(Number(n) || 0))); return '★'.repeat(r) + '☆'.repeat(5 - r); };
 const COLS = ['#FF7900', '#003F4B', '#1d7437', '#8a4baf', '#b7791f'];
 export const ini = n => String(n || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(p => p[0]).join('').toUpperCase();
@@ -179,15 +186,15 @@ function setOnClose(f) { onClose = f; }
 const R_CONTRATANTE = ['Não pagou a diária', 'Atrasou o pagamento', 'Serviço diferente do anunciado', 'Passou do horário combinado', 'Sem EPI ou condição insegura', 'Local diferente do anunciado', 'Falta de respeito'];
 const R_TRABALHADOR = ['Chegou atrasado', 'Saiu antes do horário', 'Baixa produtividade', 'Não seguiu orientação de segurança', 'Comportamento inadequado', 'Perfil não condiz com a experiência'];
 
-// Avaliação às cegas: abaixo de 5 estrelas o motivo é obrigatório. Resolve com os dados ou null (cancelou).
+// Avaliação anônima e às cegas: abaixo de 5 estrelas o motivo é obrigatório. Resolve com os dados ou null (cancelou).
 export function rateModal({ alvo = 'contratante', nome = '' } = {}) {
   return new Promise(resolve => {
     let n = 0; const sel = new Set(); const R = alvo === 'contratante' ? R_CONTRATANTE : R_TRABALHADOR; let done = false;
     const box = openModal(`<h3>Avaliar ${esc(nome)}</h3>
       <div class="stars">${[1, 2, 3, 4, 5].map(i => `<button type="button" data-s="${i}" aria-label="${i} estrela(s)">★</button>`).join('')}</div>
       <div id="rs" hidden><p class="mut">Menos de 5 estrelas: marque o que aconteceu (obrigatório).</p><div class="chips" style="margin-top:8px">${R.map(r => `<button type="button" class="chip pick" data-r="${esc(r)}">${esc(r)}</button>`).join('')}</div></div>
-      <label class="lbl">Comentário (opcional)<textarea id="rc" rows="2" maxlength="500"></textarea></label>
-      <p class="mut small">Avaliação às cegas: a outra parte só vê sua nota depois de avaliar também, ou após 7 dias.</p>
+      <label class="lbl">Comentário (opcional, só a moderação lê)<textarea id="rc" rows="2" maxlength="500"></textarea></label>
+      <p class="mut small">🔒 <b>Avaliação anônima:</b> a pessoa avaliada vê só a média das notas, nunca quem avaliou nem o comentário. A nota só passa a contar quando os dois avaliarem, ou depois de 7 dias.</p>
       <p class="err" id="re"></p>
       <div class="mact"><button class="btn ghost" data-close>Cancelar</button><button class="btn" id="rok">Enviar avaliação</button></div>`);
     setOnClose(() => { if (!done) { done = true; resolve(null); } });
@@ -241,7 +248,7 @@ export const SELOS = {
   destaque: ['🏆', 'Destaque freelaSinop', 'Nota 4,7 ou mais, 10+ avaliações e nenhum "não apareceu" em 6 meses'],
   pontual: ['⏰', 'Pontual', '90% ou mais dos clientes disseram que chegou no horário'],
   verificado: ['🪪', 'Identidade verificada', 'Documento conferido pela moderação'],
-  fundador: ['⭐', 'Fundador', 'Um dos 50 primeiros profissionais do freelaSinop'],
+  fundador: ['⭐', 'Fundador', 'Anunciou no lançamento do freelaSinop'],
   novo: ['🆕', 'Novo', 'Chegou ao freelaSinop nos últimos 30 dias'],
 };
 export const selosHtml = (lista = []) => (lista || []).filter(s => SELOS[s])

@@ -1,5 +1,5 @@
 // Telas de entrada: entrar, criar conta, esqueci a senha, nova senha e escolha do tipo de cadastro.
-import { esc, toast, busy, traduzErro } from './ui.js';
+import { esc, toast, busy, traduzErro, textoPrecoProf } from './ui.js';
 
 const hero = (t, s) => `<div class="hero"><h1>${t}</h1><p>${s}</p></div>`;
 const perfilDesejado = () => { try { return localStorage.getItem('fs-perfil') || ''; } catch (e) { return ''; } };
@@ -36,9 +36,9 @@ function entrar(root, sb, go, onLogin) {
 
 function criar(root, sb, go, onLogin) {
   const pf = perfilDesejado();
-  const sub = pf === 'profissional' ? 'Anuncie seus serviços por R$ 9,90 por mês (ou R$ 100 por ano). Os 50 primeiros ganham 60 dias grátis.'
-    : pf === 'contratante' ? 'Criar a conta é grátis. Você só paga ao liberar o contato de um trabalhador, ou assina o plano.'
-    : 'Criar a conta é grátis. Procurar diárias e encontrar profissionais não custa nada. Quem contrata diárias paga ao liberar um contato, e quem anuncia serviços paga R$ 9,90 por mês.';
+  const sub = pf === 'profissional' ? `Anuncie seus serviços por ${textoPrecoProf()}.`
+    : pf === 'contratante' ? 'Criar a conta é grátis. Você só paga ao liberar o contato de um trabalhador, ou assina o plano. As 50 primeiras empresas ou pessoas que publicarem vaga liberam contatos grátis por 30 dias.'
+    : 'Criar a conta é grátis. Procurar diárias e encontrar profissionais não custa nada. Quem contrata diárias paga ao liberar um contato, e quem anuncia serviços paga R$ 5 por mês.';
   root.innerHTML = `<div class="auth">${hero('Crie sua conta', sub)}
   <form class="form" id="fUp" novalidate>
     <h2>Criar conta</h2>
@@ -114,9 +114,15 @@ export function renderTipo(root, { rpc, onLogin }) {
   <p class="mut">Você pode trocar quando quiser pelo botão no topo da tela: quem faz freela também pode contratar ou anunciar.</p>
   <div class="choice">
     <button type="button" data-tipo="trabalhador" ${p === 'trabalhador' ? 'style="border-color:var(--acc)"' : ''}><b>Quero trabalhar</b><span class="mut">Encontre diárias em Sinop nos dias em que você está livre. Grátis.</span></button>
-    <button type="button" data-tipo="contratante" ${p === 'contratante' ? 'style="border-color:var(--acc)"' : ''}><b>Quero contratar</b><span class="mut">Empresa (CNPJ) ou pessoa física (CPF): publique vagas e libere o contato de quem quiser.</span></button>
-    <button type="button" data-tipo="profissional" ${p === 'profissional' ? 'style="border-color:var(--acc)"' : ''}><b>Quero anunciar meus serviços</b><span class="mut">Eletricista, diarista, personal, jardineiro… Apareça para quem procura em Sinop por R$ 9,90/mês. Os 50 primeiros ganham 60 dias grátis.</span></button>
+    <button type="button" data-tipo="contratante" ${p === 'contratante' ? 'style="border-color:var(--acc)"' : ''}><b>Quero contratar</b><span class="mut">Empresa (CNPJ) ou pessoa física (CPF): publique vagas e libere o contato de quem quiser.<span data-camp></span></span></button>
+    <button type="button" data-tipo="profissional" ${p === 'profissional' ? 'style="border-color:var(--acc)"' : ''}><b>Quero anunciar meus serviços</b><span class="mut">Eletricista, diarista, personal, jardineiro… Apareça para quem procura em Sinop por ${esc(textoPrecoProf())}.</span></button>
+    <a class="buscar-prof" href="/profissionais"><b>Quero encontrar um profissional</b><span class="mut">Eletricista, encanador, diarista, jardineiro e mais de 40 serviços em Sinop. Veja a nota e chame no WhatsApp. Grátis.</span></a>
   </div></div>`;
+  // campanha de lançamento: mostra enquanto houver vagas
+  rpc('campanhas').then(cp => {
+    const el = root.querySelector('[data-camp]');
+    if (el && cp && cp.contratantes_restantes > 0) el.innerHTML = ` <b style="color:var(--acc)">🎁 As 50 primeiras que publicarem vaga liberam contatos grátis por ${esc(String(cp.contratantes_dias))} dias. Restam ${esc(String(cp.contratantes_restantes))}.</b>`;
+  }).catch(() => {});
   root.querySelectorAll('[data-tipo]').forEach(b => b.addEventListener('click', () => busy(b, async () => {
     await rpc('definir_tipo', { p_tipo: b.dataset.tipo });
     try { localStorage.removeItem('fs-perfil'); } catch (e) {}

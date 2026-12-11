@@ -3,6 +3,7 @@ import { fotoUrl, upload } from './sb.js';
 import { seletorDeLocal, buscarEndereco, minhaPosicao, enderecoDoPonto } from './mapa.js';
 import { codigoPresenca, segundosParaTrocar, guardarSegredos, segredosGuardados } from './codigo.js';
 import { ehErroDeRede } from './offline.js';
+let campanhaAtiva = false; // campanha de lançamento: contatos grátis (50 primeiros que publicam vaga)
 
 export const abas = [['vagas', 'Minhas vagas'], ['nova', 'Nova vaga'], ['perfil', 'Cadastro e plano']];
 
@@ -55,7 +56,11 @@ async function vVagas(root, ctx) {
   const conf = vagas.reduce((s, v) => s + num(v.n_confirmados), 0);
   vagas.sort((a, b) => (ativa(b) - ativa(a)) || String(a.dias?.[0] || '').localeCompare(String(b.dias?.[0] || '')));
 
-  const bar = pl
+  const hojeIso = new Date(Date.now() - 4 * 3600e3).toISOString().slice(0, 10);
+  campanhaAtiva = !pl && !!c.gratis_ate && c.gratis_ate >= hojeIso;
+  const bar = campanhaAtiva
+    ? `<div class="pbar on"><div><b>🎁 Contatos grátis até ${u.esc(u.dm(c.gratis_ate))}</b><span>Você está entre as 50 primeiras empresas e pessoas que publicaram vaga no freelaSinop: libere quantos contatos quiser sem pagar até essa data.</span></div></div>`
+    : pl
     ? `<div class="pbar on"><div><b>Plano Mensal ativo</b><span>Vagas e contatos ilimitados${c.plano_ate ? (c.plano_renovar === false ? ' · vale até ' + u.esc(u.dm(c.plano_ate)) + ' (renovação cancelada)' : ' · renova em ' + u.esc(u.dm(c.plano_ate))) : ''}${num(c.desconto_prox) && c.plano_renovar !== false ? ` por ${u.brl(PLANO - num(c.desconto_prox))} (desconto de ${u.brl(c.desconto_prox)} por desistência)` : ''}</span></div><button class="btn ghost" data-act="go" data-h="#c/perfil">Gerenciar</button></div>`
     : `<div class="pbar"><div><b>Avulso · próximo contato ${u.brl(preco)}${preco === 10 ? ' (1º contato)' : ''}</b><span>O Plano Mensal (${u.brl(PLANO)}) tem contatos ilimitados e compensa a partir de 10 contatos por mês.</span></div><button class="btn" data-act="assinar">Assinar plano</button></div>`;
 
@@ -82,9 +87,9 @@ function stat(u, v, t) { return `<div class="stat"><b>${u.esc(v)}</b><span>${u.e
 
 function vagaItem(u, v) {
   const op = aberta === v.id, enc = !ativa(v);
-  const mod = enc ? '' : v.moderacao === 'analise' ? `<p class="note warn" style="margin-bottom:8px"><b>Em análise pela moderação.</b> A vaga não aparece para os trabalhadores até ser liberada (normalmente em até 24 h). Ela tem palavras que exigem conferência; se quiser, edite o texto.</p>`
+  const mod = enc ? '' : v.moderacao === 'analise' ? `<p class="note warn" style="margin-bottom:8px"><b>Em análise pela moderação.</b> A vaga não aparece para os trabalhadores até ser liberada (normalmente em até 24 h). ${v.valor_combinar ? 'Vagas com valor a combinar são conferidas antes de aparecer.' : 'Ela tem palavras que exigem conferência; se quiser, edite o texto.'}</p>`
     : v.moderacao === 'oculta' ? `<p class="note warn" style="margin-bottom:8px"><b>Vaga oculta pela moderação.</b>${v.moderacao_motivo ? ' Motivo: ' + u.esc(v.moderacao_motivo) + '.' : ''} Ela não aparece para os trabalhadores. Dúvidas: <a href="/fale-conosco">Fale conosco</a>.</p>` : '';
-  return `<div class="item">${mod}${v.sos && !mod ? `<span class="sos">SOS · serviço imediato</span>` : ''}<div class="ih"><b>${u.esc(v.funcao)}</b><span class="price sm">${u.brl(v.valor_diaria)}</span></div>
+  return `<div class="item">${mod}${v.sos && !mod ? `<span class="sos">SOS · serviço imediato</span>` : ''}<div class="ih"><b>${u.esc(v.funcao)}</b><span class="price sm">${u.esc(u.valorVaga(v, ''))}</span></div>
   <div class="mut">${u.esc(String(v.hora_inicio || '').slice(0, 5))}–${u.esc(String(v.hora_fim || '').slice(0, 5))} · ${u.esc(v.bairro)} · ${num(v.n_confirmados)}/${num(v.qtd)} confirmados${enc ? ' · encerrada' : ''}</div>
   ${u.daysChips(v.dias || [], new Set())}
   <div class="brow"><button class="btn ghost" data-act="toggle" data-id="${u.esc(v.id)}" aria-expanded="${op}">${op ? 'Fechar' : 'Candidatos'} (${num(v.n_candidatos)})${num(v.n_novos) && !op ? ` · ${num(v.n_novos)} novo` : ''}</button>
@@ -115,7 +120,7 @@ function candCard(u, ctx, a, preco) {
   if (c.tipo_doc === 'pf' && num(a.max_semana) > HAB_SEMANA_PF)
     act += `<p class="note warn">Mais de ${HAB_SEMANA_PF} diárias na mesma semana com a mesma pessoa física pode caracterizar empregado doméstico (LC 150/2015, art. 1º).</p>`;
   if (a.status === 'enviada')
-    act += `<div class="brow"><button class="btn" data-act="liberar" data-id="${id}">Liberar contato · ${preco ? u.brl(preco) : 'incluso no plano'}</button><button class="btn ghost" data-act="dispensar" data-id="${id}">Dispensar</button></div>`;
+    act += `<div class="brow"><button class="btn" data-act="liberar" data-id="${id}">Liberar contato · ${preco ? u.brl(preco) : campanhaAtiva ? 'grátis' : 'incluso no plano'}</button><button class="btn ghost" data-act="dispensar" data-id="${id}">Dispensar</button></div>`;
   const credTxt = isPlano(c) ? 'R$ 20 de desconto na próxima mensalidade' : 'o valor pago de volta como crédito';
   const oc = a.ocorrencia, ini = a.inicio ? new Date(a.inicio) : null, comecou = ini && ini <= new Date();
   const wTxt = waLink ? `WhatsApp: ${waLink}. ` : '';
@@ -259,7 +264,7 @@ async function avaliar(ctx, cand, nome) {
   const u = ctx.ui;
   const r = await u.rateModal({ alvo: 'trabalhador', nome });
   if (!r) return;
-  try { await ctx.rpc('avaliar', { p_cand: cand, p_estrelas: r.estrelas, p_motivos: r.motivos || [], p_comentario: r.comentario || '' }); u.toast('Avaliação enviada às cegas: aparece quando os dois avaliarem ou em 7 dias.'); }
+  try { await ctx.rpc('avaliar', { p_cand: cand, p_estrelas: r.estrelas, p_motivos: r.motivos || [], p_comentario: r.comentario || '' }); u.toast('Avaliação anônima enviada: conta na média quando os dois avaliarem ou em 7 dias.'); }
   catch (e) { u.toast(e.message); }
 }
 
@@ -366,6 +371,7 @@ function vNova(root, ctx, ed) {
   <datalist id="dl-funcoes">${FUNCOES.map(f => `<option value="${u.esc(f)}">`).join('')}</datalist>
   <fieldset style="border:0;padding:0;margin:0"><legend style="font-weight:600;margin-bottom:6px">Dias que precisa</legend><div class="days">${dias.map(d => `<button type="button" class="day${marc.has(d) ? ' on' : ''}" data-nday="${d}" aria-pressed="${marc.has(d)}"><small>${u.esc(u.wd(d))}</small><b>${u.esc(u.dm(d))}</b></button>`).join('')}</div></fieldset>
   <div class="row2"><label>Quantas pessoas<input name="qtd" type="number" min="1" value="1" inputmode="numeric"></label><label>Valor da diária (R$)<input name="valor" type="number" min="1" step="any" inputmode="decimal"></label></div>
+  <label class="ck"><input type="checkbox" name="combinar"> <span><b>Valor a combinar</b> – para serviços sem diária fixa (ex.: arrumar o carro, montar um móvel). A moderação confere antes da vaga aparecer.</span></label>
   <div class="row2"><label>Início<input name="hi" type="time" value="07:00"></label><label>Fim<input name="hf" type="time" value="17:00"></label></div>
   <label>Endereço do local<input name="endereco" placeholder="Rua, número ou quadra/lote"></label>
   <label>Bairro / loteamento<input name="bairro"></label>
@@ -382,7 +388,7 @@ function vNova(root, ctx, ed) {
   const f = root.querySelector('[data-f]');
   let lat = ed ? ed.lat : null, lng = ed ? ed.lng : null, mapaSel = null;
   if (ed) {
-    f.funcao.value = ed.funcao || ''; f.qtd.value = ed.qtd || 1; f.valor.value = ed.valor_diaria || '';
+    f.funcao.value = ed.funcao || ''; f.qtd.value = ed.qtd || 1; f.valor.value = ed.valor_diaria || ''; f.combinar.checked = !!ed.valor_combinar;
     f.hi.value = String(ed.hora_inicio || '07:00').slice(0, 5); f.hf.value = String(ed.hora_fim || '17:00').slice(0, 5);
     f.endereco.value = ed.endereco || ''; f.bairro.value = ed.bairro || ''; f.info.value = ed.info || '';
     if (ed.pagamento) { if (![...f.pagamento.options].some(o => o.value === ed.pagamento)) f.pagamento.add(new Option(ed.pagamento)); f.pagamento.value = ed.pagamento; }
@@ -395,6 +401,8 @@ function vNova(root, ctx, ed) {
     .then(x => { mapaSel = x; }).catch(er => { txt.textContent = er.message; });
   const sel = () => [...f.querySelectorAll('[data-nday].on')].map(b => b.dataset.nday).sort();
   const custo = () => {
+    f.valor.disabled = f.combinar.checked;
+    if (f.combinar.checked) { f.querySelector('[data-cost]').innerHTML = 'Valor a combinar: você acerta o preço direto com a pessoa. A vaga aparece depois que a moderação conferir (normalmente em até 24 h).'; return; }
     const q = num(f.qtd.value), v = num(f.valor.value), d = sel().length;
     const p = s => { const [h, m] = String(s || '0:0').split(':').map(Number); return h + m / 60; };
     let span = f.hi.value && f.hf.value ? p(f.hf.value) - p(f.hi.value) : 0; if (span <= 0 && f.hi.value && f.hf.value) span += 24;
@@ -440,7 +448,7 @@ function vNova(root, ctx, ed) {
     if (!f.funcao.value.trim()) E.push('Diga o que a pessoa vai fazer.');
     if (!dias.length) E.push('Escolha pelo menos um dia.');
     if (!(num(f.qtd.value) >= 1)) E.push('Quantidade mínima: 1 pessoa.');
-    if (!(num(f.valor.value) > 0)) E.push('Informe o valor da diária.');
+    if (!f.combinar.checked && !(num(f.valor.value) > 0)) E.push('Informe o valor da diária (ou marque "Valor a combinar").');
     if (!f.hi.value || !f.hf.value) E.push('Informe o horário.');
     if (!f.endereco.value.trim() || !f.bairro.value.trim()) E.push('Informe endereço e bairro.');
     if (lat == null || lng == null) E.push('Marque no mapa o local do serviço.');
@@ -449,7 +457,7 @@ function vNova(root, ctx, ed) {
     err.textContent = '';
     const btn = f.querySelector('button:not([type=button])'); btn.disabled = true;
     const dados = {
-      funcao: f.funcao.value.trim(), dias, valor_diaria: num(f.valor.value), hora_inicio: f.hi.value, hora_fim: f.hf.value,
+      funcao: f.funcao.value.trim(), dias, valor_combinar: f.combinar.checked, valor_diaria: f.combinar.checked ? null : num(f.valor.value), hora_inicio: f.hi.value, hora_fim: f.hf.value,
       endereco: f.endereco.value.trim(), bairro: f.bairro.value.trim(), lat, lng, qtd: num(f.qtd.value), pagamento: f.pagamento.value,
       extras: [...f.querySelectorAll('[name=extras]:checked')].map(i => i.value), info: f.info.value.trim() };
     try {
@@ -460,7 +468,8 @@ function vNova(root, ctx, ed) {
         return vVagas(root, ctx);
       }
       const nova = await ctx.rpc('criar_vaga', { p: dados });
-      u.toast(nova && nova.moderacao === 'analise' ? 'Vaga enviada para análise da moderação: ela aparece para os trabalhadores depois de liberada.' : 'Vaga publicada. Trabalhadores com esses dias livres já podem ver.');
+      const gratis = nova && nova.gratis_ate ? ` 🎁 Seus contatos são grátis até ${u.dm(nova.gratis_ate)}.` : '';
+      u.toast((nova && nova.moderacao === 'analise' ? 'Vaga enviada para análise da moderação: ela aparece para os trabalhadores depois de liberada.' : 'Vaga publicada. Trabalhadores com esses dias livres já podem ver.') + gratis);
       ctx.go('#c/vagas');
     } catch (er) { err.textContent = er.message; btn.disabled = false; }
   };

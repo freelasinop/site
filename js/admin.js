@@ -125,7 +125,7 @@ function itemConteudo(u, x) {
   const graves = new Set(x.graves || []);
   const tags = (x.alertas || []).map(t => `<span class="tag ${graves.has(t) ? 't-falta' : ''}">${u.esc(t)}</span>`).join(' ');
   const link = x.tipo === 'anuncio' && x.slug ? ` · <a href="/p/${encodeURIComponent(x.slug)}" target="_blank" rel="noopener">ver anúncio</a>` : '';
-  const sit = x.moderacao === 'analise' ? '<span class="tag t-falta">Oculto: aguardando análise</span>' : x.moderacao === 'oculta' ? '<span class="tag">Oculto pela moderação</span>' : '';
+  const sit = (x.valor_combinar ? '<span class="tag">Valor a combinar</span> ' : '') + (x.moderacao === 'analise' ? '<span class="tag t-falta">Oculto: aguardando análise</span>' : x.moderacao === 'oculta' ? '<span class="tag">Oculto pela moderação</span>' : '');
   const d = `data-tipo="${u.esc(x.tipo)}" data-id="${u.esc(x.id)}"`;
   const b = `data-dtipo="${u.esc(x.dono_tipo)}" data-did="${u.esc(x.dono_id)}" data-dnome="${u.esc(x.dono_nome)}"`;
   const bts = [];
@@ -154,7 +154,7 @@ async function vConteudo(root, ctx, topo) {
   root.innerHTML = topo + `
   <form class="copy" data-mbusca style="margin-bottom:8px"><input name="q" value="${u.esc(buscaConteudo)}" placeholder="Buscar palavra ou nome em vagas, anúncios e currículos" aria-label="Buscar conteúdo"><button class="btn">Buscar</button></form>
   ${achados ? `<h2>Resultado da busca "${u.esc(buscaConteudo)}" (${achados.length})</h2>${achados.length ? achados.map(x => itemConteudo(u, x)).join('') : '<p class="mut">Nada encontrado.</p>'}<button class="btn ghost" data-act="mlimpa">Limpar busca</button>` : ''}
-  ${sec('Ocultos automaticamente: aguardando análise', m.analise || [], 'Nada aguardando. Vagas e anúncios com palavra grave ficam ocultos aqui até você liberar.')}
+  ${sec('Ocultos automaticamente: aguardando análise', m.analise || [], 'Nada aguardando. Vagas e anúncios com palavra grave, e vagas com valor a combinar, ficam ocultos aqui até você liberar.')}
   ${sec('Para conferir (palavras de atenção)', m.atencao || [], 'Nada para conferir.')}
   ${sec('Ocultos pela moderação', m.ocultas || [], 'Nenhum.')}
   <h2>Contas bloqueadas${(m.bloqueados || []).length ? ` (${m.bloqueados.length})` : ''}</h2>

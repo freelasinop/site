@@ -1,4 +1,4 @@
-// freelaSinop – painel do profissional que anuncia serviços (R$ 9,90/mês ou R$ 100/ano; 50 primeiros: 60 dias grátis)
+// freelaSinop – painel do profissional que anuncia serviços (R$ 5/mês; cadastro até 10/01/2027: 3 meses grátis)
 import { fotoUrl, upload } from './sb.js';
 import { minhaPosicao } from './mapa.js';
 
@@ -86,7 +86,7 @@ function vAnuncio(root, ctx, a, sv) {
   const docId = docs.find(d => d.servico == null) || null;
 
   root.innerHTML = `${situacao(u, a)}
-  ${novo ? `<div class="note" style="margin-bottom:12px"><b>Anuncie seus serviços para quem procura em Sinop.</b> R$ 9,90 por mês (ou R$ 100 por ano). Clientes chamam você direto no WhatsApp e só quem chamou pelo app pode avaliar.${a.fundador_vagas_restantes > 0 ? `<br><b>Lançamento: os 50 primeiros ganham 60 dias grátis e o selo ⭐ Fundador. Restam ${a.fundador_vagas_restantes}.</b>` : ''}</div>` : `
+  ${novo ? `<div class="note" style="margin-bottom:12px"><b>Anuncie seus serviços para quem procura em Sinop.</b> R$ 5 por mês. Clientes chamam você direto no WhatsApp e só quem chamou pelo app pode avaliar.${a.promo_ate ? `<br><b>Lançamento: quem cria o anúncio até 10/01 ganha 3 meses grátis e o selo ⭐ Fundador.</b>` : ''}</div>` : `
   <div class="note" style="margin-bottom:12px">Seu link: <b>${u.esc(linkPublico(a.slug))}</b>
    <div class="brow" style="margin-top:8px"><button class="btn ghost" data-act="copiar" data-txt="${u.esc(linkPublico(a.slug))}">Copiar link</button>
    <a class="btn wa" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent('Veja meu trabalho e minhas avaliações no freelaSinop: ' + linkPublico(a.slug))}">Divulgar no WhatsApp</a></div></div>`}
@@ -230,7 +230,7 @@ function vAnuncio(root, ctx, a, sv) {
           lat, lng, preco_a_partir: f.preco.value ? Number(f.preco.value) : null, fotos: fotosPaths,
           fim_de_semana: f.fds.checked, urgencia: f.urg.checked, lgpd: novo ? f.lgpd.checked : undefined } });
         if (novo) {
-          u.toast(r.fundador ? 'Anúncio no ar! Você é Fundador: 60 dias grátis.' : 'Anúncio criado. Falta ativar a assinatura.');
+          u.toast(r.fundador ? 'Anúncio no ar! Você é Fundador: 3 meses grátis.' : 'Anúncio criado. Falta ativar a assinatura.');
           await ctx.refresh(); ctx.go(r.fundador ? '#p/avaliacoes' : '#p/assinatura');
         } else { u.toast('Anúncio salvo.'); ctx.refresh(); }
       } catch (er) { err.textContent = er.message; }
@@ -350,7 +350,7 @@ async function api(ctx, corpo) {
 }
 
 function vAssinatura(root, ctx, a, cartaoOk, chavePublica = '') {
-  const u = ctx.ui, pr = a.precos || { mensal: 9.9, anual: 100 };
+  const u = ctx.ui, pr = a.precos || { mensal: u.PRECO_PROF };
   const pago = a.pago_ate ? new Date(a.pago_ate + 'T12:00:00').toLocaleDateString('pt-BR') : null;
   const pags = (a.pagamentos || []).filter(g => g.status === 'pago');
   const cartaoAtivo = a.renovar && a.forma === 'cartao';
@@ -361,11 +361,10 @@ function vAssinatura(root, ctx, a, cartaoOk, chavePublica = '') {
   <form class="form" data-f>
     <fieldset><legend>Plano</legend><div class="plans">
       <label class="plan cur" data-pl="mensal"><span class="ck"><input type="radio" name="pl" value="mensal" checked> <b>Mensal</b></span><div class="price sm">${u.brl(pr.mensal)} <small>por mês</small></div><span class="mut small">Cancele quando quiser.</span></label>
-      <label class="plan" data-pl="anual"><span class="ck"><input type="radio" name="pl" value="anual"> <b>Anual</b></span><div class="price sm">${u.brl(pr.anual)} <small>por ano</small></div><span class="mut small">Economize ${u.brl(pr.mensal * 12 - pr.anual)} (quase 2 meses grátis).</span></label>
     </div></fieldset>
     <fieldset><legend>Forma de pagamento</legend>
-      <label class="ck"><input type="radio" name="fm" value="cartao" ${cartaoOk ? 'checked' : 'disabled'}> <span><b>Cartão de crédito</b>${cartaoOk ? '' : ' <span class="tag">em breve</span>'} – renova sozinho a cada mês ou ano. Não precisa ter conta no Mercado Pago: o cartão vai direto para ele, e o freelaSinop não vê o número.</span></label>
-      <label class="ck"><input type="radio" name="fm" value="pix" ${cartaoOk ? '' : 'checked'}> <span><b>PIX</b> – você paga o período (1 mês ou 1 ano) agora. Perto do vencimento, o painel avisa para pagar o próximo.</span></label>
+      <label class="ck"><input type="radio" name="fm" value="cartao" ${cartaoOk ? 'checked' : 'disabled'}> <span><b>Cartão de crédito</b>${cartaoOk ? '' : ' <span class="tag">em breve</span>'} – renova sozinho a cada mês. Não precisa ter conta no Mercado Pago: o cartão vai direto para ele, e o freelaSinop não vê o número.</span></label>
+      <label class="ck"><input type="radio" name="fm" value="pix" ${cartaoOk ? '' : 'checked'}> <span><b>PIX</b> – você paga 1 mês agora. Perto do vencimento, o painel avisa para pagar o próximo.</span></label>
     </fieldset>
     <p class="err" data-err></p>
     <button class="btn full">Continuar para o pagamento</button>
