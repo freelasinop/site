@@ -113,6 +113,16 @@ select count(*) = 0 as ok from vagas_disponiveis(array[public.hoje()+1], -12.5, 
 select (candidatar(:'vaga1', array[public.hoje()+1, public.hoje()+2]))->>'id' as cand1 \gset
 select count(*) = 0 as ok from vagas_disponiveis(array[public.hoje()+1]) \gset
 \if :ok \echo 'ok vaga some depois de candidatar' \else \echo 'FALHOU vaga ainda aparece' \q \endif
+select dispensar_vaga(:'vaga1');
+select vagas_dispensadas_qtd() = 1 as ok \gset
+\if :ok \echo 'ok não tenho interesse grava' \else \echo 'FALHOU dispensar_vaga' \q \endif
+select dispensar_vaga(:'vaga1', true);
+select vagas_dispensadas_qtd() = 0 as ok \gset
+\if :ok \echo 'ok desfazer não tenho interesse' \else \echo 'FALHOU desfazer dispensa' \q \endif
+select dispensar_vaga(:'vaga1');
+select recuperar_vagas_dispensadas() = 1 as ok \gset
+\if :ok \echo 'ok mostrar de novo as dispensadas' \else \echo 'FALHOU recuperar dispensadas' \q \endif
+select pg_temp.espera_erro($$select count(*) from vagas_dispensadas$$, 'permission denied');
 reset role;
 
 \echo '-- contratante: candidatos e liberação'

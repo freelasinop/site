@@ -745,6 +745,46 @@ $$;
 -- Lista de vagas abertas nos dias escolhidos. Com p_lat/p_lng informa a distância;
 -- com p_raio_km filtra pelo raio (vagas antigas sem localização continuam aparecendo).
 drop function if exists public.vagas_disponiveis(date[]);
+-- Vagas que o trabalhador marcou "Não tenho interesse": somem da lista dele (pode desfazer).
+create table if not exists public.vagas_dispensadas (
+  trabalhador_id uuid not null references public.trabalhadores(id) on delete cascade,
+  vaga_id uuid not null references public.vagas(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (trabalhador_id, vaga_id)
+);
+alter table public.vagas_dispensadas enable row level security;
+
+create or replace function public.dispensar_vaga(p_vaga uuid, p_desfazer boolean default false) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare t public.trabalhadores;
+begin
+  t := public._exigir_trabalhador();
+  if p_desfazer then
+    delete from public.vagas_dispensadas where trabalhador_id = t.id and vaga_id = p_vaga;
+  else
+    if not exists (select 1 from public.vagas where id = p_vaga) then raise exception 'Vaga não encontrada.'; end if;
+    insert into public.vagas_dispensadas (trabalhador_id, vaga_id) values (t.id, p_vaga) on conflict do nothing;
+  end if;
+  return jsonb_build_object('ok', true);
+end $$;
+
+-- volta a mostrar todas as vagas dispensadas
+create or replace function public.recuperar_vagas_dispensadas() returns int
+language plpgsql security definer set search_path = public as $$
+declare t public.trabalhadores; n int;
+begin
+  t := public._exigir_trabalhador();
+  delete from public.vagas_dispensadas where trabalhador_id = t.id;
+  get diagnostics n = row_count;
+  return n;
+end $$;
+
+create or replace function public.vagas_dispensadas_qtd() returns int
+language sql stable security definer set search_path = public as $$
+  select count(*)::int from public.vagas_dispensadas d join public.vagas v on v.id = d.vaga_id
+  where d.trabalhador_id = auth.uid() and v.status = 'aberta';
+$$;
+
 create or replace function public.vagas_disponiveis(p_dias date[], p_lat float8 default null,
   p_lng float8 default null, p_raio_km numeric default null) returns setof jsonb
 language plpgsql stable security definer set search_path = public as $$
@@ -763,6 +803,7 @@ begin
     from public.vagas v join public.contratantes c on c.id = v.contratante_id
     where v.status = 'aberta' and v.moderacao = 'ok' and c.status <> 'banida' and v.contratante_id <> t.id
       and not exists (select 1 from public.candidaturas x where x.vaga_id = v.id and x.trabalhador_id = t.id)
+      and not exists (select 1 from public.vagas_dispensadas x where x.vaga_id = v.id and x.trabalhador_id = t.id)
       and exists (select 1 from unnest(v.dias) d
                   where (d > public.hoje() or (d = public.hoje() and v.hora_inicio > public.agora_local()::time))
                     and d = any(coalesce(p_dias, '{}')) and not d = any(ocup))
