@@ -7,6 +7,9 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { psql, q1, lit, rpc, comoUsuario } from './db.mjs';
 import { brCode } from '../../api/pix.js';
+// cabeçalho de segurança (CSP) igual ao publicado no Vercel
+const CSP = (JSON.parse(fs.readFileSync(new URL('../../vercel.json', import.meta.url), 'utf8')).headers[0].headers
+  .find(h => h.key === 'Content-Security-Policy') || {}).value || '';
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
 export const RAIZ = path.resolve(AQUI, '../..');
@@ -162,7 +165,7 @@ async function rota(req, res) {
   }
   // ---------- rewrites do vercel.json ----------
   if (/^\/(p|avaliar)\/[^/]+$/.test(p)) {
-    res.writeHead(200, { 'Content-Type': TIPOS['.html'], 'Cache-Control': 'no-store' });
+    res.writeHead(200, { 'Content-Type': TIPOS['.html'], 'Cache-Control': 'no-store', 'Content-Security-Policy': CSP });
     return fs.createReadStream(path.join(RAIZ, 'profissionais.html')).pipe(res);
   }
 
@@ -176,7 +179,9 @@ async function rota(req, res) {
   if (!full.startsWith(RAIZ) || /\/(\.git|tests|supabase)\//.test(full + '/')) { res.writeHead(404); return res.end('não encontrado'); }
   if (!fs.existsSync(full) && fs.existsSync(full + '.html')) full += '.html';
   if (!fs.existsSync(full) || fs.statSync(full).isDirectory()) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('Página não encontrada'); }
-  res.writeHead(200, { 'Content-Type': TIPOS[path.extname(full)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
+  const cab = { 'Content-Type': TIPOS[path.extname(full)] || 'application/octet-stream', 'Cache-Control': 'no-store' };
+  if (full.endsWith('.html')) cab['Content-Security-Policy'] = CSP;  // mesmo cabeçalho do vercel.json
+  res.writeHead(200, cab);
   fs.createReadStream(full).pipe(res);
 }
 
