@@ -462,6 +462,8 @@ await cenario('Trabalhador: cadastro completo e validações', async () => {
   await tela(page, 'Trabalhador - meu cadastro');
   await page.fill('#tbai', 'Jardim Paraíso'); await limparToasts(page); await page.click('#tsave');
   check(await toast(page, 'Cadastro salvo'), 'edição do cadastro');
+  await page.waitForFunction(() => location.hash === '#t/vagas', null, { timeout: 8000 }).catch(() => {});
+  check((await page.evaluate(() => location.hash)) === '#t/vagas', 'depois de salvar o cadastro vai para as vagas');
   check((await val(`select bairro from trabalhadores where id = ${lit(U.W1.uid)}`)) === 'Jardim Paraíso', 'bairro alterado');
 
   // CPF repetido em outra conta
@@ -690,11 +692,13 @@ await cenario('Trabalhador: lista de vagas (raio, dias, ordenar) e candidatura',
   // não tenho interesse: some da lista e dá para desfazer / mostrar de novo
   const antes = await nVagas(page);
   await focarVaga(page, 'Faxina residencial');
-  await page.click('[data-nao]'); await semSpinner(page);
+  await page.click('[data-nao]');
+  await page.waitForSelector('[data-desfazer]', { timeout: 8000 }).catch(() => {});
   check(await nVagas(page) === antes - 1, '"Não tenho interesse" tira a vaga da lista');
   check((await val(`select count(*) from vagas_dispensadas where trabalhador_id = ${lit(U.W1.uid)}`)) === '1', 'fica gravado no banco');
   await tela(page, 'Trabalhador - depois de não tenho interesse');
-  await page.click('[data-desfazer]'); await semSpinner(page);
+  await page.click('[data-desfazer]');
+  await page.waitForFunction(n => (document.querySelector('#vcont')?.textContent || '').endsWith('de ' + n), antes, { timeout: 8000 }).catch(() => {});
   check(await nVagas(page) === antes, 'Desfazer volta a vaga');
   await focarVaga(page, 'Faxina residencial'); await page.click('[data-nao]'); await semSpinner(page);
   check(!(await todasVagas(page)).some(x => x.h3 === 'Faxina residencial'), 'vaga dispensada não aparece mais');
