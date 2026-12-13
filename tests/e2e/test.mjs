@@ -413,7 +413,7 @@ await cenario('Trabalhador: cadastro completo e validações', async () => {
   await semSpinner(page);
   await page.click('#tsave');
   const erros = await page.innerText('#terr');
-  for (const m of ['nome e sobrenome', 'maiores de 18', 'WhatsApp inválido', 'CPF inválido', 'endereço', 'entre 10 e 200', 'aceitar os termos'])
+  for (const m of ['nome e sobrenome', 'maiores de 18', 'WhatsApp inválido', 'CPF inválido', 'endereço', 'entre 3 e 200', 'aceitar os termos'])
     check(erros.includes(m), `validação: ${m}`, erros);
   check(await page.locator('#tn[aria-invalid=true]').count() === 1, 'campo inválido marcado (aria-invalid)');
   check(!/foto/i.test(erros), 'foto não é obrigatória no cadastro', erros);
@@ -428,12 +428,12 @@ await cenario('Trabalhador: cadastro completo e validações', async () => {
   check((await page.innerText('#terr')).includes('CPF inválido'), 'CPF inválido bloqueado');
   check((await page.inputValue('#tc')) === '123.456.789-00', 'máscara do CPF');
   await page.fill('#tc', cpf(1));
-  await page.fill('#tp', 'Sei fazer massa.'); await page.click('#tsave');
-  check((await page.innerText('#terr')).includes('entre 10 e 200'), 'apresentação curta (<10 palavras)');
+  await page.fill('#tp', 'Pedreiro.'); await page.click('#tsave');
+  check((await page.innerText('#terr')).includes('entre 3 e 200'), 'apresentação curta (<3 palavras)');
   await page.fill('#tp', Array(201).fill('palavra').join(' '));
   check(/201 de 200/.test(await page.innerText('#tpc')), 'contador de palavras', await page.innerText('#tpc'));
   await page.click('#tsave');
-  check((await page.innerText('#terr')).includes('entre 10 e 200'), 'apresentação longa (>200 palavras)');
+  check((await page.innerText('#terr')).includes('entre 3 e 200'), 'apresentação longa (>200 palavras)');
   await page.fill('#tp', APRES);
   await page.fill('#tw', '6633331111'); await page.click('#tsave');
   check((await page.innerText('#terr')).includes('WhatsApp inválido'), 'WhatsApp inválido');
