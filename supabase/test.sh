@@ -31,7 +31,7 @@ create function auth.uid() returns uuid language sql stable as
   $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
 grant usage on schema auth to anon, authenticated, service_role;
 create schema storage;
-create table storage.buckets (id text primary key, name text, public boolean);
+create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
 create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text, name text, owner uuid);
 alter table storage.objects enable row level security;
 create function storage.foldername(name text) returns text[] language sql immutable as
@@ -84,6 +84,10 @@ select count(*) = 1 as ok from trabalhadores \gset
 \if :ok \echo 'ok trabalhador vê a própria linha' \else \echo 'FALHOU RLS trabalhador' \q \endif
 reset role;
 
+select (select file_size_limit from storage.buckets where id = 'fotos') = 8388608
+   and not (select 'application/pdf' = any(allowed_mime_types) from storage.buckets where id = 'fotos')
+   and (select 'application/pdf' = any(allowed_mime_types) from storage.buckets where id = 'provas') as ok \gset
+\if :ok \echo 'ok limites de upload no servidor (8 MB, só imagem/PDF)' \else \echo 'FALHOU limites do storage' \q \endif
 \echo '-- contratante: cadastro e vaga'
 select set_config('request.jwt.claim.sub', :'C1', false) as _sc \gset
 set role authenticated;

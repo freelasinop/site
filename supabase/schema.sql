@@ -3381,6 +3381,13 @@ revoke execute on function public._penalizar_trabalhador(uuid), public._penaliza
 -- ---------------------------------------------------------------------
 insert into storage.buckets (id, name, public) values ('fotos', 'fotos', true) on conflict (id) do nothing;
 insert into storage.buckets (id, name, public) values ('provas', 'provas', false) on conflict (id) do nothing;
+-- limites no servidor: só imagem (e PDF nas provas), até 8 MB, mesmo que alguém burle a tela
+update storage.buckets set file_size_limit = 8388608,
+  allowed_mime_types = array['image/jpeg','image/png','image/webp','image/gif','image/heic','image/heif']
+  where id = 'fotos';
+update storage.buckets set file_size_limit = 8388608,
+  allowed_mime_types = array['image/jpeg','image/png','image/webp','image/gif','image/heic','image/heif','application/pdf']
+  where id = 'provas';
 
 drop policy if exists fotos_ler on storage.objects;
 create policy fotos_ler on storage.objects for select using (bucket_id = 'fotos');
