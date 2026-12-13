@@ -157,11 +157,42 @@ async function abrirCandidatos(page, funcao) {
 }
 const cand = (item, nome) => item.locator('.cand', { hasText: nome }).first();
 
+// lista de vagas do trabalhador: um cartão por vez
+const frente = page => page.locator('article.vcartao.frente');
+async function nVagas(page) {
+  const t = await page.locator('#vcont').innerText().catch(() => '');
+  const m = t.match(/de (\d+)/); return m ? Number(m[1]) : 0;
+}
+async function inicioDeck(page) { for (let i = 0; i < 30 && await page.locator('[data-ant]').count(); i++) await page.click('[data-ant]'); }
+// percorre todas as vagas e devolve [{h3, dist, val, txt}]
+async function todasVagas(page) {
+  await inicioDeck(page); const out = [];
+  for (let i = 0; i < 40; i++) {
+    const f = frente(page); if (!(await f.count())) break;
+    out.push({ h3: await f.locator('h3').innerText(), dist: await f.locator('.dist').innerText().catch(() => null), val: await f.locator('.val').innerText(), txt: await f.innerText() });
+    if (!(await page.locator('[data-prox]').count())) break;
+    await page.click('[data-prox]');
+  }
+  await inicioDeck(page); return out;
+}
+// põe na frente a vaga com essa função e devolve o cartão (ou null)
+async function focarVaga(page, funcao) {
+  await inicioDeck(page);
+  for (let i = 0; i < 40; i++) {
+    const f = frente(page); if (!(await f.count())) return null;
+    if ((await f.locator('h3').innerText()).includes(funcao)) return f;
+    if (!(await page.locator('[data-prox]').count())) return null;
+    await page.click('[data-prox]');
+  }
+  return null;
+}
+
 // candidata-se pela interface na lista de vagas
 async function quero(page, funcao, { voltar = false, recado = '' } = {}) {
   await irHash(page, '#t/vagas');
-  const card = page.locator('article.vcard', { has: page.locator('h3', { hasText: funcao }) }).first();
-  await card.locator('[data-quero]').click();
+  await semSpinner(page);
+  const card = await focarVaga(page, funcao);
+  await page.click('[data-sim]');
   await esperarModal(page, 'Quero a vaga');
   if (voltar) { await page.click('#modal [data-close]'); return card; }
   if (recado) await page.fill('#cmsg', recado);
@@ -590,7 +621,7 @@ await cenario('Trabalhador: lista de vagas (raio, dias, ordenar) e candidatura',
   await entrar(page, 'W1');
   check((await page.evaluate(() => location.hash)) === '#t/vagas', 'trabalhador entra em Vagas');
   await semSpinner(page);
-  const n = async () => page.locator('article.vcard').count();
+  const n = async () => nVagas(page);
   // raio padrão 10 km
   check(await page.locator('[data-raio="10"][aria-pressed=true]').count() === 1, 'raio padrão 10 km');
   const c10 = await n();
@@ -602,28 +633,30 @@ await cenario('Trabalhador: lista de vagas (raio, dias, ordenar) e candidatura',
   await page.click('[data-raio="0"]'); await semSpinner(page);
   const cT = await n();
   check(c5 === 4 && c10 === 5 && c20 === 6 && cT === 7, 'raio 5/10/20/Toda Sinop filtra por distância', { c5, c10, c20, cT });
-  const dist = await page.locator('article.vcard .dist').allInnerTexts();
+  const dist = (await todasVagas(page)).map(x => x.dist);
   check(dist.length === cT && dist.every(d => /^\d+( m|,\d km)$/.test(d)), 'distância mostrada em cada card', dist);
   // ordenar
   await page.selectOption('#ord', 'valor'); await semSpinner(page);
-  const precos = (await page.locator('article.vcard .price').allInnerTexts()).map(p => Number(p.replace(/[^\d,]/g, '').replace(',', '.')));
+  const precos = (await todasVagas(page)).map(x => Number(x.val.replace(/[^\d,]/g, '').replace(',', '.')) || 0);
   check(precos.every((p, i) => i === 0 || precos[i - 1] >= p), 'ordenar por maior diária', precos);
   await page.selectOption('#ord', 'perto'); await semSpinner(page);
-  const dkm = (await page.locator('article.vcard .dist').allInnerTexts()).map(d => d.endsWith(' m') ? Number(d.replace(' m', '')) / 1000 : Number(d.replace(' km', '').replace(',', '.')));
+  const dkm = (await todasVagas(page)).map(x => x.dist).map(d => d.endsWith(' m') ? Number(d.replace(' m', '')) / 1000 : Number(d.replace(' km', '').replace(',', '.')));
   check(dkm.every((p, i) => i === 0 || dkm[i - 1] <= p), 'ordenar por mais perto', dkm);
   // dias
   await page.click('#dLimpar'); await semSpinner(page);
   check(/Marque os dias em que você está livre/.test(await textoView(page)) && await n() === 0, 'Limpar dias esvazia a lista');
   await tela(page, 'Trabalhador - vagas sem dias');
   await page.click(`[data-day="${D(4)}"]`); await semSpinner(page);
-  const soD4 = await page.locator('article.vcard h3').allInnerTexts();
+  const soD4 = (await todasVagas(page)).map(x => x.h3);
   check(soD4.length === 2 && soD4.includes('Servente de obra') && soD4.includes('Faxina residencial'), 'filtro por um dia', soD4);
   await page.click(`[data-day="${D(4)}"]`); await page.click(`[data-day="${D(13)}"]`); await semSpinner(page);
   check(/Nenhuma vaga/.test(await textoView(page)), 'dia sem vagas mostra aviso');
   await page.click('#dTodos'); await semSpinner(page);
   check(await n() === 7, 'Todos os dias volta a lista completa');
   // card: logo, selo, dias
-  const card = page.locator('article.vcard', { has: page.locator('h3', { hasText: 'Servente de obra' }) });
+  const card = await focarVaga(page, 'Servente de obra');
+  await tela(page, 'Trabalhador - cartão da vaga');
+  check(await page.locator('[data-sim]', { hasText: 'Quero me candidatar' }).count() === 1 && await page.locator('[data-nao]', { hasText: 'Não tenho interesse' }).count() === 1, 'botões "Quero me candidatar" e "Não tenho interesse"');
   check(await card.locator('img.logo').count() === 1, 'logo do contratante no card');
   check(/Construtora Horizonte/.test(await card.innerText()) && /EPI fornecido/.test(await card.innerText()) && /Levar bota/.test(await card.innerText()), 'card com contratante, extras e informações');
   const chips = card.locator('[data-vd]');
@@ -631,10 +664,10 @@ await cenario('Trabalhador: lista de vagas (raio, dias, ordenar) e candidatura',
   // sem dia marcado no card
   await chips.nth(0).click(); await chips.nth(1).click();
   await limparToasts(page);
-  await card.locator('[data-quero]').click();
+  await page.click('[data-sim]');
   check(await toast(page, 'Marque pelo menos um dia'), 'exige dia marcado no card');
   await chips.nth(0).click();
-  await card.locator('[data-quero]').click();
+  await page.click('[data-sim]');
   await esperarModal(page, 'Quero a vaga de Servente de obra');
   const txtModal = await page.innerText('#modal .box');
   check(/1 dia\(s\)/.test(txtModal) && /12 h/.test(txtModal), 'confirmação mostra dias e regra das 12 h', txtModal);
@@ -642,18 +675,33 @@ await cenario('Trabalhador: lista de vagas (raio, dias, ordenar) e candidatura',
   await page.click('#modal [data-close]');
   check(await modalFechado(page), 'Voltar fecha sem candidatar');
   check(!(await val(`select count(*) from candidaturas where trabalhador_id = ${lit(U.W1.uid)}`) > 0), 'nada gravado ao voltar');
-  await card.locator('[data-quero]').click();
+  await page.click('[data-sim]');
   await esperarModal(page, 'Quero a vaga');
   await page.fill('#cmsg', 'Me chama no 66 99999-1234');
   await limparToasts(page); await page.click('#cfok');
   check(await toast(page, 'Tire do recado telefone'), 'recado com telefone é recusado');
-  await card.locator('[data-quero]').click();
+  await page.click('[data-sim]');
   await esperarModal(page, 'Quero a vaga');
   await page.fill('#cmsg', 'Trabalhei 3 anos como servente, sei fazer massa e sou pontual.');
   await limparToasts(page); await page.click('#cfok');
   check(await toast(page, 'Candidatura enviada'), 'candidatura enviada');
   await semSpinner(page);
-  check(!(await page.locator('article.vcard h3', { hasText: 'Servente de obra' }).count()), 'vaga some da lista depois de candidatar');
+  check(!(await todasVagas(page)).some(x => x.h3 === 'Servente de obra'), 'vaga some da lista depois de candidatar');
+  // não tenho interesse: some da lista e dá para desfazer / mostrar de novo
+  const antes = await nVagas(page);
+  await focarVaga(page, 'Faxina residencial');
+  await page.click('[data-nao]'); await semSpinner(page);
+  check(await nVagas(page) === antes - 1, '"Não tenho interesse" tira a vaga da lista');
+  check((await val(`select count(*) from vagas_dispensadas where trabalhador_id = ${lit(U.W1.uid)}`)) === '1', 'fica gravado no banco');
+  await tela(page, 'Trabalhador - depois de não tenho interesse');
+  await page.click('[data-desfazer]'); await semSpinner(page);
+  check(await nVagas(page) === antes, 'Desfazer volta a vaga');
+  await focarVaga(page, 'Faxina residencial'); await page.click('[data-nao]'); await semSpinner(page);
+  check(!(await todasVagas(page)).some(x => x.h3 === 'Faxina residencial'), 'vaga dispensada não aparece mais');
+  await irHash(page, '#t/minhas'); await irHash(page, '#t/vagas'); await semSpinner(page);
+  check(await nVagas(page) === antes - 1, 'continua escondida ao voltar para Vagas');
+  await sql(`delete from vagas_dispensadas`);
+  await irHash(page, '#t/minhas'); await irHash(page, '#t/vagas'); await semSpinner(page);
   const c = await q1(`select to_jsonb(c) from candidaturas c where trabalhador_id = ${lit(U.W1.uid)}`);
   check(c && c.dias.length === 1 && c.dias[0] === D(3) && c.status === 'enviada', 'candidatura com o dia escolhido', c);
   // minhas diárias / cancelar
@@ -678,8 +726,8 @@ await cenario('Trabalhador sem localização (permissão negada)', async () => {
   check(/Mostrando todas as vagas de Sinop/.test(t), 'sem localização mostra todas', t.slice(0, 200));
   check(/Localização bloqueada/.test(t), 'explica que a localização está bloqueada');
   check(await page.locator('[data-raio]').count() === 0, 'sem chips de raio');
-  check(await page.locator('article.vcard').count() === 7, 'lista de toda Sinop', await page.locator('article.vcard').count());
-  check(await page.locator('article.vcard .dist').count() === 0, 'sem distância nos cards');
+  check(await nVagas(page) === 7, 'lista de toda Sinop', await nVagas(page));
+  check((await todasVagas(page)).every(x => !x.dist), 'sem distância nos cards');
   await tela(page, 'Trabalhador - vagas sem localização');
   await limparToasts(page);
   await page.click('#geo');
@@ -1204,7 +1252,8 @@ await cenario('Plano mensal: assinar com PIX, contato incluso, desconto de R$ 20
   // selo no card do trabalhador
   await irHash(w, '#t/vagas');
   await w.click('[data-raio="0"]'); await semSpinner(w);
-  check(/Contratante Plano/.test(await w.locator('article.vcard', { hasText: 'Sexta vaga do plano' }).innerText()), 'selo "Contratante Plano" no card');
+  await semSpinner(w);
+  check(/Contratante Plano/.test(await (await focarVaga(w, 'Sexta vaga do plano')).innerText()), 'selo "Contratante Plano" no card');
   await quero(w, 'Sexta vaga do plano');
   const it = await abrirCandidatos(page, 'Sexta vaga do plano');
   const bt = cand(it, 'João').locator('[data-act=liberar]');
@@ -1358,10 +1407,12 @@ await cenario('Vaga para hoje e SOS, código de presença, check-in sem internet
   check(/SOS · serviço imediato/.test(await itC.innerText()), 'contratante vê a etiqueta SOS');
   await tela(page, 'Contratante - vaga SOS');
   await irHash(w1, '#t/vagas'); await w1.click('[data-raio="0"]'); await semSpinner(w1);
-  const card = w1.locator('article.vcard', { has: w1.locator('h3', { hasText: 'Vaga SOS hoje' }) });
+  const card = await focarVaga(w1, 'Vaga SOS hoje');
   const ct = await card.innerText();
-  check(new RegExp(`SOS · serviço imediato, começa (hoje|amanhã) às ${ini.h}`).test(ct), 'trabalhador vê SOS com o horário', ct.slice(0, 200));
-  check(!/SOS/.test(await w1.locator('article.vcard', { has: w1.locator('h3', { hasText: 'Carga e descarga' }) }).innerText().catch(() => '')), 'vaga de outro dia não é SOS');
+  check(new RegExp(`SOS · começa (hoje|amanhã) às ${ini.h}`).test(ct), 'trabalhador vê SOS com o horário', ct.slice(0, 200));
+  const cd = await focarVaga(w1, 'Carga e descarga');
+  check(!/SOS/.test(cd ? await cd.innerText() : ''), 'vaga de outro dia não é SOS');
+  await focarVaga(w1, 'Vaga SOS hoje');
   await tela(w1, 'Trabalhador - vaga SOS');
   await quero(w1, 'Vaga SOS hoje');
   await quero(w2, 'Vaga SOS hoje');
@@ -1509,7 +1560,7 @@ await cenario('Troca de perfil: trabalhar e contratar na mesma conta', async () 
   await semSpinner(page);
   check((await page.evaluate(() => location.hash)) === '#t/vagas', 'cadastro de trabalhador mantido (vai direto para Vagas)');
   await page.click('[data-raio="0"]'); await semSpinner(page);
-  check(!(await page.locator('article.vcard h3', { hasText: 'Ajudante de mudança' }).count()), 'não vê a própria vaga');
+  check(!(await todasVagas(page)).some(x => x.h3 === 'Ajudante de mudança'), 'não vê a própria vaga');
   const r = await dbRpc(U.W1.uid, 'candidatar', { p_vaga: await vagaId('W1', 'Ajudante de mudança'), p_dias: [D(9)] });
   check(r.error && /própria vaga/.test(r.error.message), 'não pode se candidatar à própria vaga (banco)');
   await aba(page, 'Meu cadastro');
@@ -1836,8 +1887,8 @@ await cenario('Lançamento: buscar profissional na 1ª tela, valor a combinar e 
   await sql(`update vagas set moderacao = 'ok' where id = ${lit(vid)}`);
   const { page: w } = await novaPagina('W1-combinar');
   await entrar(w, 'W1'); await irHash(w, '#t/vagas'); await semSpinner(w);
-  const card = w.locator('article.vcard', { has: w.locator('h3', { hasText: 'Arrumar meu carro' }) }).first();
-  check(/A combinar/.test(await card.innerText().catch(() => '')), 'trabalhador vê "A combinar" depois de liberada');
+  const card = await focarVaga(w, 'Arrumar meu carro');
+  check(/A combinar/.test(card ? await card.innerText() : ''), 'trabalhador vê "A combinar" depois de liberada');
   await sql(`update vagas set status = 'encerrada' where id = ${lit(vid)}`);
   await sql(`update contratantes set gratis_ate = null`);
   await sql(`create or replace function public._campanha_vagas() returns int language sql immutable as $$ select 0 $$`);
@@ -2045,7 +2096,7 @@ await cenario('Celular (390×844): telas principais sem estourar a largura', asy
   // modais no celular
   await entrar(page, 'W1');
   await irHash(page, '#t/vagas'); await page.click('[data-raio="0"]'); await semSpinner(page);
-  const q = page.locator('[data-quero]').first();
+  const q = page.locator('[data-sim]').first();
   if (await q.count()) { await q.click(); await esperarModal(page, 'Quero a vaga').catch(() => {}); await tela(page, 'Celular - modal candidatura'); await page.keyboard.press('Escape'); }
   await entrar(page, 'C2');
   const it = await abrirCandidatos(page, 'Limpeza pós-obra');
