@@ -78,6 +78,7 @@ select (definir_tipo('trabalhador'))->>'tipo' = 'trabalhador' as ok \gset
 select pg_temp.espera_erro($$select salvar_trabalhador('{"nome":"João Pereira","nascimento":"1999-03-12","foto_path":"x/f.jpg","whatsapp":"(66) 99999-1111","cpf":"123.456.789-00","rua":"Rua A","numero":"1","bairro":"Centro","cidade":"Sinop-MT","apresentacao":"Servente de obra há 3 anos.","lgpd":true}')$$, 'CPF inválido');
 select pg_temp.espera_erro($$select salvar_trabalhador('{"nome":"João Pereira","nascimento":"2015-03-12","foto_path":"x/f.jpg","whatsapp":"(66) 99999-1111","cpf":"529.982.247-25","rua":"Rua A","numero":"1","bairro":"Centro","cidade":"Sinop-MT","apresentacao":"Servente de obra há 3 anos.","lgpd":true}')$$, 'maiores de 18');
 select pg_temp.espera_erro($$select salvar_trabalhador('{"nome":"João Pereira","nascimento":"1999-03-12","foto_path":"x/f.jpg","whatsapp":"(66) 99999-1111","cpf":"529.982.247-25","rua":"Rua A","numero":"1","bairro":"Centro","cidade":"Sinop-MT","apresentacao":"Servente de obra há 3 anos.","lgpd":false}')$$, 'aceitar os termos');
+select pg_temp.espera_erro($$select salvar_trabalhador('{"nome":"João Pereira","nascimento":"1999-03-12","foto_path":"x/f.jpg","whatsapp":"(66) 99999-1111","cpf":"529.982.247-25","rua":"Rua A","numero":"1","bairro":"Centro","cidade":"Sinop-MT","apresentacao":"Pedreiro experiente","lgpd":true}')$$, 'entre 3 e 200');
 select (salvar_trabalhador('{"nome":"João Pereira","nascimento":"1999-03-12","foto_path":"x/f.jpg","whatsapp":"(66) 99999-1111","cpf":"529.982.247-25","rua":"Rua A","numero":"1","bairro":"Jardim Botânico","cidade":"Sinop-MT","apresentacao":"Servente de obra há 3 anos, sei fazer massa e carregar laje.","lgpd":true}'))->>'cpf' = '52998224725' as ok \gset
 \if :ok \echo 'ok cadastro trabalhador' \else \echo 'FALHOU cadastro trabalhador' \q \endif
 select count(*) = 1 as ok from trabalhadores \gset
@@ -325,7 +326,7 @@ reset role;
 select set_config('request.jwt.claim.sub', :'W2', false) as _sc \gset
 set role authenticated;
 select definir_tipo('trabalhador');
-select salvar_trabalhador('{"nome":"Maria Souza","nascimento":"1990-01-01","foto_path":"y/f.jpg","whatsapp":"66999992222","cpf":"935.411.347-80","rua":"Rua B","numero":"2","bairro":"Centro","cidade":"Sinop-MT","apresentacao":"Limpeza pós-obra.","lgpd":true}');
+select salvar_trabalhador('{"nome":"Maria Souza","nascimento":"1990-01-01","foto_path":"y/f.jpg","whatsapp":"66999992222","cpf":"935.411.347-80","rua":"Rua B","numero":"2","bairro":"Centro","cidade":"Sinop-MT","apresentacao":"Faço limpeza pós-obra.","lgpd":true}');
 select count(*) = 1 as ok from trabalhadores \gset
 \if :ok \echo 'ok W2 vê só a própria linha' \else \echo 'FALHOU RLS W2' \q \endif
 select (candidatar(:'vaga1', array[public.hoje()+1]))->>'id' as cand4 \gset
@@ -375,7 +376,7 @@ insert into auth.users values ('55555555-5555-5555-5555-555555555555','w3@t.com'
 select set_config('request.jwt.claim.sub', '55555555-5555-5555-5555-555555555555', false) as _sc \gset
 set role authenticated;
 select definir_tipo('trabalhador');
-select (salvar_trabalhador('{"nome":"Rafa Lima","nascimento":"1985-05-05","foto_path":"z/f.jpg","whatsapp":"66999993333","cpf":"39053344705","cep":"78550000","rua":"Rua E","numero":"5","bairro":"Centro","cidade":"Sinop-MT","apresentacao":"Pedreiro.","lgpd_aceite":true,"lgpd_aceite_em":null,"extra_desconhecida":1}'))->>'lgpd_aceite_em' is not null as ok \gset
+select (salvar_trabalhador('{"nome":"Rafa Lima","nascimento":"1985-05-05","foto_path":"z/f.jpg","whatsapp":"66999993333","cpf":"39053344705","cep":"78550000","rua":"Rua E","numero":"5","bairro":"Centro","cidade":"Sinop-MT","apresentacao":"Pedreiro com experiência.","lgpd_aceite":true,"lgpd_aceite_em":null,"extra_desconhecida":1}'))->>'lgpd_aceite_em' is not null as ok \gset
 \if :ok \echo 'ok lgpd_aceite' \else \echo 'FALHOU lgpd_aceite' \endif
 select (candidatar(:'vaga1', array[public.hoje()+2]))->>'id' as cand5 \gset
 reset role;

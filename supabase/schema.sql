@@ -316,7 +316,7 @@ begin
     raise exception 'Informe nome e sobrenome.';
   end if;
   n := public.contar_palavras(new.apresentacao);
-  if n < 1 or n > 200 then raise exception 'A apresentação deve ter entre 1 e 200 palavras (agora: %).', n; end if;
+  if n < 3 or n > 200 then raise exception 'A apresentação deve ter entre 3 e 200 palavras (agora: %).', n; end if;
   if (tg_op = 'INSERT' or new.apresentacao is distinct from old.apresentacao) and public._tem_contato(new.apresentacao) then
     raise exception 'Tire da apresentação telefone, WhatsApp, e-mail, redes sociais e links. Quem contrata recebe seu WhatsApp quando liberar o contato.';
   end if;
