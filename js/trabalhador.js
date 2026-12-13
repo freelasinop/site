@@ -11,7 +11,7 @@ const ORD = { liberada: 0, ocorrencia: 1, confirmada: 2, sem_resposta: 3, enviad
 const RAIOS = [[5, '5 km'], [10, '10 km'], [20, '20 km'], [0, 'Toda Sinop']];
 
 // estado que sobrevive entre trocas de aba
-const S = { sel: null, raio: 10, pos: null, posErr: '', ord: 'perto', posTentou: false };
+const S = { sel: null, raio: 10, pos: null, posErr: '', ord: 'perto', posTentou: false, atual: null, ultimaDispensada: null };
 
 export async function render(rota, root, ctx) {
   if (rota === 'minhas') return minhas(root, ctx);
@@ -66,6 +66,9 @@ async function vagas(root, ctx) {
   const val = v => Number(v.valor_diaria) || 0;  // valor a combinar vai para o fim
   if (S.ord === 'valor') lista.sort((a, b) => val(b) - val(a));
   else lista.sort((a, b) => (a.dist_km ?? 9e9) - (b.dist_km ?? 9e9) || val(b) - val(a));
+  const nDisp = S.sel.size ? Number(await rpc('vagas_dispensadas_qtd').catch(() => 0)) || 0 : 0;
+  // uma vaga por vez, como um baralho: guarda em qual a pessoa está
+  let pos = Math.max(0, lista.findIndex(v => v.id === S.atual));
 
   const filtroLocal = S.pos
     ? `<div class="chips" role="group" aria-label="Distância">${RAIOS.map(([r, t]) => `<button type="button" class="chip pick ${S.raio === r ? 'on' : ''}" data-raio="${r}" aria-pressed="${S.raio === r}">${t}</button>`).join('')}</div>`
@@ -79,12 +82,14 @@ async function vagas(root, ctx) {
   let corpo;
   if (!S.sel.size) corpo = ui.empty('<b>Marque os dias em que você está livre</b><span>As vagas desses dias aparecem aqui.</span>');
   else if (!lista.length) corpo = ui.empty(`<b>Nenhuma vaga ${usarRaio ? `num raio de ${S.raio} km` : 'nesses dias'}</b><span>${usarRaio ? 'Aumente a distância ou marque outros dias.' : 'Marque outros dias.'} Novas vagas entram todo dia.</span>${ctx.perfil?.tem_contratante ? '<span>As vagas que você publicou no modo Contratar não aparecem aqui: ninguém pode se candidatar à própria vaga.</span>' : ''}`);
-  else corpo = `<div class="lhead"><span class="mut">${lista.length} vaga(s)</span><label class="mut small">Ordenar <select id="ord"><option value="perto"${S.ord === 'perto' ? ' selected' : ''}>Mais perto</option><option value="valor"${S.ord === 'valor' ? ' selected' : ''}>Maior diária</option></select></label></div>
+  else corpo = `<div class="lhead"><span class="mut" id="vcont"></span><label class="mut small">Ordenar <select id="ord"><option value="perto"${S.ord === 'perto' ? ' selected' : ''}>Mais perto</option><option value="valor"${S.ord === 'valor' ? ' selected' : ''}>Maior diária</option></select></label></div>
     ${ctx.perfil?.tem_contratante ? '<p class="mut small" style="margin:0 0 8px">As vagas que você publicou no modo Contratar não aparecem aqui: ninguém pode se candidatar à própria vaga.</p>' : ''}
-    <p class="note" style="margin-bottom:10px">Veja todas e escolha com calma. Só se candidate se puder ir: quando o contratante liberar seu contato, você tem 12 h para confirmar.</p>
-    <div class="grade">${lista.map(v => card(v, ui, ocup)).join('')}</div>`;
+    <div id="deck"></div>`;
+  const rodapeDisp = nDisp ? `<p class="mut small center" style="margin-top:14px">Você marcou ${nDisp} vaga(s) como "não tenho interesse". <button type="button" class="linkbtn" id="recDisp">Mostrar de novo</button></p>` : '';
+  if (S.sel.size && !lista.length && nDisp) corpo += rodapeDisp;
 
   root.innerHTML = `<h2>Vagas perto de você</h2>${filtroLocal}<h3 class="sub">Quais dias você pode trabalhar?</h3>${diasHtml}${corpo}`;
+  const deck = root.querySelector('#deck');
 
   const again = () => vagas(root, ctx).catch(e => ui.toast(e.message));
   root.querySelectorAll('[data-day]').forEach(b => b.addEventListener('click', () => { const d = b.dataset.day; S.sel.has(d) ? S.sel.delete(d) : S.sel.add(d); again(); }));
@@ -93,12 +98,13 @@ async function vagas(root, ctx) {
   root.querySelectorAll('[data-raio]').forEach(b => b.addEventListener('click', () => { S.raio = Number(b.dataset.raio); again(); }));
   const geo = root.querySelector('#geo'); if (geo) geo.addEventListener('click', () => ui.busy(geo, async () => { await pegarPosicao(); if (S.posErr) ui.toast(S.posErr); await vagas(root, ctx); }));
   const ord = root.querySelector('#ord'); if (ord) ord.addEventListener('change', () => { S.ord = ord.value; again(); });
-  root.querySelectorAll('[data-vd]').forEach(b => b.addEventListener('click', () => { b.classList.toggle('on'); b.setAttribute('aria-pressed', b.classList.contains('on')); }));
-  root.querySelectorAll('[data-vavalc]').forEach(b => b.addEventListener('click', () => ui.verAvaliacoes(rpc, b.dataset.vavalc, 'vaga', 'Avaliações de ' + (b.dataset.nome || 'quem contrata'))));
-  root.querySelectorAll('[data-quero]').forEach(b => b.addEventListener('click', async () => {
-    const v = lista.find(x => x.id === b.dataset.quero); if (!v) return;
-    const escolhidos = [...root.querySelectorAll(`[data-vd="${CSS.escape(v.id)}"].on`)].map(x => x.dataset.d);
-    if (!escolhidos.length) { ui.toast('Marque pelo menos um dia nesta vaga.'); return; }
+  const rec = root.querySelector('#recDisp');
+  if (rec) rec.addEventListener('click', () => ui.busy(rec, async () => { await rpc('recuperar_vagas_dispensadas'); S.atual = null; await vagas(root, ctx); }));
+  if (!deck) return;
+
+  const candidatar = async (v, b) => {
+    const escolhidos = [...deck.querySelectorAll('[data-vd].on')].map(x => x.dataset.d);
+    if (!escolhidos.length) { ui.toast('Marque pelo menos um dia nesta vaga.'); return false; }
     let recado = '';
     const pOk = ui.confirmar(`Quero a vaga de ${v.funcao}`,
       `${ui.esc(v.contratante_nome)} vai ver seu perfil (sem CPF e sem endereço) para ${escolhidos.length} dia(s): ${ui.esc(escolhidos.map(ui.lbl).join(', '))}.</p>
@@ -109,33 +115,103 @@ async function vagas(root, ctx) {
     const ta = document.getElementById('cmsg');
     if (ta) ta.addEventListener('input', () => { recado = ta.value; document.getElementById('cmsgc').textContent = `${ta.value.length} / 300 · não coloque telefone nem redes sociais`; });
     const ok = await pOk;
-    if (!ok) return;
+    if (!ok) return false;
     recado = recado.trim();
-    if (recado && ui.temContato(recado)) { ui.toast('Tire do recado telefone, WhatsApp, e-mail, redes sociais e links. O contratante recebe seu WhatsApp quando liberar o contato.'); return; }
+    if (recado && ui.temContato(recado)) { ui.toast('Tire do recado telefone, WhatsApp, e-mail, redes sociais e links. O contratante recebe seu WhatsApp quando liberar o contato.'); return false; }
     await ui.busy(b, async () => {
       await rpc('candidatar', { p_vaga: v.id, p_dias: escolhidos, p_mensagem: recado || null });
       ui.toast(`Candidatura enviada. ${v.contratante_nome} foi avisado(a).`);
-      await vagas(root, ctx);
+      lista = lista.filter(x => x.id !== v.id);
+      mostrar('sim');
     });
-  }));
+    return true;
+  };
+
+  const dispensar = async (v, b) => {
+    await ui.busy(b, async () => {
+      await rpc('dispensar_vaga', { p_vaga: v.id });
+      S.ultimaDispensada = v;
+      lista = lista.filter(x => x.id !== v.id);
+      mostrar('nao');
+    });
+  };
+
+  function mostrar(saida) {
+    if (pos >= lista.length) pos = Math.max(0, lista.length - 1);
+    const v = lista[pos]; S.atual = v ? v.id : null;
+    root.querySelector('#vcont').textContent = lista.length ? `Vaga ${pos + 1} de ${lista.length}` : '';
+    const desf = S.ultimaDispensada ? `<p class="mut small center" style="margin:10px 0 0">Vaga de ${ui.esc(S.ultimaDispensada.funcao)} marcada como sem interesse. <button type="button" class="linkbtn" data-desfazer>Desfazer</button></p>` : '';
+    if (!v) {
+      deck.innerHTML = ui.empty('<b>Você viu todas as vagas desses dias</b><span>Novas vagas entram todo dia. Marque outros dias ou aumente a distância.</span>') + desf + (nDisp || S.ultimaDispensada ? `<p class="mut small center"><button type="button" class="linkbtn" id="recDisp2">Mostrar as vagas que marquei como sem interesse</button></p>` : '');
+    } else {
+      deck.innerHTML = `<div class="pilha-vagas${saida ? ' entra-' + saida : ''}">${lista.length > 2 ? '<div class="vcartao tras" aria-hidden="true"></div>' : ''}${lista.length > 1 ? '<div class="vcartao meio" aria-hidden="true"></div>' : ''}${cartao(v, ui, ocup)}</div>
+        <div class="decide">
+          <button type="button" class="decide-b nao" data-nao><span class="bola" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></span><span>Não tenho interesse</span></button>
+          <button type="button" class="decide-b sim" data-sim><span>Quero me candidatar</span><span class="bola sim" aria-hidden="true"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span></button>
+        </div>
+        <div class="brow sm center navv">${pos > 0 ? '<button type="button" class="linkbtn" data-ant>‹ Vaga anterior</button>' : ''}${pos < lista.length - 1 ? '<button type="button" class="linkbtn" data-prox>Pular por agora ›</button>' : ''}</div>
+        <p class="note small">Só se candidate se puder ir: quando o contratante liberar seu contato, você tem 12 h para confirmar.</p>${desf}`;
+    }
+    deck.querySelectorAll('[data-vd]').forEach(b => b.addEventListener('click', () => { b.classList.toggle('on'); b.setAttribute('aria-pressed', b.classList.contains('on')); }));
+    deck.querySelectorAll('[data-vavalc]').forEach(b => b.addEventListener('click', () => ui.verAvaliacoes(rpc, b.dataset.vavalc, 'vaga', 'Avaliações de ' + (b.dataset.nome || 'quem contrata'))));
+    const bs = deck.querySelector('[data-sim]'), bn = deck.querySelector('[data-nao]');
+    if (bs) bs.addEventListener('click', () => candidatar(v, bs).catch(e => ui.toast(e.message)));
+    if (bn) bn.addEventListener('click', () => dispensar(v, bn).catch(e => ui.toast(e.message)));
+    const ant = deck.querySelector('[data-ant]'); if (ant) ant.addEventListener('click', () => { pos--; S.ultimaDispensada = null; mostrar(); });
+    const prox = deck.querySelector('[data-prox]'); if (prox) prox.addEventListener('click', () => { pos++; S.ultimaDispensada = null; mostrar(); });
+    const df = deck.querySelector('[data-desfazer]');
+    if (df) df.addEventListener('click', () => ui.busy(df, async () => { const u = S.ultimaDispensada; await rpc('dispensar_vaga', { p_vaga: u.id, p_desfazer: true }); S.ultimaDispensada = null; S.atual = u.id; await vagas(root, ctx); }));
+    const r2 = deck.querySelector('#recDisp2');
+    if (r2) r2.addEventListener('click', () => ui.busy(r2, async () => { await rpc('recuperar_vagas_dispensadas'); S.ultimaDispensada = null; S.atual = null; await vagas(root, ctx); }));
+    // arrastar o cartão para os lados (celular): direita = quero, esquerda = não tenho interesse
+    const c = deck.querySelector('.vcartao.frente');
+    if (c && bs && bn) arrastar(c, () => bs.click(), () => bn.click());
+  }
+  mostrar();
 }
 
-function card(v, ui, ocup) {
+function arrastar(el, direita, esquerda) {
+  let x0 = null, y0 = 0, dx = 0, id = null;
+  el.addEventListener('pointerdown', e => {
+    if (e.target.closest('button,a,select,textarea,input')) return;
+    x0 = e.clientX; y0 = e.clientY; dx = 0; id = e.pointerId;
+  });
+  el.addEventListener('pointermove', e => {
+    if (x0 === null || e.pointerId !== id) return;
+    dx = e.clientX - x0;
+    if (Math.abs(dx) < 10 || Math.abs(dx) < Math.abs(e.clientY - y0)) return;
+    try { el.setPointerCapture(id); } catch (er) { /* */ }
+    el.style.transform = `translateX(${dx}px) rotate(${dx / 25}deg)`;
+    el.classList.toggle('vai-sim', dx > 60); el.classList.toggle('vai-nao', dx < -60);
+  });
+  const fim = () => {
+    if (x0 === null) return;
+    x0 = null; el.style.transform = ''; el.classList.remove('vai-sim', 'vai-nao');
+    if (dx > 100) direita(); else if (dx < -100) esquerda();
+  };
+  el.addEventListener('pointerup', fim); el.addEventListener('pointercancel', fim);
+}
+
+// Cartão da vaga no mesmo visual da página inicial
+function cartao(v, ui, ocup) {
   const conf = Number(v.confirmados || 0), qtd = Number(v.qtd || 1);
-  const logo = v.contratante_logo ? `<img class="logo" src="${ui.esc(fotoUrl(v.contratante_logo))}" alt="Logo de ${ui.esc(v.contratante_nome)}" width="48" height="48">` : `<div class="logo">${ui.esc(ui.ini(v.contratante_nome))}</div>`;
+  const logo = v.contratante_logo ? `<img class="logo" src="${ui.esc(fotoUrl(v.contratante_logo))}" alt="Logo de ${ui.esc(v.contratante_nome)}" width="40" height="40">` : `<div class="logo">${ui.esc(ui.ini(v.contratante_nome))}</div>`;
   const vd = (v.dias || []).map(dia).filter(d => !ocup.has(d) && d >= ui.hoje());
-  return `<article class="vcard" aria-label="${ui.esc(v.funcao)}">
-    <div class="vtop">${logo}<div><b>${ui.esc(v.contratante_nome)}</b>
-      <span class="mut small">${ui.notaOuNova(v.contratante_nota, v.contratante_n, true)}${Number(v.contratante_n) ? ` <button type="button" class="linkbtn" data-vavalc="${ui.esc(v.id)}" data-nome="${ui.esc(v.contratante_nome || '')}">ver</button>` : ''}${v.contratante_pf ? ' · Pessoa física' : ''}</span>
-      ${v.contratante_plano ? '<span class="selo">Contratante Plano · contrata com frequência</span>' : ''}</div></div>
-    ${v.sos ? `<span class="sos" title="Serviço imediato">SOS · serviço imediato, começa ${ui.esc(quandoComeca(v.proximo_inicio))}</span>` : ''}
-    <div class="ih"><h3>${ui.esc(v.funcao)}</h3><div class="price sm">${v.valor_combinar ? 'A combinar' : `${ui.brl(v.valor_diaria)}<small>/dia</small>`}</div></div>
-    <div class="mut">${v.dist_km != null ? `<b class="dist">${km(v.dist_km)}</b> · ` : ''}${ui.esc(v.bairro || '')} · ${ui.esc(ui.hora(v.hora_inicio))} às ${ui.esc(ui.hora(v.hora_fim))}</div>
+  return `<article class="vcartao frente" aria-label="${ui.esc(v.funcao)}">
+    <span class="k">Vaga freela${v.sos ? ` <span class="sos-b" title="Serviço imediato">SOS · começa ${ui.esc(quandoComeca(v.proximo_inicio))}</span>` : ''}</span>
+    <h3>${ui.esc(v.funcao)}</h3>
+    <div class="val">${v.valor_combinar ? 'A combinar' : `${ui.brl(v.valor_diaria).replace(',00', '')}<small>por dia</small>`}</div>
     <div class="chips" role="group" aria-label="Dias que você quer">${vd.map(d => { const on = S.sel.has(d); return `<button type="button" class="chip pick ${on ? 'on' : ''}" data-vd="${ui.esc(v.id)}" data-d="${d}" aria-pressed="${on}">${ui.esc(ui.lbl(d))}</button>`; }).join('')}</div>
-    <dl class="kv"><dt>Pagamento</dt><dd>${ui.esc(v.pagamento || 'A combinar')}</dd><dt>Vagas</dt><dd>${qtd} pessoa(s)${conf ? ` · ${conf} já fechada(s)` : ''}</dd></dl>
+    <dl><dt>Horário</dt><dd>${ui.esc(ui.hora(v.hora_inicio))} às ${ui.esc(ui.hora(v.hora_fim))}</dd>
+      <dt>Local</dt><dd>${ui.esc(v.bairro || 'Sinop')}${v.dist_km != null ? ` · <b class="dist">${km(v.dist_km)}</b>` : ''}</dd>
+      <dt>Pagamento</dt><dd>${ui.esc(v.pagamento || 'A combinar')}</dd>
+      <dt>Vagas</dt><dd>${qtd} pessoa(s)${conf ? ` · ${conf} já fechada(s)` : ''}</dd></dl>
     ${(v.extras || []).length ? `<div class="chips">${v.extras.map(e => `<span class="chip soft">${ui.esc(e)}</span>`).join('')}</div>` : ''}
     ${v.info ? `<p class="info">${ui.esc(v.info)}</p>` : ''}
-    <button class="btn full" type="button" data-quero="${ui.esc(v.id)}">Quero essa vaga</button></article>`;
+    <div class="vtop quem">${logo}<div><b>${ui.esc(v.contratante_nome)}</b>
+      <span class="mut small">${ui.notaOuNova(v.contratante_nota, v.contratante_n, true)}${Number(v.contratante_n) ? ` <button type="button" class="linkbtn" data-vavalc="${ui.esc(v.id)}" data-nome="${ui.esc(v.contratante_nome || '')}">ver</button>` : ''}${v.contratante_pf ? ' · Pessoa física' : ''}</span>
+      ${v.contratante_plano ? '<span class="selo">Contratante Plano · contrata com frequência</span>' : ''}</div></div>
+  </article>`;
 }
 
 function quandoComeca(iso) {
@@ -164,7 +240,7 @@ async function minhas(root, ctx) {
   }
   const L = lista.slice()
     .sort((x, y) => (precisaAcao(y) - precisaAcao(x)) || ((ORD[x.status] ?? 20) - (ORD[y.status] ?? 20)) || String((y.dias || [])[0]).localeCompare(String((x.dias || [])[0])));
-  if (!L.length) { root.innerHTML = ui.empty('<b>Você ainda não se candidatou</b><span>Vá em Vagas, veja as oportunidades perto de você e toque em "Quero essa vaga".</span><a class="btn" href="#t/vagas">Ver vagas</a>'); return; }
+  if (!L.length) { root.innerHTML = ui.empty('<b>Você ainda não se candidatou</b><span>Vá em Vagas, veja as oportunidades perto de você e toque em "Quero me candidatar".</span><a class="btn" href="#t/vagas">Ver vagas</a>'); return; }
   root.innerHTML = '<h2>Minhas diárias</h2>' +
     (offline ? `<p class="note warn">Sem internet: mostrando o que estava salvo no aparelho (${ui.esc(ui.dataHora(new Date(offline)))}). O check-in funciona mesmo assim.</p>` : '') +
     L.map(a => item(a, ui, offline)).join('');
