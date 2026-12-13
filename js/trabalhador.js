@@ -484,8 +484,11 @@ async function perfil(root, ctx) {
         rua: g('tr'), numero: g('tnum'), complemento: g('tcomp'), bairro: g('tbai'), cidade: g('tcid'),
         apresentacao: g('tp'), lgpd_aceite: true, lgpd_aceite_em: d.lgpd_aceite_em || new Date().toISOString()
       } });
-      ui.toast(novo ? 'Cadastro feito! Agora escolha seus dias e veja as vagas.' : 'Cadastro salvo.');
-      if (novo) { await ctx.refresh(); ctx.go('#t/vagas'); } else await ctx.refresh();
+      ui.toast(novo ? 'Cadastro feito! Agora escolha seus dias e veja as vagas.' : 'Cadastro salvo. Veja as vagas.');
+      // ao terminar o cadastro (novo ou editado), vai direto para as vagas
+      await ctx.refresh();
+      ctx.go('#t/vagas');
+      window.scrollTo(0, 0);
     });
   });
 }
