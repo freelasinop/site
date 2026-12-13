@@ -258,3 +258,40 @@ a.notif small{font-size:12px;color:var(--mut)}
 .btn.danger{color:#b3261e;border-color:#b3261e}
 .btn.danger:not(.ghost){background:#b3261e;color:#fff}
 details.conta summary{cursor:pointer}
+
+/* vagas do trabalhador: um cartão por vez, igual ao da página inicial */
+.pilha-vagas{position:relative;display:grid;padding:14px 16px 22px;overflow:hidden;max-width:480px;margin:0 auto}
+.vcartao{grid-area:1/1;background:#fff;color:#0b2f37;border-radius:20px;padding:20px;box-shadow:0 26px 50px -28px rgba(0,63,75,.55);border:1px solid var(--line)}
+.vcartao.tras{transform:rotate(-3deg) translate(-4px,8px);background:#003F4B;border-color:#003F4B;box-shadow:none}
+.vcartao.meio{transform:rotate(2.5deg) translate(6px,4px);background:#e9efee;box-shadow:none}
+.vcartao.frente{position:relative;display:flex;flex-direction:column;gap:10px;touch-action:pan-y;transition:transform .15s ease-out}
+.vcartao .k{font-weight:800;color:#FF7900;font-size:17px}
+.vcartao .sos-b{display:inline-block;margin-left:6px;padding:2px 9px;border-radius:7px;background:#b3261e;color:#fff;font-size:13px;font-weight:700;vertical-align:middle}
+.vcartao h3{font:800 28px/1.1 'Aptos Display','Noto Sans',sans-serif;margin:0;color:#0b2f37}
+.vcartao .val{font:800 40px/1 'Aptos Display','Noto Sans',sans-serif;color:#FF7900}
+.vcartao .val small{font:500 17px Aptos,'Noto Sans',sans-serif;color:#4f6568;margin-left:8px}
+.vcartao .chip{background:#fff;color:#0b2f37;border-color:#d3dedd;font-size:14px}
+.vcartao .chip.pick.on{background:#FF7900;border-color:#FF7900;color:#003F4B;font-weight:700}
+.vcartao .chip.soft{background:#F1F5F4}
+.vcartao dl{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;margin:2px 0 0;font-size:15px}
+.vcartao dt{color:#4f6568}.vcartao dd{margin:0}
+.vcartao .info{margin:0;font-size:14px;color:#4f6568;max-height:6em;overflow:auto}
+.vcartao .quem{border-top:1px solid #e3eaea;padding-top:10px;margin-top:2px}
+.vcartao .quem .mut{color:#4f6568}
+.vcartao.vai-sim{box-shadow:0 0 0 3px #FF7900}.vcartao.vai-nao{box-shadow:0 0 0 3px #b3261e}
+.entra-sim .vcartao.frente,.entra-nao .vcartao.frente{animation:vcEntra .25s ease-out}
+@keyframes vcEntra{from{transform:translateY(12px) scale(.98)}}
+.decide{display:flex;justify-content:center;gap:14px;flex-wrap:wrap;margin:6px 0 4px}
+.decide-b{display:flex;align-items:center;gap:10px;border:0;background:none;cursor:pointer;font:700 15px Aptos,'Noto Sans',sans-serif;color:var(--ink);padding:4px;border-radius:40px}
+.decide-b .bola{width:58px;height:58px;border-radius:50%;display:grid;place-items:center;border:1.5px solid var(--line);color:#b3261e;background:var(--card);flex:none}
+.decide-b .bola.sim{background:#FF7900;border-color:#FF7900;color:#003F4B;width:66px;height:66px}
+.decide-b.nao{color:#b3261e}
+.decide-b:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.decide-b[aria-busy=true]{opacity:.6}
+.navv{justify-content:center;gap:18px;margin-bottom:8px}
+@media(prefers-reduced-motion:reduce){.vcartao.frente{transition:none}.entra-sim .vcartao.frente,.entra-nao .vcartao.frente{animation:none}}
+/* botões lado a lado também no celular: bola em cima, texto embaixo */
+.decide{flex-wrap:nowrap;gap:28px;align-items:flex-start}
+.decide-b{flex-direction:column;gap:6px;font-size:14px;max-width:150px;text-align:center}
+.decide-b.sim{flex-direction:column-reverse}
+.decide-b.nao{justify-content:flex-start;padding-top:8px}
