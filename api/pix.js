@@ -2,7 +2,7 @@
 // Gera (ou reaproveita) a cobrança PIX de um pagamento pendente do contratante logado.
 // Com MP_ACCESS_TOKEN: PIX do Mercado Pago, confirmado sozinho pelo /api/mp-webhook.
 // Sem a chave: PIX manual na chave da dona (a moderação confirma).
-import { env, json, erro, lerJson, usuarioDoToken, sbSelect, sbUpdate, mp, siteUrl, dataMP, soDigitos, uuidValido } from './_lib.js';
+import { env, json, erro, msgSegura, lerJson, usuarioDoToken, sbSelect, sbUpdate, mp, siteUrl, dataMP, soDigitos, uuidValido } from './_lib.js';
 
 export default async function handler(req, res) {
   if (req.method === 'OPTIONS') { res.statusCode = 204; return res.end(); }
@@ -43,7 +43,7 @@ export default async function handler(req, res) {
     return json(res, 200, { modo: 'mp', copia_cola: r.copia_cola, qr_base64: r.qr_base64, valor });
   } catch (e) {
     console.error('api/pix', e);
-    return erro(res, 500, e && e.message ? e.message : 'Erro ao gerar o PIX.');
+    return erro(res, 500, msgSegura(e, 'Não foi possível gerar o PIX agora. Tente de novo em instantes.'));
   }
 }
 
@@ -83,7 +83,7 @@ export async function pixMercadoPago({ ref, valor, email, nome, documento, descr
     cobranca = await criar({ email }, ':e');
   }
   const td = cobranca && cobranca.point_of_interaction && cobranca.point_of_interaction.transaction_data;
-  if (!td || !td.qr_code) throw new Error('O Mercado Pago não devolveu o código PIX. Tente de novo em instantes.');
+  if (!td || !td.qr_code) throw Object.assign(new Error('O Mercado Pago não devolveu o código PIX. Tente de novo em instantes.'), { publico: true });
   return { id: String(cobranca.id), copia_cola: td.qr_code, qr_base64: td.qr_code_base64 || null };
 }
 

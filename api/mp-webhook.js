@@ -22,7 +22,7 @@ export default async function handler(req, res) {
   } catch (e) {
     // Responde 200 mesmo assim (evento repetido, já confirmado etc.) para o Mercado Pago não reenviar sem fim.
     console.error('mp-webhook', tipo, dataId, e && e.message);
-    return json(res, 200, { ok: true, aviso: e && e.message ? e.message : 'falha' });
+    return json(res, 200, { ok: true });
   }
 }
 

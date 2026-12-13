@@ -38,6 +38,7 @@ export default async function handler(req, res) {
     return json(res, 200, { ok: true, enviados });
   } catch (e) {
     console.error(e);
-    return erro(res, 500, e.message);
+    console.error('api/push', e);
+    return erro(res, 500, 'Não foi possível enviar o aviso agora.');
   }
 }

@@ -6,7 +6,7 @@
 //  { acao: 'pix', pagamento_id }                 -> PIX do período (1 mês ou 1 ano) de um pagamento criado por
 //                                                  criar_pagamento_prof. Sem MP_ACCESS_TOKEN: PIX manual na chave da dona
 //  { acao: 'cancelar' }                          -> cancela a renovação no cartão (o anúncio fica até pago_ate)
-import { env, json, erro, lerJson, usuarioDoToken, sbSelect, sbUpdate, sbRpc, mp, siteUrl, dataMP, hojeSinop, uuidValido } from './_lib.js';
+import { env, json, erro, msgSegura, lerJson, usuarioDoToken, sbSelect, sbUpdate, sbRpc, mp, siteUrl, dataMP, hojeSinop, uuidValido } from './_lib.js';
 import { brCode, pixMercadoPago } from './pix.js';
 
 const PRECO = { mensal: 5, anual: 60 }; // só o mensal é oferecido; 'anual' fica para assinaturas antigas
@@ -87,7 +87,8 @@ export default async function handler(req, res) {
       try {
         sub = await mp('/preapproval', { method: 'POST', body: { ...base, payer_email: email, card_token_id: token, status: 'authorized' } });
       } catch (e) {
-        return erro(res, 400, 'O Mercado Pago recusou o cartão. Confira os dados ou use outro cartão. (' + e.message + ')');
+        console.error('cartão recusado', e.message);
+        return erro(res, 400, 'O Mercado Pago recusou o cartão. Confira os dados ou use outro cartão.');
       }
       const ativa = sub.status === 'authorized';
       await sbRpc('registrar_assinatura_prof', { p_prof: p.id, p_assinatura: sub.id, p_cliente: null, p_forma: 'cartao', p_plano: plano, p_ativa: ativa });
@@ -100,6 +101,6 @@ export default async function handler(req, res) {
     return json(res, 200, { modo: 'mp', link: sub.init_point, inicio });
   } catch (e) {
     console.error('api/profissional-assinar', e);
-    return erro(res, 500, e && e.message ? e.message : 'Erro ao processar a assinatura.');
+    return erro(res, 500, msgSegura(e, 'Não foi possível processar a assinatura agora. Tente de novo em instantes.'));
   }
 }

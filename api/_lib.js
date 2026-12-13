@@ -14,6 +14,11 @@ export function json(res, status, corpo) {
   res.end(JSON.stringify(corpo));
 }
 
+// Mensagem que pode ir para a tela: só as nossas (regras do banco). Detalhe técnico fica só no log.
+export function msgSegura(e, padrao) {
+  return e && e.publico && e.message ? e.message : padrao;
+}
+
 export function erro(res, status, mensagem) {
   return json(res, status, { erro: mensagem });
 }
@@ -108,7 +113,12 @@ export async function sbRpc(funcao, params = {}) {
   const { url } = supabaseBase();
   const r = await fetch(`${url}/rest/v1/rpc/${funcao}`, { method: 'POST', headers: headersServico(), body: JSON.stringify(params) });
   const corpo = await lerResposta(r);
-  if (!r.ok) throw new Error(mensagemDe(corpo, `Erro na função ${funcao}.`));
+  if (!r.ok) {
+    const e = new Error(mensagemDe(corpo, `Erro na função ${funcao}.`));
+    // P0001 = mensagem escrita por nós no banco (raise exception): pode ir para a tela
+    if (corpo && corpo.code === 'P0001') e.publico = true;
+    throw e;
+  }
   return corpo;
 }
 
