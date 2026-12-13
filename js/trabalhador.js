@@ -471,7 +471,7 @@ async function perfil(root, ctx) {
     if (!ui.cpfOk(g('tc'))) { E.push('CPF inválido.'); bad.add('tc'); }
     ['tr', 'tnum', 'tbai', 'tcid'].forEach(i => { if (!g(i)) bad.add(i); });
     if (['tr', 'tnum', 'tbai', 'tcid'].some(i => bad.has(i))) E.push('Preencha o endereço (rua, número, bairro e cidade).');
-    const nw = ui.words(g('tp')); if (nw < 10 || nw > 200) { E.push(`Apresentação: entre 10 e 200 palavras (agora: ${nw}).`); bad.add('tp'); }
+    const nw = ui.words(g('tp')); if (nw < 3 || nw > 200) { E.push(`Apresentação: entre 3 e 200 palavras (agora: ${nw}).`); bad.add('tp'); }
     if (ui.temContato(g('tp'))) { E.push('Tire da apresentação telefone, WhatsApp, e-mail, redes sociais e links. Quem contrata recebe seu WhatsApp quando liberar o contato.'); bad.add('tp'); }
     if (!$('#tl').checked) E.push('É preciso aceitar os termos e a política de privacidade.');
     root.querySelectorAll('#fTrab input,#fTrab textarea').forEach(i => i.setAttribute('aria-invalid', bad.has(i.id)));
