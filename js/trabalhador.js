@@ -163,33 +163,8 @@ async function vagas(root, ctx) {
     if (df) df.addEventListener('click', () => ui.busy(df, async () => { const u = S.ultimaDispensada; await rpc('dispensar_vaga', { p_vaga: u.id, p_desfazer: true }); S.ultimaDispensada = null; S.atual = u.id; await vagas(root, ctx); }));
     const r2 = deck.querySelector('#recDisp2');
     if (r2) r2.addEventListener('click', () => ui.busy(r2, async () => { await rpc('recuperar_vagas_dispensadas'); S.ultimaDispensada = null; S.atual = null; await vagas(root, ctx); }));
-    // arrastar o cartão para os lados (celular): direita = quero, esquerda = não tenho interesse
-    const c = deck.querySelector('.vcartao.frente');
-    if (c && bs && bn) arrastar(c, () => bs.click(), () => bn.click());
   }
   mostrar();
-}
-
-function arrastar(el, direita, esquerda) {
-  let x0 = null, y0 = 0, dx = 0, id = null;
-  el.addEventListener('pointerdown', e => {
-    if (e.target.closest('button,a,select,textarea,input')) return;
-    x0 = e.clientX; y0 = e.clientY; dx = 0; id = e.pointerId;
-  });
-  el.addEventListener('pointermove', e => {
-    if (x0 === null || e.pointerId !== id) return;
-    dx = e.clientX - x0;
-    if (Math.abs(dx) < 10 || Math.abs(dx) < Math.abs(e.clientY - y0)) return;
-    try { el.setPointerCapture(id); } catch (er) { /* */ }
-    el.style.transform = `translateX(${dx}px) rotate(${dx / 25}deg)`;
-    el.classList.toggle('vai-sim', dx > 60); el.classList.toggle('vai-nao', dx < -60);
-  });
-  const fim = () => {
-    if (x0 === null) return;
-    x0 = null; el.style.transform = ''; el.classList.remove('vai-sim', 'vai-nao');
-    if (dx > 100) direita(); else if (dx < -100) esquerda();
-  };
-  el.addEventListener('pointerup', fim); el.addEventListener('pointercancel', fim);
 }
 
 // Cartão da vaga no mesmo visual da página inicial
