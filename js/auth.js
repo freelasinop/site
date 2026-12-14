@@ -37,7 +37,7 @@ function entrar(root, sb, go, onLogin) {
 function criar(root, sb, go, onLogin) {
   const pf = perfilDesejado();
   const sub = pf === 'profissional' ? `Anuncie seus serviços por ${textoPrecoProf()}.`
-    : pf === 'contratante' ? 'Criar a conta é grátis. Você só paga ao liberar o contato de um trabalhador, ou assina o plano. As 50 primeiras empresas ou pessoas que publicarem vaga liberam contatos grátis por 30 dias.'
+    : pf === 'contratante' ? 'Criar a conta é grátis. Você só paga ao liberar o contato de um trabalhador, ou assina o plano. Até 10/01/2027 os contatos são grátis para todos; depois, as 50 primeiras que publicarem vaga ganham 30 dias grátis.'
     : 'Criar a conta é grátis. Procurar diárias e encontrar profissionais não custa nada. Quem contrata diárias paga ao liberar um contato, e quem anuncia serviços paga R$ 5 por mês.';
   root.innerHTML = `<div class="auth">${hero('Crie sua conta', sub)}
   <form class="form" id="fUp" novalidate>
@@ -132,7 +132,8 @@ export function renderTipo(root, { rpc, onLogin }) {
   // campanha de lançamento: mostra enquanto houver vagas
   rpc('campanhas').then(cp => {
     const el = root.querySelector('[data-camp]');
-    if (el && cp && cp.contratantes_restantes > 0) el.innerHTML = ` <b style="color:var(--acc)">🎁 As 50 primeiras que publicarem vaga liberam contatos grátis por ${esc(String(cp.contratantes_dias))} dias. Restam ${esc(String(cp.contratantes_restantes))}.</b>`;
+    if (el && cp && cp.contatos_gratis_ate) { const [a, m, d] = String(cp.contatos_gratis_ate).split('-'); el.innerHTML = ` <b style="color:var(--acc)">🎁 Lançamento: contatos grátis para todos até ${esc(d + '/' + m)}.</b>`; }
+    else if (el && cp && cp.contratantes_restantes > 0) el.innerHTML = ` <b style="color:var(--acc)">🎁 As 50 primeiras que publicarem vaga liberam contatos grátis por ${esc(String(cp.contratantes_dias))} dias. Restam ${esc(String(cp.contratantes_restantes))}.</b>`;
   }).catch(() => {});
   root.querySelectorAll('[data-tipo]').forEach(b => b.addEventListener('click', () => busy(b, async () => {
     await rpc('definir_tipo', { p_tipo: b.dataset.tipo });

@@ -42,7 +42,8 @@ async function vVagas(root, ctx) {
   const u = ctx.ui;
   root.innerHTML = u.spinner();
   let preco, vagas, c;
-  try { [preco, vagas, c] = await Promise.all([ctx.rpc('preco_contato'), ctx.rpc('minhas_vagas'), atualizarDados(ctx)]); }
+  let camp = null;
+  try { [preco, vagas, c, camp] = await Promise.all([ctx.rpc('preco_contato'), ctx.rpc('minhas_vagas'), atualizarDados(ctx), ctx.rpc('campanhas').catch(() => null)]); }
   catch (e) {
     if (ehErroDeRede(e)) return vagasSemInternet(root, ctx);
     root.innerHTML = `<p class="err">${u.esc(e.message)}</p>`; return;
@@ -58,8 +59,11 @@ async function vVagas(root, ctx) {
   vagas.sort((a, b) => (ativa(b) - ativa(a)) || String(a.dias?.[0] || '').localeCompare(String(b.dias?.[0] || '')));
 
   const hojeIso = new Date(Date.now() - 4 * 3600e3).toISOString().slice(0, 10);
-  campanhaAtiva = !pl && !!c.gratis_ate && c.gratis_ate >= hojeIso;
-  const bar = campanhaAtiva
+  const geralAte = camp && camp.contatos_gratis_ate;  // lançamento: grátis para todos até a data
+  campanhaAtiva = !pl && ((!!c.gratis_ate && c.gratis_ate >= hojeIso) || !!geralAte);
+  const bar = !pl && geralAte
+    ? `<div class="pbar on"><div><b>🎁 Lançamento: contatos grátis até ${u.esc(u.dm(geralAte))}</b><span>Até essa data, todas as empresas e pessoas liberam quantos contatos quiserem sem pagar.</span></div></div>`
+    : campanhaAtiva
     ? `<div class="pbar on"><div><b>🎁 Contatos grátis até ${u.esc(u.dm(c.gratis_ate))}</b><span>Você está entre as 50 primeiras empresas e pessoas que publicaram vaga no freelaSinop: libere quantos contatos quiser sem pagar até essa data.</span></div></div>`
     : pl
     ? `<div class="pbar on"><div><b>Plano Mensal ativo</b><span>Contatos ilimitados e até 20 vagas ativas${c.plano_ate ? (c.plano_renovar === false ? ' · vale até ' + u.esc(u.dm(c.plano_ate)) + ' (renovação cancelada)' : ' · renova em ' + u.esc(u.dm(c.plano_ate))) : ''}${num(c.desconto_prox) && c.plano_renovar !== false ? ` por ${u.brl(PLANO - num(c.desconto_prox))} (desconto de ${u.brl(c.desconto_prox)} por desistência)` : ''}</span></div><button class="btn ghost" data-act="go" data-h="#c/perfil">Gerenciar</button></div>`
