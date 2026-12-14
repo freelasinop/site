@@ -1899,6 +1899,22 @@ await cenario('Lançamento: buscar profissional na 1ª tela, valor a combinar e 
 });
 
 // ======================================================================
+await cenario('Lançamento: contatos grátis para todos até a data', async () => {
+  await sql(`create or replace function public._contatos_gratis_ate() returns date language sql immutable as $$ select public.hoje() + 5 $$`);
+  const planoAntes = await val(`select plano_ate from contratantes where id = ${lit(U.C2.uid)}`);
+  await sql(`update contratantes set plano_ate = null where id = ${lit(U.C2.uid)}`);
+  const { page } = await novaPagina('C2-gratis-todos');
+  await entrar(page, 'C2');
+  await irHash(page, '#c/vagas'); await semSpinner(page);
+  const t = await textoView(page);
+  check(/Lançamento: contatos grátis até/.test(t), 'painel do contratante mostra o grátis para todos', t.slice(0, 200));
+  check(!/próximo contato R\$/.test(t), 'não mostra preço do próximo contato');
+  await tela(page, 'Contratante - lançamento grátis para todos');
+  await sql(`create or replace function public._contatos_gratis_ate() returns date language sql immutable as $$ select date '2000-01-01' $$`);
+  await sql(`update contratantes set plano_ate = ${planoAntes ? lit(planoAntes) : 'null'} where id = ${lit(U.C2.uid)}`);
+});
+
+// ======================================================================
 await cenario('Avaliações das diárias aparecem como na vitrine (primeiro nome, estrelas, comentário)', async () => {
   const n = Number(await val(`select n_avaliacoes from trabalhadores where id = ${lit(U.W1.uid)}`));
   check(n > 0, 'trabalhador já tem avaliação aplicada', n);

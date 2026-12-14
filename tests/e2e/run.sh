@@ -46,6 +46,7 @@ $PSQL -f /tmp/freelasinop-e2e-schema.sql 2>&1 | grep -v NOTICE || true
 $PSQL -c "select 1" >/dev/null
 # campanha de lançamento (contatos grátis) desligada: os testes conferem os preços normais
 $PSQL -c 'create or replace function public._campanha_vagas() returns int language sql immutable as $$ select 0 $$;' >/dev/null
+$PSQL -c "create or replace function public._contatos_gratis_ate() returns date language sql immutable as \$\$ select date '2000-01-01' \$\$;" >/dev/null
 
 echo "== navegador"
 export NODE_PATH=/opt/npm-tools/node_modules
