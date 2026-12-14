@@ -48,6 +48,7 @@ $PSQL -f /tmp/freelasinop-schema.sql 2>&1 | grep -v NOTICE || true
 $PSQL -v ON_ERROR_STOP=1 -f /tmp/freelasinop-schema.sql >/dev/null 2>/tmp/freelasinop-err.txt || { cat /tmp/freelasinop-err.txt; exit 1; }
 # campanha de lançamento (contatos grátis) desligada nos testes gerais; testada à parte no fim
 $PSQL -c 'create or replace function public._campanha_vagas() returns int language sql immutable as $$ select 0 $$;' >/dev/null
+$PSQL -c "create or replace function public._contatos_gratis_ate() returns date language sql immutable as \$\$ select date '2000-01-01' \$\$;" >/dev/null
 
 echo "== roteiro de testes"
 $PSQL <<'SQL' 2>&1 | tee /tmp/freelasinop-test.txt
@@ -1030,6 +1031,27 @@ set role authenticated;
 select criar_vaga(jsonb_build_object('funcao','Servente','dias',jsonb_build_array(public.hoje()+4),'valor_diaria',120,
   'endereco','Rua X, 1','bairro','Centro','lat',-11.86,'lng',-55.50))->>'gratis_ate' is null as ok \gset
 \if :ok \echo 'ok campanha acaba quando completa as vagas' \else \echo 'FALHOU limite da campanha' \q \endif
+reset role;
+-- lançamento: contatos grátis para todos até a data
+create or replace function public._contatos_gratis_ate() returns date language sql immutable as $$ select public.hoje() + 5 $$;
+select set_config('request.jwt.claim.sub', :'C1', false) as _sc \gset
+set role authenticated;
+select preco_contato() = 0 and (campanhas()->>'contatos_gratis_ate')::date = public.hoje() + 5 as ok \gset
+\if :ok \echo 'ok contatos grátis para todos no lançamento' \else \echo 'FALHOU grátis para todos' \q \endif
+reset role;
+create or replace function public._campanha_vagas() returns int language sql immutable as $$ select 50 $$;
+update contratantes set gratis_ate = null where id = :'C1';
+set role authenticated;
+select criar_vaga(jsonb_build_object('funcao','Ajudante geral','dias',jsonb_build_array(public.hoje()+4),'valor_diaria',120,
+  'endereco','Rua X, 1','bairro','Centro','lat',-11.86,'lng',-55.50))->>'gratis_ate' is null as ok \gset
+\if :ok \echo 'ok lançamento não gasta as vagas da campanha dos 50' \else \echo 'FALHOU campanha gasta no lançamento' \q \endif
+reset role;
+create or replace function public._campanha_vagas() returns int language sql immutable as $$ select 0 $$;
+create or replace function public._contatos_gratis_ate() returns date language sql immutable as $$ select date '2000-01-01' $$;
+select set_config('request.jwt.claim.sub', :'C1', false) as _sc \gset
+set role authenticated;
+select preco_contato() = 20 and campanhas()->>'contatos_gratis_ate' is null as ok \gset
+\if :ok \echo 'ok depois da data volta a cobrar' \else \echo 'FALHOU fim do grátis para todos' \q \endif
 reset role;
 
 \echo '-- notificações'

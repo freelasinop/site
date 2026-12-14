@@ -1028,11 +1028,17 @@ create or replace function public._campanha_contratante(p_id uuid) returns void
 language plpgsql security definer set search_path = public as $$
 begin
   if (select gratis_ate from public.contratantes where id = p_id) is not null then return; end if;
+  -- enquanto todos têm contato grátis (lançamento), não gasta as vagas da campanha dos 50
+  if public.hoje() <= public._contatos_gratis_ate() then return; end if;
   perform pg_advisory_xact_lock(hashtext('campanha_contratantes'));
   if (select count(*) from public.contratantes where gratis_ate is not null) < public._campanha_vagas() then
     update public.contratantes set gratis_ate = public.hoje() + public._campanha_dias() where id = p_id and gratis_ate is null;
   end if;
 end $$;
+-- Lançamento: contatos grátis para TODAS as contratantes até esta data (inclusive)
+create or replace function public._contatos_gratis_ate() returns date
+language sql immutable as $$ select date '2027-01-10' $$;
+
 create or replace function public.campanhas() returns jsonb
 language plpgsql stable security definer set search_path = public as $$
 begin
@@ -1040,7 +1046,8 @@ begin
     'contratantes_restantes', greatest(public._campanha_vagas() - (select count(*) from public.contratantes where gratis_ate is not null), 0),
     'contratantes_dias', public._campanha_dias(),
     'prof_promo_ate', public._prof_promo_ate(), 'prof_meses_gratis', public._prof_meses_promo(),
-    'prof_preco', public._prof_preco('mensal'));
+    'prof_preco', public._prof_preco('mensal'),
+    'contatos_gratis_ate', case when public.hoje() <= public._contatos_gratis_ate() then public._contatos_gratis_ate() end);
 end $$;
 
 create or replace function public.preco_contato() returns numeric
@@ -1050,6 +1057,7 @@ begin
   c := public._exigir_contratante();
   if public.plano_ativo(c) then return 0; end if;
   if c.gratis_ate is not null and c.gratis_ate >= public.hoje() then return 0; end if;
+  if public.hoje() <= public._contatos_gratis_ate() then return 0; end if;  -- grátis para todos no lançamento
   -- (o desconto de R$ 10 no 1º contato acabou: a campanha das 50 primeiras contratantes substituiu)
   return 20;
 end $$;
