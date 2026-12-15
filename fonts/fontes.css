@@ -1,0 +1,5 @@
+/* Fontes do freelaSinop (licença OFL, arquivos próprios, sem Google Fonts)
+   Bitter: títulos, preços e números – serifa reta, como placa de obra pintada
+   DM Sans: textos, botões e formulários */
+@font-face{font-family:'Bitter';src:url('/fonts/bitter.woff') format('woff');font-weight:100 900;font-style:normal;font-display:swap}
+@font-face{font-family:'DM Sans';src:url('/fonts/dmsans.woff') format('woff');font-weight:100 1000;font-style:normal;font-display:swap}
