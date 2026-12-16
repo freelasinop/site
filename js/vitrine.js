@@ -33,7 +33,7 @@ const nomeSv = id => id === 'outros' ? 'Outros serviços' : ui.nomeServico(servi
 const svDe = p => (p.servicos || []).map(id => id === 'outros' && p.servico_outro ? p.servico_outro : nomeSv(id));
 const notaTxt = r => r && r.n ? `<span class="nota"><b>★ ${ui.notaBr(r.ajustada)}</b> <span class="mut small">(${r.n} ${r.n === 1 ? 'avaliação' : 'avaliações'})</span></span>` : '<span class="mut small">Sem avaliações ainda</span>';
 
-// Logado: mesmos botões do app (Trabalhar, Contratar, Anunciar) com "Buscar" marcado.
+// Logado: mesmos botões do app (Trabalhar, Contratar, Vitrine) com "Buscar" marcado.
 const PREFIXO = { trabalhador: 't', contratante: 'c', profissional: 'p' };
 async function cabecalho() {
   if (!user) {
@@ -46,7 +46,7 @@ async function cabecalho() {
   const tipo = perfil && perfil.tipo;
   if (!PREFIXO[tipo]) { who.innerHTML = `<a class="linkbtn" href="/app.html">Minha conta</a>`; return; }
   const bt = (t, txt) => `<button type="button" data-modo="${t}" aria-pressed="false">${txt}</button>`;
-  who.innerHTML = `<div class="modos" role="group" aria-label="Modo da conta">${bt('trabalhador', 'Trabalhar')}${bt('contratante', 'Contratar')}${bt('profissional', 'Anunciar')}<a class="buscar on" href="/profissionais" aria-current="page">Buscar</a></div>
+  who.innerHTML = `<div class="modos" role="group" aria-label="Modo da conta">${bt('trabalhador', 'Trabalhar')}${bt('contratante', 'Contratar')}${bt('profissional', 'Vitrine')}<a class="buscar on" href="/profissionais" aria-current="page">Buscar</a></div>
     <button class="linkbtn" type="button" data-sair>Sair</button>`;
   who.querySelectorAll('[data-modo]').forEach(b => b.addEventListener('click', () => ui.busy(b, async () => {
     const t = b.dataset.modo;

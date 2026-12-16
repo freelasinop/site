@@ -96,7 +96,7 @@ function cabecalho() {
   const outro = ['trabalhador', 'contratante', 'profissional'].includes(perfil?.tipo);
   const modoBtn = (t, txt) => `<button class="${perfil.tipo === t ? 'on' : ''}" type="button" data-modo="${t}" aria-pressed="${perfil.tipo === t}">${txt}</button>`;
   who.innerHTML = `<b title="${ui.esc(nome)}">${ui.esc(String(nome).split(' ')[0])}</b>` +
-    (outro ? `<div class="modos" role="group" aria-label="Modo da conta">${modoBtn('trabalhador', 'Trabalhar')}${modoBtn('contratante', 'Contratar')}${modoBtn('profissional', 'Anunciar')}<a class="buscar" href="/profissionais" title="Buscar profissionais">Buscar</a></div>` : '') +
+    (outro ? `<div class="modos" role="group" aria-label="Modo da conta">${modoBtn('trabalhador', 'Trabalhar')}${modoBtn('contratante', 'Contratar')}${modoBtn('profissional', 'Vitrine')}<a class="buscar" href="/profissionais" title="Buscar profissionais">Buscar</a></div>` : '') +
     (perfil?.tipoReal ? `<button class="btn ghost sm" id="modo" type="button">Sair da moderação</button>` : '') +
     `<button class="sino" id="sino" type="button" aria-label="Notificações">🔔<span hidden></span></button>` +
     `<button class="linkbtn" id="sair" type="button">Sair</button>`;

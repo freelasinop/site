@@ -21,15 +21,17 @@ export async function render(rota, root, ctx) {
   let a, sv;
   try { [a, sv] = await Promise.all([ctx.rpc('meu_anuncio'), servicos(ctx)]); }
   catch (e) { root.innerHTML = `<p class="err">${u.esc(e.message)}</p>`; return; }
-  if (!a || !a.existe || rota === 'perfil') return vAnuncio(root, ctx, a || {}, sv);
-  if (rota === 'horarios') return vHorarios(root, ctx, a, sv);
-  if (rota === 'avaliacoes') return vAvaliacoes(root, ctx, a, sv);
-  if (rota === 'assinatura') {
+  if (!a || !a.existe || rota === 'perfil') await vAnuncio(root, ctx, a || {}, sv);
+  else if (rota === 'horarios') await vHorarios(root, ctx, a, sv);
+  else if (rota === 'avaliacoes') await vAvaliacoes(root, ctx, a, sv);
+  else if (rota === 'assinatura') {
     let cfg = {};
     try { cfg = await fetch('/api/config').then(r => r.json()); } catch (e) { /* sem config: só PIX */ }
-    return vAssinatura(root, ctx, a, !!cfg.pagamentoAuto, cfg.mpPublicKey || '');
-  }
-  return vAnuncio(root, ctx, a, sv);
+    await vAssinatura(root, ctx, a, !!cfg.pagamentoAuto, cfg.mpPublicKey || '');
+  } else await vAnuncio(root, ctx, a, sv);
+  // topo do modo Vitrine: o que é
+  if (!root.querySelector('.vitrine-intro')) root.insertAdjacentHTML('afterbegin', `<div class="vitrine-intro"><h2>Vitrine de profissionais</h2>
+    <p>Um espaço para quem presta serviços em Sinop e região: eletricista, diarista, jardineiro, personal e outros. Quem precisa de um serviço encontra você na <a href="/profissionais">vitrine</a>, vê suas avaliações e chama direto no WhatsApp.</p></div>`);
 }
 
 /* ---------------- Situação do anúncio (topo) ---------------- */

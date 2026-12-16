@@ -46,6 +46,13 @@ async function vOcorrencias(root, ctx, topo) {
   }
 }
 
+// botão "Chamar no WhatsApp" da moderação (abre o WhatsApp com a mensagem já escrita)
+const MSG_MOD = 'Olá! Aqui é a moderação do freelaSinop. ';
+function chamar(u, numero, rotulo, texto) {
+  if (!numero || u.digits(numero).length < 10) return '';
+  return `<a class="btn ghost zap" href="${u.esc(u.waLink(numero, MSG_MOD + (texto || '')))}" target="_blank" rel="noopener">💬 ${u.esc(rotulo)}</a>`;
+}
+
 function ocItem(u, d) {
   const id = u.esc(d.id), ab = d.status === 'aberta';
   const provC = d.contratante_arquivos || [], provT = [...(d.trabalhador_arquivos || []), ...(d.checkin_foto ? [d.checkin_foto] : [])];
@@ -65,6 +72,7 @@ function ocItem(u, d) {
    <dt>Trabalhador</dt><dd>${resp ? `<b>${resp}</b> em ${u.esc(dataHora(d.respondida_em))}: ${u.esc(d.trabalhador_texto || '')}` : ab ? `Ainda não respondeu (prazo ${u.esc(dataHora(d.prazo_resposta))})` : 'Não respondeu'}<br><span class="small" data-provas="${u.esc(JSON.stringify(provT))}">${provT.length ? 'Carregando…' : 'Nenhum anexo.'}</span><br><span class="mut small">${u.esc(u.fmtWa(d.trabalhador_whatsapp || ''))} · ${num(d.trabalhador_presencas)} diárias · ${num(d.trabalhador_faltas)} falta(s) · ${num(d.trabalhador_strikes)} ocorr.</span></dd>
    ${d.decisao_obs ? `<dt>Decisão</dt><dd>${u.esc(d.decisao_obs)}${d.automatica ? ' (automática)' : ''}</dd>` : ''}
   </dl>
+  <div class="brow">${chamar(u, d.contratante_whatsapp, 'Chamar contratante', `Sobre a ocorrência da diária de ${d.funcao || ''} (${d.trabalhador_nome || ''}).`)}${chamar(u, d.trabalhador_whatsapp, 'Chamar trabalhador', `Sobre a ocorrência da diária de ${d.funcao || ''} (${d.contratante_nome || ''}).`)}</div>
   ${ab ? `<div class="brow"><button class="btn" data-act="decidir" data-dec="falta" data-id="${id}">Falta</button><button class="btn dark" data-act="decidir" data-dec="justificada" data-id="${id}">Justificada</button></div>
   <div class="brow"><button class="btn ghost" data-act="decidir" data-dec="improcedente" data-id="${id}">Negar pedido</button><button class="btn ghost" data-act="decidir" data-dec="presenca_comprovada" data-id="${id}">Presença comprovada</button></div>` : ''}</div>`;
 }
@@ -133,12 +141,15 @@ function itemConteudo(u, x) {
     if (x.moderacao !== 'ok') bts.push(`<button class="btn" data-act="mlib" ${d}>${x.moderacao === 'oculta' ? 'Mostrar de novo' : 'Liberar'}</button>`);
     if (x.moderacao !== 'oculta') bts.push(`<button class="btn ${x.moderacao === 'analise' ? '' : 'ghost'}" data-act="moc" ${d}>Ocultar</button>`);
   }
+  const zap = chamar(u, x.dono_whatsapp, x.dono_tipo === 'contratante' ? 'Chamar contratante' : x.dono_tipo === 'profissional' ? 'Chamar profissional' : 'Chamar trabalhador', `Sobre ${x.tipo === 'vaga' ? 'a sua vaga' : 'o seu anúncio'} "${x.titulo || ''}".`);
+  if (zap) bts.push(zap);
+  if (x.moderado_em && (x.moderacao === 'ok' || x.tipo === 'curriculo') && x.revisado) bts.push(`<button class="btn ghost" data-act="mdesf" ${d}>Desfazer aprovação</button>`);
   if (x.moderacao === 'ok' && !x.revisado) bts.push(`<button class="btn ghost" data-act="mrev" ${d}>Está certo</button>`);
   bts.push(x.dono_bloqueado ? `<button class="btn ghost" data-act="mdesb" ${b}>Desbloquear conta</button>` : `<button class="btn ghost" data-act="mbloq" ${b}>Bloquear conta</button>`);
   return `<div class="item"><div class="ih"><b>${u.esc(TIPO_IT[x.tipo] || x.tipo)}: ${u.esc(x.titulo || '')}</b>${sit}</div>
     <p class="note" style="white-space:pre-wrap">${destacar(u, x.texto, x.alertas)}</p>
     ${tags ? `<div class="small">Palavras: ${tags}</div>` : ''}
-    <div class="small mut">${u.esc(DONO[x.dono_tipo] || '')} ${u.esc(x.dono_nome || '')}${x.dono_whatsapp ? ` · <a href="https://wa.me/55${u.esc(x.dono_whatsapp)}" target="_blank" rel="noopener">${u.esc(u.fmtWa(x.dono_whatsapp))}</a>` : ''}${x.dono_bloqueado ? ' · <b>conta bloqueada</b>' : ''} · ${u.esc(x.detalhe || '')}${link} · ${u.esc(dataHora(x.created_at))}</div>
+    <div class="small mut">${u.esc(DONO[x.dono_tipo] || '')} ${u.esc(x.dono_nome || '')}${x.dono_whatsapp ? ` · ${u.esc(u.fmtWa(x.dono_whatsapp))}` : ''}${x.dono_bloqueado ? ' · <b>conta bloqueada</b>' : ''} · ${u.esc(x.detalhe || '')}${link} · ${u.esc(dataHora(x.created_at))}</div>
     ${x.motivo ? `<div class="small">Motivo: ${u.esc(x.motivo)}</div>` : ''}
     <div class="brow">${bts.join('')}</div></div>`;
 }
@@ -157,6 +168,7 @@ async function vConteudo(root, ctx, topo) {
   ${sec('Ocultos automaticamente: aguardando análise', m.analise || [], 'Nada aguardando. Vagas e anúncios com palavra grave, e vagas com valor a combinar, ficam ocultos aqui até você liberar.')}
   ${sec('Para conferir (palavras de atenção)', m.atencao || [], 'Nada para conferir.')}
   ${sec('Ocultos pela moderação', m.ocultas || [], 'Nenhum.')}
+  ${sec('Aprovados nos últimos 30 dias', m.aprovados || [], 'Nada aprovado nos últimos 30 dias.')}
   <h2>Contas bloqueadas${(m.bloqueados || []).length ? ` (${m.bloqueados.length})` : ''}</h2>
   ${(m.bloqueados || []).length ? m.bloqueados.map(x => `<div class="item"><div class="ih"><b>${u.esc(DONO[x.dono_tipo])}: ${u.esc(x.dono_nome)}</b></div>${x.motivo ? `<div class="small">Motivo: ${u.esc(x.motivo)}</div>` : ''}
     <div class="brow"><button class="btn ghost" data-act="mdesb" data-dtipo="${u.esc(x.dono_tipo)}" data-did="${u.esc(x.dono_id)}" data-dnome="${u.esc(x.dono_nome)}">Desbloquear</button></div></div>`).join('') : '<p class="mut">Nenhuma.</p>'}
@@ -184,6 +196,13 @@ async function acaoConteudo(t, ctx, again) {
   }
   if (a === 'mlib' || a === 'mrev') {
     try { await ctx.rpc('admin_moderar', { p_tipo: t.dataset.tipo, p_id: t.dataset.id, p_acao: a === 'mlib' ? 'liberar' : 'revisado', p_motivo: null }); u.toast(a === 'mlib' ? 'Liberado: voltou a aparecer.' : 'Marcado como conferido.'); again(); }
+    catch (er) { u.toast(er.message); }
+    return;
+  }
+  if (a === 'mdesf') {
+    const vaga = t.dataset.tipo === 'vaga', cur = t.dataset.tipo === 'curriculo';
+    if (!await u.confirmar('Desfazer a aprovação?', cur ? 'A apresentação volta para a lista "Para conferir".' : `${vaga ? 'A vaga' : 'O anúncio'} sai do site e volta para "aguardando análise" até você decidir de novo.`, 'Desfazer')) return;
+    try { await ctx.rpc('admin_moderar', { p_tipo: t.dataset.tipo, p_id: t.dataset.id, p_acao: 'desfazer', p_motivo: null }); u.toast('Aprovação desfeita: voltou para análise.'); again(); }
     catch (er) { u.toast(er.message); }
     return;
   }
@@ -282,16 +301,16 @@ async function vUsuarios(root, ctx, topo) {
   const desat = vers.filter(v => v.versao && v.versao !== atual).reduce((s, v) => s + num(v.n), 0);
   root.innerHTML = topo + `<p class="note">Versão atual do app: <b>${u.esc(atual)}</b>. ${vers.filter(v => v.versao).map(v => `${u.esc(v.versao)}: ${num(v.n)} pessoa(s)`).join(' · ') || 'Ninguém registrado ainda.'}${desat ? ` · <b>${desat} desatualizada(s)</b>: recebem o aviso "Atualizar agora" ao abrir o app.` : ''}</p>
   <h2>Trabalhadores (${T.length})</h2>
-  ${T.length ? `<table class="stack"><thead><tr><th>Nome</th><th>Bairro</th><th style="text-align:right">Nota</th><th style="text-align:right">Diárias</th><th style="text-align:right">Faltas</th><th>Situação</th><th>Versão</th></tr></thead><tbody>${T.map(t => `<tr><td data-l="Nome">${u.esc(t.nome)}</td><td data-l="Bairro">${u.esc(t.bairro || '')}</td><td data-l="Nota" style="text-align:right">${num(t.n_avaliacoes) ? num(t.nota).toFixed(1).replace('.', ',') : 'Sem aval.'}</td><td data-l="Diárias" style="text-align:right">${num(t.presencas)}</td><td data-l="Faltas" style="text-align:right">${num(t.faltas)}</td><td data-l="Situação">${u.esc(sit(t))}</td><td data-l="Versão">${ver(t)}</td></tr>`).join('')}</tbody></table>` : u.empty('Nenhum trabalhador cadastrado.')}
+  ${T.length ? `<table class="stack"><thead><tr><th>Nome</th><th>Bairro</th><th style="text-align:right">Nota</th><th style="text-align:right">Diárias</th><th style="text-align:right">Faltas</th><th>Situação</th><th>Versão</th><th>Contato</th></tr></thead><tbody>${T.map(t => `<tr><td data-l="Nome">${u.esc(t.nome)}</td><td data-l="Bairro">${u.esc(t.bairro || '')}</td><td data-l="Nota" style="text-align:right">${num(t.n_avaliacoes) ? num(t.nota).toFixed(1).replace('.', ',') : 'Sem aval.'}</td><td data-l="Diárias" style="text-align:right">${num(t.presencas)}</td><td data-l="Faltas" style="text-align:right">${num(t.faltas)}</td><td data-l="Situação">${u.esc(sit(t))}</td><td data-l="Versão">${ver(t)}</td><td data-l="Contato">${chamar(u, t.whatsapp, 'Chamar', `Olá, ${t.nome || ''}!`) || '–'}</td></tr>`).join('')}</tbody></table>` : u.empty('Nenhum trabalhador cadastrado.')}
   <h2>Contratantes (${C.length})</h2>
-  ${C.length ? `<table class="stack"><thead><tr><th>Nome</th><th>Tipo</th><th>Plano</th><th style="text-align:right">Nota</th><th style="text-align:right">Ocorr.</th><th>Situação</th><th>Versão</th></tr></thead><tbody>${C.map(c => `<tr><td data-l="Nome">${u.esc(c.nome)}</td><td data-l="Tipo">${c.tipo_doc === 'pf' ? 'CPF' : 'CNPJ'}</td><td data-l="Plano">${c.plano === 'mensal' && c.plano_ate && new Date(c.plano_ate + 'T23:59:59') >= new Date() ? 'Mensal' : 'Avulso'}</td><td data-l="Nota" style="text-align:right">${num(c.n_avaliacoes) ? num(c.nota).toFixed(1).replace('.', ',') : 'Sem aval.'}</td><td data-l="Ocorrências" style="text-align:right">${num(c.strikes)}</td><td data-l="Situação">${u.esc(c.status === 'banida' ? 'Banido' : c.status === 'advertida' ? 'Advertido' : 'Ativo')}</td><td data-l="Versão">${ver(c)}</td></tr>`).join('')}</tbody></table>` : u.empty('Nenhum contratante cadastrado.')}`;
+  ${C.length ? `<table class="stack"><thead><tr><th>Nome</th><th>Tipo</th><th>Plano</th><th style="text-align:right">Nota</th><th style="text-align:right">Ocorr.</th><th>Situação</th><th>Versão</th><th>Contato</th></tr></thead><tbody>${C.map(c => `<tr><td data-l="Nome">${u.esc(c.nome)}</td><td data-l="Tipo">${c.tipo_doc === 'pf' ? 'CPF' : 'CNPJ'}</td><td data-l="Plano">${c.plano === 'mensal' && c.plano_ate && new Date(c.plano_ate + 'T23:59:59') >= new Date() ? 'Mensal' : 'Avulso'}</td><td data-l="Nota" style="text-align:right">${num(c.n_avaliacoes) ? num(c.nota).toFixed(1).replace('.', ',') : 'Sem aval.'}</td><td data-l="Ocorrências" style="text-align:right">${num(c.strikes)}</td><td data-l="Situação">${u.esc(c.status === 'banida' ? 'Banido' : c.status === 'advertida' ? 'Advertido' : 'Ativo')}</td><td data-l="Versão">${ver(c)}</td><td data-l="Contato">${chamar(u, c.whatsapp, 'Chamar', `Olá, ${c.nome || ''}!`) || '–'}</td></tr>`).join('')}</tbody></table>` : u.empty('Nenhum contratante cadastrado.')}`;
 }
 
 /* ---------------- Ações ---------------- */
 async function acao(e, root, ctx, rota) {
   const t = e.target.closest('[data-act]'); if (!t) return;
   const u = ctx.ui, again = () => render(rota, root, ctx);
-  if (['mlimpa', 'mtrm', 'mlib', 'mrev', 'moc', 'mbloq', 'mdesb'].includes(t.dataset.act)) return acaoConteudo(t, ctx, again);
+  if (['mlimpa', 'mtrm', 'mlib', 'mrev', 'moc', 'mbloq', 'mdesb', 'mdesf'].includes(t.dataset.act)) return acaoConteudo(t, ctx, again);
   if (t.dataset.act === 'fcres') {
     const box = u.openModal(`<h3>Marcar como resolvido?</h3><label class="lbl">Anotação (só a moderação vê)<textarea data-obs rows="2" maxlength="500" placeholder="Ex.: respondido pelo WhatsApp"></textarea></label>
       <div class="brow"><button class="btn ghost" data-x>Voltar</button><button class="btn" data-ok>Resolvido</button></div>`);
