@@ -406,8 +406,8 @@ select pg_temp.espera_erro($$select criar_vaga(jsonb_build_object('funcao','Sem 
 select (r->>'tipo') = 'trabalhador' and (r->'dados'->>'nome') = 'João Pereira' as ok from definir_tipo('trabalhador') r \gset
 \if :ok \echo 'ok voltou para trabalhador com cadastro mantido' \else \echo 'FALHOU voltar perfil' \q \endif
 select pg_temp.espera_erro(format('select candidatar(%L, array[public.hoje()+9])', :'vagaw'), 'própria vaga');
-select count(*) = 0 as ok from vagas_disponiveis(array[public.hoje()+9]) x where x->>'id' = :'vagaw' \gset
-\if :ok \echo 'ok não vê a própria vaga' \else \echo 'FALHOU própria vaga na lista' \q \endif
+select count(*) = 1 as ok from vagas_disponiveis(array[public.hoje()+9]) x where x->>'id' = :'vagaw' and (x->>'minha')::boolean \gset
+\if :ok \echo 'ok vê a própria vaga marcada como sua (sem poder se candidatar)' \else \echo 'FALHOU própria vaga na lista' \q \endif
 reset role;
 select set_config('request.jwt.claim.sub', :'AD', false) as _sc \gset
 set role authenticated;

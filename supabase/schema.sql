@@ -801,7 +801,10 @@ begin
       case when p_lat is not null and p_lng is not null and v.lat is not null and v.lng is not null
         then round(public._dist_m(p_lat, p_lng, v.lat, v.lng) / 1000.0, 1) end as dist_km
     from public.vagas v join public.contratantes c on c.id = v.contratante_id
-    where v.status = 'aberta' and v.moderacao = 'ok' and c.status <> 'banida' and v.contratante_id <> t.id
+    -- a própria vaga também aparece (marcada como "Sua vaga"), para a pessoa ver que foi publicada;
+    -- se estiver em análise da moderação, só o dono vê. Candidatar-se a ela continua bloqueado.
+    where v.status = 'aberta' and c.status <> 'banida'
+      and (v.moderacao = 'ok' or (v.contratante_id = t.id and v.moderacao = 'analise'))
       and not exists (select 1 from public.candidaturas x where x.vaga_id = v.id and x.trabalhador_id = t.id)
       and not exists (select 1 from public.vagas_dispensadas x where x.vaga_id = v.id and x.trabalhador_id = t.id)
       and exists (select 1 from unnest(v.dias) d
@@ -818,6 +821,7 @@ begin
     'proximo_inicio', b.prox, 'sos', coalesce(b.prox < now() + interval '12 hours', false),
     'contratante_nome', b.c_nome, 'contratante_nota', b.c_nota, 'contratante_n', b.c_n,
     'contratante_logo', b.c_logo, 'contratante_plano', b.c_plano, 'contratante_pf', b.c_tipo = 'pf',
+    'minha', b.contratante_id = t.id, 'em_analise', b.moderacao = 'analise',
     'confirmados', (select count(*) from public.candidaturas x where x.vaga_id = b.id
                       and x.status in ('liberada','confirmada','concluida')))
   from base b
