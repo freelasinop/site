@@ -318,3 +318,5 @@ h1{font-weight:800}h2,h3{font-weight:700}
 .vitrine-intro h2{margin-top:0}
 .vitrine-intro p{color:var(--mut);margin:0}
 .vitrine-intro a{color:var(--pet);font-weight:600}
+.tag-sua{align-self:flex-start;background:var(--pet);color:#fff;font-size:13px;font-weight:700;padding:3px 10px;border-radius:99px}
+.note.sua-vaga{margin:8px 0}
