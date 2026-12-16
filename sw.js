@@ -1,7 +1,7 @@
 // Service worker: deixa o app abrir sem internet (check-in offline e código de presença).
 // Arquivos do site: rede primeiro, cópia guardada se estiver sem internet. Bibliotecas do CDN: cópia guardada
 // primeiro, atualizada em segundo plano. Banco (Supabase) e pagamentos nunca passam pelo cache.
-const VERSAO = 'fs-v17';
+const VERSAO = 'fs-v18';
 const BASE = ['/app.html', '/css/style.css', '/fonts/fontes.css', '/fonts/bitter.woff', '/fonts/dmsans.woff', '/js/app.js', '/js/sb.js', '/js/ui.js', '/js/auth.js', '/js/config.js',
   '/js/versao.js', '/js/notificacoes.js', '/js/conta.js', '/js/trabalhador.js', '/js/contratante.js', '/js/admin.js', '/js/mapa.js', '/js/codigo.js', '/js/offline.js',
   '/img/logo-email.png'];
