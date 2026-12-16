@@ -425,7 +425,7 @@ function vNova(root, ctx, ed) {
         if (mapaSel) mapaSel.marcar(p.lat, p.lng, 17);
         txt.textContent = `Ponto marcado onde você está (precisão de ${p.precisao} m). Buscando o endereço…`;
         const end = await enderecoDoPonto(p.lat, p.lng).catch(() => null);
-        if (!end) { txt.textContent = `Ponto marcado onde você está (precisão de ${p.precisao} m). Não achamos o nome da rua: preencha o endereço e o bairro.`; return; }
+        if (!end) { txt.textContent = `Ponto marcado onde você está (precisão de ${p.precisao} m). O mapa não tem o nome da rua aqui (comum em loteamento novo): digite o endereço e o bairro.`; return; }
         const mudou = [];
         if (end.endereco && f.endereco.value.trim() !== end.endereco) { f.endereco.value = end.endereco; mudou.push('endereço'); }
         if (end.bairro && f.bairro.value.trim() !== end.bairro) { f.bairro.value = end.bairro; mudou.push('bairro'); }

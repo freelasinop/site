@@ -59,14 +59,27 @@ export async function buscarEndereco(endereco, bairro = '') {
 
 // Endereço do ponto (GPS ou alfinete), pelo OpenStreetMap. Devolve { endereco, bairro } ou null.
 // O número da casa quase nunca está no mapa: a pessoa confere e completa.
-export async function enderecoDoPonto(lat, lng) {
-  const q = new URLSearchParams({ format: 'jsonv2', lat: String(lat), lon: String(lng), zoom: '18', addressdetails: '1' });
+async function reverso(lat, lng, zoom) {
+  const q = new URLSearchParams({ format: 'jsonv2', lat: String(lat), lon: String(lng), zoom: String(zoom), addressdetails: '1' });
   const r = await fetch('https://nominatim.openstreetmap.org/reverse?' + q, { headers: { 'Accept-Language': 'pt-BR' } });
   if (!r.ok) return null;
   const j = await r.json().catch(() => null);
-  const a = j && j.address;
+  return (j && j.address) || null;
+}
+const ruaDe = a => (a && (a.road || a.pedestrian || a.residential || a.footway || a.path || a.service || a.track)) || '';
+
+export async function enderecoDoPonto(lat, lng) {
+  // 1º o ponto exato; se o mapa não tiver rua ali (comum em loteamento novo), procura a rua mais próxima
+  let a = await reverso(lat, lng, 18).catch(() => null);
+  if (!ruaDe(a)) {
+    for (const z of [17, 16]) {
+      const b = await reverso(lat, lng, z).catch(() => null);
+      if (ruaDe(b)) { a = { ...(a || {}), ...b, house_number: (a && a.house_number) || undefined }; break; }
+      if (!a && b) a = b;
+    }
+  }
   if (!a) return null;
-  const rua = a.road || a.pedestrian || a.residential || a.footway || '';
+  const rua = ruaDe(a);
   const endereco = rua ? rua + (a.house_number ? ', ' + a.house_number : '') : '';
   let bairro = a.suburb || a.neighbourhood || a.quarter || a.city_district || a.hamlet || '';
   // Em Sinop o mapa quase nunca tem o bairro: busca pelo CEP do ponto (ViaCEP).

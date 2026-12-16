@@ -83,7 +83,6 @@ async function vagas(root, ctx) {
   if (!S.sel.size) corpo = ui.empty('<b>Marque os dias em que você está livre</b><span>As vagas desses dias aparecem aqui.</span>');
   else if (!lista.length) corpo = ui.empty(`<b>Nenhuma vaga ${usarRaio ? `num raio de ${S.raio} km` : 'nesses dias'}</b><span>${usarRaio ? 'Aumente a distância ou marque outros dias.' : 'Marque outros dias.'} Novas vagas entram todo dia.</span>${ctx.perfil?.tem_contratante ? '<span>As vagas que você publicou no modo Contratar não aparecem aqui: ninguém pode se candidatar à própria vaga.</span>' : ''}`);
   else corpo = `<div class="lhead"><span class="mut" id="vcont"></span><label class="mut small">Ordenar <select id="ord"><option value="perto"${S.ord === 'perto' ? ' selected' : ''}>Mais perto</option><option value="valor"${S.ord === 'valor' ? ' selected' : ''}>Maior diária</option></select></label></div>
-    ${ctx.perfil?.tem_contratante ? '<p class="mut small" style="margin:0 0 8px">As vagas que você publicou no modo Contratar não aparecem aqui: ninguém pode se candidatar à própria vaga.</p>' : ''}
     <div id="deck"></div>`;
   const rodapeDisp = nDisp ? `<p class="mut small center" style="margin-top:14px">Você marcou ${nDisp} vaga(s) como "não tenho interesse". <button type="button" class="linkbtn" id="recDisp">Mostrar de novo</button></p>` : '';
   if (S.sel.size && !lista.length && nDisp) corpo += rodapeDisp;
@@ -152,6 +151,13 @@ async function vagas(root, ctx) {
         <div class="brow sm center navv">${pos > 0 ? '<button type="button" class="linkbtn" data-ant>‹ Vaga anterior</button>' : ''}${pos < lista.length - 1 ? '<button type="button" class="linkbtn" data-prox>Pular por agora ›</button>' : ''}</div>
         <p class="note small">Só se candidate se puder ir: quando o contratante liberar seu contato, você tem 12 h para confirmar.</p>${desf}`;
     }
+    // a própria vaga aparece para a pessoa ver que foi publicada, sem os botões de candidatura
+    if (v && v.minha) {
+      deck.querySelector('.decide')?.replaceWith(Object.assign(document.createElement('p'), { className: 'note sua-vaga',
+        innerHTML: `<b>Esta é a sua vaga${v.em_analise ? ', aguardando a moderação' : ''}.</b> É assim que os trabalhadores a veem${v.em_analise ? ' depois de aprovada' : ''}. Você não pode se candidatar a ela; acompanhe os candidatos no modo Contratar.` }));
+      deck.querySelector('.note.small')?.remove();
+      deck.querySelectorAll('[data-vd]').forEach(b => { b.disabled = true; });
+    }
     deck.querySelectorAll('[data-vd]').forEach(b => b.addEventListener('click', () => { b.classList.toggle('on'); b.setAttribute('aria-pressed', b.classList.contains('on')); }));
     deck.querySelectorAll('[data-vavalc]').forEach(b => b.addEventListener('click', () => ui.verAvaliacoes(rpc, b.dataset.vavalc, 'vaga', 'Avaliações de ' + (b.dataset.nome || 'quem contrata'))));
     const bs = deck.querySelector('[data-sim]'), bn = deck.querySelector('[data-nao]');
@@ -173,7 +179,7 @@ function cartao(v, ui, ocup) {
   const logo = v.contratante_logo ? `<img class="logo" src="${ui.esc(fotoUrl(v.contratante_logo))}" alt="Logo de ${ui.esc(v.contratante_nome)}" width="40" height="40">` : `<div class="logo">${ui.esc(ui.ini(v.contratante_nome))}</div>`;
   const vd = (v.dias || []).map(dia).filter(d => !ocup.has(d) && d >= ui.hoje());
   return `<article class="vcartao frente" aria-label="${ui.esc(v.funcao)}">
-    <span class="k">Vaga freela${v.sos ? ` <span class="sos-b" title="Serviço imediato">SOS · começa ${ui.esc(quandoComeca(v.proximo_inicio))}</span>` : ''}</span>
+    ${v.minha ? '<span class="tag-sua">Sua vaga</span>' : ''}<span class="k">Vaga freela${v.sos ? ` <span class="sos-b" title="Serviço imediato">SOS · começa ${ui.esc(quandoComeca(v.proximo_inicio))}</span>` : ''}</span>
     <h3>${ui.esc(v.funcao)}</h3>
     <div class="val">${v.valor_combinar ? 'A combinar' : `${ui.brl(v.valor_diaria).replace(',00', '')}<small>por dia</small>`}</div>
     <div class="chips" role="group" aria-label="Dias que você quer">${vd.map(d => { const on = S.sel.has(d); return `<button type="button" class="chip pick ${on ? 'on' : ''}" data-vd="${ui.esc(v.id)}" data-d="${d}" aria-pressed="${on}">${ui.esc(ui.lbl(d))}</button>`; }).join('')}</div>
