@@ -926,6 +926,14 @@ select (admin_moderar('vaga', :'vzap', 'revisado'))->>'ok' = 'true' as ok \gset
 select not exists (select 1 from jsonb_array_elements(admin_moderacao()->'atencao') x where x->>'id' = :'vzap')
   and exists (select 1 from jsonb_array_elements(admin_moderacao()->'ocultas') x where x->>'id' = :'vgrave' and x->>'motivo' = 'Exploração sexual') as ok \gset
 \if :ok \echo 'ok ocultar e marcar como conferido' \else \echo 'FALHOU admin_moderar' \q \endif
+select exists (select 1 from jsonb_array_elements(admin_moderacao()->'aprovados') x where x->>'id' = :'vzap') as ok \gset
+\if :ok \echo 'ok aprovado aparece em Aprovados' \else \echo 'FALHOU lista de aprovados' \q \endif
+select (admin_moderar('vaga', :'vzap', 'desfazer'))->>'ok' = 'true' as ok \gset
+select not exists (select 1 from jsonb_array_elements(admin_moderacao()->'aprovados') x where x->>'id' = :'vzap')
+  and exists (select 1 from jsonb_array_elements(admin_moderacao()->'analise') x where x->>'id' = :'vzap') as ok \gset
+\if :ok \echo 'ok desfazer aprovação volta para análise' \else \echo 'FALHOU desfazer aprovação' \q \endif
+select pg_temp.espera_erro(format('select admin_moderar(%L, %L, %L)', 'vaga', :'vzap', 'desfazer'), 'não está aprovado');
+select (admin_moderar('vaga', :'vzap', 'liberar'))->>'ok' = 'true' as ok \gset
 select jsonb_array_length(admin_buscar_conteudo('programa')) >= 1 as ok \gset
 \if :ok \echo 'ok busca livre de conteúdo' \else \echo 'FALHOU admin_buscar_conteudo' \q \endif
 select (admin_termo('Rinha de Galo', 'grave', 'crime'))->>'termo' = 'rinha de galo' as ok \gset

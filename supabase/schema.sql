@@ -2963,6 +2963,11 @@ end $$;
 select public._reanalisar_conteudo();
 
 -- Itens para a tela de moderação
+-- quando a moderação aprovou (para poder desfazer)
+alter table public.vagas add column if not exists moderado_em timestamptz;
+alter table public.profissionais add column if not exists moderado_em timestamptz;
+alter table public.trabalhadores add column if not exists moderado_em timestamptz;
+
 create or replace function public._mod_item_vaga(v public.vagas) returns jsonb
 language sql stable security definer set search_path = public as $$
   select jsonb_build_object('tipo', 'vaga', 'id', v.id, 'titulo', v.funcao, 'texto', public._texto_vaga(v),
@@ -2972,7 +2977,7 @@ language sql stable security definer set search_path = public as $$
     'detalhe', v.bairro || ' · ' || case when v.valor_combinar then 'valor a combinar' else 'R$ ' || replace(to_char(v.valor_diaria, 'FM999G990D00'), '.', ',') end || ' · '
       || (select string_agg(to_char(d, 'DD/MM'), ', ' order by d) from unnest(v.dias) d),
     'created_at', v.created_at, 'dono_tipo', 'contratante', 'dono_id', c.id, 'dono_nome', c.nome,
-    'dono_whatsapp', c.whatsapp, 'dono_bloqueado', c.status = 'banida')
+    'dono_whatsapp', c.whatsapp, 'dono_bloqueado', c.status = 'banida', 'moderado_em', v.moderado_em)
   from public.contratantes c where c.id = v.contratante_id
 $$;
 create or replace function public._mod_item_prof(p public.profissionais) returns jsonb
@@ -2981,14 +2986,14 @@ language sql stable security definer set search_path = public as $$
     'alertas', p.alertas, 'graves', (select coalesce(array_agg(termo), '{}') from public.moderacao_termos where termo = any(p.alertas) and gravidade = 'grave'),
     'moderacao', p.moderacao, 'motivo', p.moderacao_motivo, 'revisado', p.alertas_revisado, 'situacao', p.status,
     'detalhe', '/p/' || p.slug, 'slug', p.slug, 'created_at', p.created_at, 'dono_tipo', 'profissional', 'dono_id', p.id,
-    'dono_nome', p.nome, 'dono_whatsapp', p.whatsapp, 'dono_bloqueado', p.status = 'banido')
+    'dono_nome', p.nome, 'dono_whatsapp', p.whatsapp, 'dono_bloqueado', p.status = 'banido', 'moderado_em', p.moderado_em)
 $$;
 create or replace function public._mod_item_trab(t public.trabalhadores) returns jsonb
 language sql stable security definer set search_path = public as $$
   select jsonb_build_object('tipo', 'curriculo', 'id', t.id, 'titulo', t.nome, 'texto', t.apresentacao,
     'alertas', t.alertas, 'graves', (select coalesce(array_agg(termo), '{}') from public.moderacao_termos where termo = any(t.alertas) and gravidade = 'grave'),
     'moderacao', 'ok', 'revisado', t.alertas_revisado, 'detalhe', coalesce(t.bairro, ''), 'created_at', t.created_at,
-    'dono_tipo', 'trabalhador', 'dono_id', t.id, 'dono_nome', t.nome, 'dono_whatsapp', t.whatsapp, 'dono_bloqueado', t.banido)
+    'dono_tipo', 'trabalhador', 'dono_id', t.id, 'dono_nome', t.nome, 'dono_whatsapp', t.whatsapp, 'dono_bloqueado', t.banido, 'moderado_em', t.moderado_em)
 $$;
 
 create or replace function public.admin_moderacao() returns jsonb
@@ -3003,6 +3008,14 @@ begin
         select public._mod_item_vaga(v) x from public.vagas v where v.moderacao = 'ok' and v.status = 'aberta' and not v.alertas_revisado
         union all select public._mod_item_prof(p) from public.profissionais p where p.moderacao = 'ok' and not p.alertas_revisado
         union all select public._mod_item_trab(t) from public.trabalhadores t where not t.banido and not t.alertas_revisado) y), '[]'::jsonb),
+    -- aprovados pela moderação nos últimos 30 dias (dá para desfazer)
+    'aprovados', coalesce((select jsonb_agg(x order by x->>'moderado_em' desc) from (
+        (select public._mod_item_vaga(v) x from public.vagas v where v.moderacao = 'ok' and v.status = 'aberta'
+          and v.moderado_em > now() - interval '30 days' order by v.moderado_em desc limit 50)
+        union all (select public._mod_item_prof(p) from public.profissionais p where p.moderacao = 'ok'
+          and p.moderado_em > now() - interval '30 days' order by p.moderado_em desc limit 50)
+        union all (select public._mod_item_trab(t) from public.trabalhadores t where not t.banido
+          and t.moderado_em > now() - interval '30 days' order by t.moderado_em desc limit 50)) y), '[]'::jsonb),
     'ocultas', coalesce((select jsonb_agg(x order by x->>'created_at' desc) from (
         select public._mod_item_vaga(v) x from public.vagas v where v.moderacao = 'oculta' and v.status = 'aberta'
         union all select public._mod_item_prof(p) from public.profissionais p where p.moderacao = 'oculta') y), '[]'::jsonb),
@@ -3042,20 +3055,35 @@ language plpgsql security definer set search_path = public as $$
 declare mot text := left(nullif(btrim(coalesce(p_motivo, '')), ''), 300);
 begin
   if not public.is_admin() then raise exception 'Acesso restrito à administração.'; end if;
-  if p_acao not in ('liberar','ocultar','revisado') then raise exception 'Ação inválida.'; end if;
+  if p_acao not in ('liberar','ocultar','revisado','desfazer') then raise exception 'Ação inválida.'; end if;
   if p_acao = 'ocultar' and mot is null then raise exception 'Escreva o motivo (o dono do anúncio vê).'; end if;
+  -- desfazer a aprovação: volta para a análise (vaga/anúncio saem do site até nova decisão)
+  if p_acao = 'desfazer' then
+    if p_tipo = 'vaga' then
+      update public.vagas set moderacao = 'analise', alertas_revisado = false, moderado_em = null where id = p_id and moderacao = 'ok';
+    elsif p_tipo = 'anuncio' then
+      update public.profissionais set moderacao = 'analise', alertas_revisado = false, moderado_em = null where id = p_id and moderacao = 'ok';
+    elsif p_tipo = 'curriculo' then
+      update public.trabalhadores set alertas_revisado = false, moderado_em = null where id = p_id;
+    else raise exception 'Tipo inválido.';
+    end if;
+    if not found then raise exception 'Este item não está aprovado.'; end if;
+    return jsonb_build_object('ok', true);
+  end if;
   if p_tipo = 'vaga' then
     update public.vagas set alertas_revisado = true,
+      moderado_em = case when p_acao in ('liberar','revisado') then now() else moderado_em end,
       moderacao = case p_acao when 'ocultar' then 'oculta' when 'liberar' then 'ok' else moderacao end,
       moderacao_motivo = case p_acao when 'ocultar' then mot when 'liberar' then null else moderacao_motivo end
     where id = p_id;
   elsif p_tipo = 'anuncio' then
     update public.profissionais set alertas_revisado = true,
+      moderado_em = case when p_acao in ('liberar','revisado') then now() else moderado_em end,
       moderacao = case p_acao when 'ocultar' then 'oculta' when 'liberar' then 'ok' else moderacao end,
       moderacao_motivo = case p_acao when 'ocultar' then mot when 'liberar' then null else moderacao_motivo end
     where id = p_id;
   elsif p_tipo = 'curriculo' and p_acao = 'revisado' then
-    update public.trabalhadores set alertas_revisado = true where id = p_id;
+    update public.trabalhadores set alertas_revisado = true, moderado_em = now() where id = p_id;
   else raise exception 'Ação inválida para este item.';
   end if;
   if not found then raise exception 'Item não encontrado.'; end if;
