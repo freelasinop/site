@@ -1623,7 +1623,8 @@ await cenario('Profissionais: anúncio, horário livre, vitrine, avaliação ver
   await page.click('[data-tipo=profissional]');
   await page.waitForFunction(() => location.hash.startsWith('#p/'), null, { timeout: 8000 }); await semSpinner(page);
   check(/até 10\/01 ganha 3 meses grátis/.test(await textoView(page)), 'cadastro mostra a oferta de lançamento (3 meses grátis)');
-  check(await page.locator('[data-modo=profissional].on').count() === 1, 'topo mostra o modo Anunciar ativo');
+  check(await page.locator('[data-modo=profissional].on').count() === 1 && (await page.locator('[data-modo=profissional]').innerText()).includes('Vitrine'), 'topo mostra o modo Vitrine ativo');
+  check(/Vitrine de profissionais/.test(await textoView(page)) && /prestam? serviços em Sinop e região|presta serviços em Sinop e região/.test(await textoView(page)), 'topo da Vitrine explica o que é');
   await tela(page, 'Profissional - criar anúncio');
   const f = 'form[data-f]';
   await page.setInputFiles('[data-foto]', img('eu.png'));
@@ -1830,6 +1831,13 @@ await cenario('Moderação de conteúdo: palavra grave oculta a vaga, moderaçã
   await adm.click('[data-act=mlimpa]'); await semSpinner(adm);
   await adm.click(`[data-act=mlib][data-id="${vid}"]`);
   check(await toast(adm, 'Liberado') && (await val(`select moderacao from vagas where id = ${lit(vid)}`)) === 'ok', 'moderação libera a vaga');
+  await semSpinner(adm);
+  const zap = adm.locator(`a.zap`).first();
+  check(await zap.count() > 0 && /wa\.me\/55\d{10,11}\?text=/.test(await zap.getAttribute('href')), 'botão de chamar no WhatsApp com número limpo e mensagem');
+  await adm.click(`[data-act=mdesf][data-id="${vid}"]`);
+  await limparToasts(adm); await adm.click('#cfok');
+  check(await toast(adm, 'Aprovação desfeita') && (await val(`select moderacao from vagas where id = ${lit(vid)}`)) === 'analise', 'desfazer aprovação volta a vaga para análise');
+  await tela(adm, 'Moderação - desfazer aprovação');
   await sql(`update vagas set status = 'encerrada' where id = ${lit(vid)}`);
 });
 
@@ -2068,7 +2076,7 @@ await cenario('Cupons: moderação cria e edita, profissional usa no PIX (50% e 
   await page.click('#who .buscar');
   await page.waitForURL(/\/profissionais/, { waitUntil: 'commit' });
   await page.waitForSelector('#who .modos [data-modo="profissional"]', { timeout: 8000 });
-  check(await page.locator('#who .modos [data-modo]').count() === 3 && await page.locator('#who .buscar.on').count() === 1, 'na vitrine, o topo mantém Trabalhar, Contratar, Anunciar e Buscar marcado');
+  check(await page.locator('#who .modos [data-modo]').count() === 3 && await page.locator('#who .buscar.on').count() === 1, 'na vitrine, o topo mantém Trabalhar, Contratar, Vitrine e Buscar marcado');
   await page.click('#who [data-modo="profissional"]');
   await page.waitForFunction(() => location.pathname.startsWith('/app') && location.hash.startsWith('#p/'), null, { timeout: 8000 });
   check(true, 'Anunciar volta para o app no modo certo');
@@ -2089,6 +2097,7 @@ await cenario('Cupons: moderação cria e edita, profissional usa no PIX (50% e 
   await limparToasts(page); await page.click('#modal [data-fake-pagar]');
   check(await toast(page, 'Cartão cadastrado'), 'cartão aceito: assinatura feita sem sair do site');
   await semSpinner(page);
+  await page.waitForFunction(() => /Renovação automática no cartão ativa/.test(document.querySelector('#view')?.innerText || ''), null, { timeout: 8000 }).catch(() => {});
   check(/Renovação automática no cartão ativa/.test(await textoView(page)), 'tela mostra a renovação automática ativa');
   await tela(page, 'Profissional - cartão no site');
   await page.request.get(BASE + '/__e2e/mp?on=0');
