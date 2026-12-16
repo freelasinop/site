@@ -1564,7 +1564,10 @@ await cenario('Troca de perfil: trabalhar e contratar na mesma conta', async () 
   await semSpinner(page);
   check((await page.evaluate(() => location.hash)) === '#t/vagas', 'cadastro de trabalhador mantido (vai direto para Vagas)');
   await page.click('[data-raio="0"]'); await semSpinner(page);
-  check(!(await todasVagas(page)).some(x => x.h3 === 'Ajudante de mudança'), 'não vê a própria vaga');
+  const propria = await focarVaga(page, 'Ajudante de mudança');
+  check(!!propria && /Sua vaga/.test(await propria.innerText()), 'vê a própria vaga marcada "Sua vaga"');
+  check(await page.locator('[data-sim]').count() === 0 && /não pode se candidatar a ela/.test(await textoView(page)), 'sem botão de candidatura na própria vaga');
+  await tela(page, 'Trabalhar - a própria vaga');
   const r = await dbRpc(U.W1.uid, 'candidatar', { p_vaga: await vagaId('W1', 'Ajudante de mudança'), p_dias: [D(9)] });
   check(r.error && /própria vaga/.test(r.error.message), 'não pode se candidatar à própria vaga (banco)');
   await aba(page, 'Meu cadastro');
@@ -1573,7 +1576,6 @@ await cenario('Troca de perfil: trabalhar e contratar na mesma conta', async () 
   check((await page.evaluate(() => location.hash)) === '#c/vagas', 'cadastro de contratante mantido (vai para Minhas vagas)');
   check(/Ajudante de mudança/.test(await textoView(page)), 'vagas do contratante continuam lá');
   await page.click('#who [data-modo=trabalhador]'); await page.waitForFunction(() => location.hash.startsWith('#t/'), null, { timeout: 8000 }); await semSpinner(page);
-  check(/publicou no modo Contratar não aparecem/.test(await textoView(page)), 'explica que a própria vaga não aparece em Vagas');
 
   // modo Anunciar: anúncio já vem com os dados do cadastro
   await page.click('#who [data-modo=profissional]'); await page.waitForFunction(() => location.hash.startsWith('#p/'), null, { timeout: 8000 }); await semSpinner(page);
