@@ -313,3 +313,8 @@ h1{font-weight:800}h2,h3{font-weight:700}
 .vcartao.tras{display:none}
 .vcartao.frente{box-shadow:0 18px 40px -30px rgba(0,63,75,.45)}
 .vcartao.meio{transform:rotate(2deg) translate(6px,6px);background:#eef3f3;border-color:#e1e8e8}
+.btn.zap{border-color:#25D366}
+.vitrine-intro{border-bottom:1px solid var(--line);padding-bottom:14px;margin-bottom:16px}
+.vitrine-intro h2{margin-top:0}
+.vitrine-intro p{color:var(--mut);margin:0}
+.vitrine-intro a{color:var(--pet);font-weight:600}
