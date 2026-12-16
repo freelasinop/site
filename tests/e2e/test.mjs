@@ -1838,6 +1838,17 @@ await cenario('Moderação de conteúdo: palavra grave oculta a vaga, moderaçã
   await limparToasts(adm); await adm.click('#cfok');
   check(await toast(adm, 'Aprovação desfeita') && (await val(`select moderacao from vagas where id = ${lit(vid)}`)) === 'analise', 'desfazer aprovação volta a vaga para análise');
   await tela(adm, 'Moderação - desfazer aprovação');
+  await semSpinner(adm);
+  check(/Todas as vagas \(\d+\)/.test(await textoView(adm)), 'moderação mostra todas as vagas cadastradas');
+  await adm.click('[data-act=mtodos][data-tipo=anuncio]'); await semSpinner(adm);
+  check(/Todas as anúncios da vitrine|Todas os anúncios|anúncios da vitrine \(\d+\)/.test(await textoView(adm)), 'alterna para todos os anúncios');
+  await adm.click('[data-act=mtodos][data-tipo=vaga]'); await semSpinner(adm);
+  await adm.click(`[data-act=mexc][data-id="${vid}"] >> nth=0`);
+  await adm.click('#modal [data-ok]');
+  check(/motivo/i.test(await adm.innerText('#modal [data-e]')), 'excluir pede o motivo');
+  await adm.fill('#modal [data-obs]', 'Vaga de teste');
+  await limparToasts(adm); await adm.click('#modal [data-ok]');
+  check(await toast(adm, 'Vaga excluída') && (await val(`select count(*) from vagas where id = ${lit(vid)}`)) === '0', 'moderação exclui a vaga publicada');
   await sql(`update vagas set status = 'encerrada' where id = ${lit(vid)}`);
 });
 
