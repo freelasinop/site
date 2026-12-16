@@ -3462,3 +3462,69 @@ begin
     end;
   end if;
 end $$;
+
+-- =====================================================================
+-- Moderação: lista de TODAS as vagas/anúncios e exclusão pela moderação (dez/2026)
+-- =====================================================================
+create or replace function public.admin_listar_conteudo(p_tipo text, p_pagina int default 0) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare pg int := greatest(coalesce(p_pagina, 0), 0); itens jsonb; total int;
+begin
+  if not public.is_admin() then raise exception 'Acesso restrito à administração.'; end if;
+  if p_tipo = 'vaga' then
+    select count(*) into total from public.vagas;
+    select coalesce(jsonb_agg(x), '[]'::jsonb) into itens from (
+      select public._mod_item_vaga(v) x from public.vagas v order by v.created_at desc limit 30 offset pg * 30) y;
+  elsif p_tipo = 'anuncio' then
+    select count(*) into total from public.profissionais;
+    select coalesce(jsonb_agg(x), '[]'::jsonb) into itens from (
+      select public._mod_item_prof(p) x from public.profissionais p order by p.created_at desc limit 30 offset pg * 30) y;
+  else raise exception 'Tipo inválido.';
+  end if;
+  return jsonb_build_object('itens', itens, 'total', total, 'mais', total > (pg + 1) * 30);
+end $$;
+
+create or replace function public.admin_excluir_conteudo(p_tipo text, p_id uuid, p_motivo text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare mot text := left(nullif(btrim(coalesce(p_motivo, '')), ''), 300); v public.vagas; p public.profissionais;
+begin
+  if not public.is_admin() then raise exception 'Acesso restrito à administração.'; end if;
+  if mot is null then raise exception 'Escreva o motivo da exclusão (o dono recebe o aviso).'; end if;
+  if p_tipo = 'vaga' then
+    select * into v from public.vagas where id = p_id for update;
+    if v.id is null then raise exception 'Vaga não encontrada.'; end if;
+    -- avisa o dono e quem estava no meio de uma candidatura
+    perform public._notificar(v.contratante_id, 'moderacao', 'Vaga removida pela moderação',
+      'A vaga "' || v.funcao || '" foi excluída. Motivo: ' || mot, '#c/vagas', 'vaga-excluida-' || v.id);
+    perform public._notificar(c.trabalhador_id, 'moderacao', 'Vaga removida',
+      'A vaga "' || v.funcao || '" foi excluída pela moderação.', '#t/minhas', 'vaga-excluida-' || v.id)
+      from public.candidaturas c where c.vaga_id = v.id and c.status in ('enviada','liberada','confirmada');
+    create temp table if not exists _alvos_exc (alvo_id uuid, alvo_tipo text) on commit drop;
+    insert into _alvos_exc select distinct a.alvo_id, a.alvo_tipo from public.avaliacoes a
+      join public.candidaturas c on c.id = a.candidatura_id where c.vaga_id = v.id;
+    delete from public.vagas where id = v.id;
+    -- notas de quem tinha avaliação ligada a essa vaga
+    update public.trabalhadores t set
+      nota = coalesce((select round(avg(a.estrelas), 2) from public.avaliacoes a where a.alvo_id = t.id and a.aplicada), 5),
+      n_avaliacoes = (select count(*) from public.avaliacoes a where a.alvo_id = t.id and a.aplicada)
+      where t.id in (select alvo_id from _alvos_exc where alvo_tipo = 'trabalhador');
+    update public.contratantes c set
+      nota = coalesce((select round(avg(a.estrelas), 2) from public.avaliacoes a where a.alvo_id = c.id and a.aplicada), 5),
+      n_avaliacoes = (select count(*) from public.avaliacoes a where a.alvo_id = c.id and a.aplicada)
+      where c.id in (select alvo_id from _alvos_exc where alvo_tipo = 'contratante');
+    delete from _alvos_exc;
+  elsif p_tipo = 'anuncio' then
+    select * into p from public.profissionais where id = p_id for update;
+    if p.id is null then raise exception 'Anúncio não encontrado.'; end if;
+    if p.asaas_assinatura is not null then
+      raise exception 'Este anúncio tem renovação automática no cartão ativa. Peça ao profissional para cancelar em Assinatura, ou oculte o anúncio.';
+    end if;
+    insert into public.pagamentos_arquivo (usuario_id, origem, dados)
+      select p.id, 'profissional', to_jsonb(pp) from public.prof_pagamentos pp where pp.profissional_id = p.id and pp.status = 'pago';
+    perform public._notificar(p.id, 'moderacao', 'Anúncio removido pela moderação',
+      'Seu anúncio na vitrine foi excluído. Motivo: ' || mot, '#p/perfil', 'anuncio-excluido-' || p.id || '-' || extract(epoch from now())::bigint);
+    delete from public.profissionais where id = p.id;
+  else raise exception 'Tipo inválido.';
+  end if;
+  return jsonb_build_object('ok', true);
+end $$;

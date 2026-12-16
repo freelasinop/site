@@ -934,6 +934,9 @@ select not exists (select 1 from jsonb_array_elements(admin_moderacao()->'aprova
 \if :ok \echo 'ok desfazer aprovação volta para análise' \else \echo 'FALHOU desfazer aprovação' \q \endif
 select pg_temp.espera_erro(format('select admin_moderar(%L, %L, %L)', 'vaga', :'vzap', 'desfazer'), 'não está aprovado');
 select (admin_moderar('vaga', :'vzap', 'liberar'))->>'ok' = 'true' as ok \gset
+select (admin_listar_conteudo('vaga'))->'total' is not null
+  and exists (select 1 from jsonb_array_elements(admin_listar_conteudo('vaga')->'itens') x where x->>'id' = :'vzap') as ok \gset
+\if :ok \echo 'ok moderação lista todas as vagas' \else \echo 'FALHOU admin_listar_conteudo' \q \endif
 select jsonb_array_length(admin_buscar_conteudo('programa')) >= 1 as ok \gset
 \if :ok \echo 'ok busca livre de conteúdo' \else \echo 'FALHOU admin_buscar_conteudo' \q \endif
 select (admin_termo('Rinha de Galo', 'grave', 'crime'))->>'termo' = 'rinha de galo' as ok \gset
@@ -972,6 +975,14 @@ select (select status from contratantes where id = :'C1') = 'ativa'
   and (select moderacao from vagas where id = :'vzap') = 'ok' and (select moderacao from vagas where id = :'vgrave') = 'oculta'
   and _trabalhador_bloqueio(t) like '%moderação: Mini currículo ofensivo' as ok from trabalhadores t where t.id = :'W2' \gset
 \if :ok \echo 'ok desbloquear devolve as vagas; trabalhador bloqueado vê o motivo' \else \echo 'FALHOU desbloquear' \q \endif
+select set_config('request.jwt.claim.sub', :'AD', false) as _sc \gset
+set role authenticated;
+select pg_temp.espera_erro(format('select admin_excluir_conteudo(%L, %L, %L)', 'vaga', :'vzap', ''), 'motivo');
+select (admin_excluir_conteudo('vaga', :'vzap', 'Vaga duplicada'))->>'ok' = 'true' as ok \gset
+select not exists (select 1 from jsonb_array_elements(admin_listar_conteudo('vaga')->'itens') x where x->>'id' = :'vzap') as ok \gset
+\if :ok \echo 'ok moderação exclui vaga publicada' \else \echo 'FALHOU excluir vaga' \q \endif
+select pg_temp.espera_erro(format('select admin_excluir_conteudo(%L, %L, %L)', 'vaga', :'vzap', 'x'), 'não encontrada');
+reset role;
 select set_config('request.jwt.claim.sub', :'AD', false) as _sc \gset
 set role authenticated;
 select admin_bloquear('trabalhador', :'W2', false) is not null as _x \gset
