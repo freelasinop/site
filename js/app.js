@@ -23,7 +23,12 @@ function go(hash) { if (location.hash === hash) route(); else location.hash = ha
 function lerHash() {
   let h = location.hash.replace(/^#/, '');
   const [path, q] = h.split('?');
-  if (q) { const p = new URLSearchParams(q).get('perfil'); if (p) try { localStorage.setItem('fs-perfil', p); } catch (e) {} }
+  // com perfil: abre aquele cadastro; "#criar" sem perfil (link antigo ou botão Cadastre-se): sempre a 1ª pergunta
+  const pq = q ? new URLSearchParams(q).get('perfil') : null;
+  try {
+    if (pq) { localStorage.setItem('fs-perfil', pq); if (pq === 'ambos') localStorage.setItem('fs-ambos', '1'); else localStorage.removeItem('fs-ambos'); }
+    else if (path === 'criar') { localStorage.removeItem('fs-perfil'); localStorage.removeItem('fs-ambos'); }
+  } catch (e) { /* */ }
   // Link de recuperação de senha do Supabase chega como "#access_token=...&type=recovery"
   // Link vencido ou já usado: "#error=access_denied&error_code=otp_expired&error_description=..."
   if (/error_code=|error_description=/.test(h)) {
@@ -96,7 +101,7 @@ function cabecalho() {
   const outro = ['trabalhador', 'contratante', 'profissional'].includes(perfil?.tipo);
   const modoBtn = (t, txt) => `<button class="${perfil.tipo === t ? 'on' : ''}" type="button" data-modo="${t}" aria-pressed="${perfil.tipo === t}">${txt}</button>`;
   who.innerHTML = `<b title="${ui.esc(nome)}">${ui.esc(String(nome).split(' ')[0])}</b>` +
-    (outro ? `<div class="modos" role="group" aria-label="Modo da conta">${modoBtn('trabalhador', 'Trabalhar')}${modoBtn('contratante', 'Contratar')}${modoBtn('profissional', 'Vitrine')}<a class="buscar" href="/profissionais" title="Buscar profissionais">Buscar</a></div>` : '') +
+    (outro ? `<div class="modos" role="group" aria-label="Modo da conta">${ui.modosDaConta(perfil).map(([t, txt]) => modoBtn(t, txt)).join('')}<a class="buscar" href="/profissionais" title="Buscar profissionais">Buscar</a></div>` : '') +
     (perfil?.tipoReal ? `<button class="btn ghost sm" id="modo" type="button">Sair da moderação</button>` : '') +
     `<button class="sino" id="sino" type="button" aria-label="Notificações">🔔<span hidden></span></button>` +
     `<button class="linkbtn" id="sair" type="button">Sair</button>`;
@@ -135,7 +140,7 @@ function trocarPara(b) {
     try { await rpc('definir_tipo', { p_tipo: outro }); }
     catch (e) { ui.toast(ui.traduzErro(e)); cabecalho(); route(); return; }
     await carregarPerfil(); cabecalho();
-    ui.toast(outro === 'contratante' ? 'Modo contratar: publique vagas e libere contatos.' : outro === 'profissional' ? 'Modo anunciar: divulgue seus serviços para quem procura.' : 'Modo trabalhar: veja as vagas perto de você.');
+    ui.toast(outro === 'contratante' ? 'Modo Contratar: publique vagas e libere contatos.' : outro === 'profissional' ? 'Modo Vitrine: seu negócio para quem procura.' : 'Modo Diárias: veja as vagas perto de você.');
     go('#' + PREFIX[outro] + '/');
   });
 }
@@ -176,6 +181,7 @@ async function route() {
       auth.render(AUTH_ROUTES.includes(path) ? path : 'entrar', view, { sb, go, onLogin }); return;
     }
     if (!perfil) { view.innerHTML = ui.spinner(); await carregarPerfil(); cabecalho(); }
+    if (path === 'escolher' && perfil.tipo !== 'admin') { tabs.innerHTML = ''; auth.renderTipo(view, { rpc, onLogin, forcar: true }); return; }
     if (!perfil.tipo) { tabs.innerHTML = ''; auth.renderTipo(view, { rpc, onLogin }); return; }
     if (AUTH_ROUTES.includes(path) || path === 'cadastro-tipo') { go('#' + PREFIX[perfil.tipo] + '/'); return; }
 

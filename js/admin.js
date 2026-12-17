@@ -314,9 +314,45 @@ async function vCupons(root, ctx, topo) {
 }
 
 /* ---------------- Usuários ---------------- */
+// ---- Classificar cadastros: onde cada conta aparece (corrige quem entrou no lugar errado) ----
+let CONTAS = new Map();
+const PERFIL_ROT = { profissional: 'Vitrine (negócio próprio)', trabalhador: 'Trabalhador (aceita diária)', contratante: 'Divulga vaga (contratante)' };
+const PERFIL_CURTO = { profissional: 'Vitrine', trabalhador: 'Trabalhador', contratante: 'Divulga vaga' };
+function blocoClassificar(u, contas) {
+  const dt = d => d ? new Date(d).toLocaleDateString('pt-BR') : '–';
+  return `<h2>Classificar cadastros (${contas.length})</h2>
+  <p class="mut small" style="margin-top:-6px">Marque onde cada pessoa aparece. Não apaga dados, não troca e-mail nem senha e mantém a data do cadastro, os meses grátis e o selo Fundador.</p>
+  <input type="search" data-cbusca placeholder="Buscar por nome ou e-mail" style="margin-bottom:8px">
+  ${contas.length ? `<table class="stack" data-ctab><thead><tr><th>Nome</th><th>E-mail</th><th>Cadastro</th><th>Aparece em</th><th></th></tr></thead><tbody>${contas.map(c => `<tr data-cbusca-txt="${u.esc(((c.nome || '') + ' ' + (c.email || '')).toLowerCase())}">
+    <td data-l="Nome">${u.esc(c.nome || '(sem nome)')}${c.fundador ? ' <span class="tag">⭐ Fundador</span>' : ''}</td>
+    <td data-l="E-mail">${u.esc(c.email || '–')}</td><td data-l="Cadastro">${u.esc(dt(c.criado_em))}</td>
+    <td data-l="Aparece em"><span class="selos-perfil">${(c.perfis || []).map(t => `<span>${u.esc(PERFIL_CURTO[t] || t)}</span>`).join('')}</span>${c.classificado ? '<span class="mut small"> · pela moderação</span>' : ''}</td>
+    <td><button type="button" class="btn ghost sm" data-act="ucla" data-id="${u.esc(c.id)}">Classificar</button></td></tr>`).join('')}</tbody></table>` : '<p class="mut">Nenhuma conta ainda.</p>'}`;
+}
+function modalClassificar(t, ctx, again) {
+  const u = ctx.ui, c = CONTAS.get(t.dataset.id); if (!c) return;
+  const tem = { trabalhador: c.cad_trabalhador, profissional: c.cad_profissional, contratante: c.cad_contratante };
+  const box = u.openModal(`<h3>Onde ${u.esc(c.nome || c.email || 'esta conta')} aparece?</h3>
+    <p class="mut small" style="margin-top:0">Pode marcar mais de um. A pessoa passa a ver só as abas desses perfis.</p>
+    ${['profissional', 'trabalhador', 'contratante'].map(k => `<label class="ck" style="margin:8px 0"><input type="checkbox" value="${k}" ${(c.perfis || []).includes(k) ? 'checked' : ''}>
+      <span><b>${PERFIL_ROT[k]}</b><br><span class="mut small">${tem[k] ? 'Cadastro já preenchido' : 'Sem cadastro: completa ao entrar'}</span></span></label>`).join('')}
+    <p class="mut small">Não apaga dados, não troca e-mail nem senha. Mantém a data do cadastro (${u.esc(c.criado_em ? new Date(c.criado_em).toLocaleDateString('pt-BR') : '–')}), os meses grátis e o selo Fundador.</p>
+    <p class="err" data-e></p>
+    <div class="brow"><button class="btn ghost" data-x>Voltar</button><button class="btn" data-ok>Salvar classificação</button></div>`);
+  box.querySelector('[data-x]').onclick = () => u.closeModal();
+  box.querySelector('[data-ok]').onclick = async () => {
+    const perfis = [...box.querySelectorAll('input[type=checkbox]:checked')].map(i => i.value);
+    if (!perfis.length) { box.querySelector('[data-e]').textContent = 'Marque pelo menos um.'; return; }
+    try { await ctx.rpc('admin_classificar_conta', { p_user: c.id, p_perfis: perfis }); u.closeModal(); u.toast('Classificação salva.'); again(); }
+    catch (er) { box.querySelector('[data-e]').textContent = er.message; }
+  };
+}
+
 async function vUsuarios(root, ctx, topo) {
   const u = ctx.ui;
-  const r = (await ctx.rpc('admin_usuarios')) || [];
+  const [r0, contas] = await Promise.all([ctx.rpc('admin_usuarios'), ctx.rpc('admin_contas').catch(() => [])]);
+  const r = r0 || [];
+  CONTAS = new Map((contas || []).map(c => [c.id, c]));
   let T = [], C = [];
   if (Array.isArray(r)) { T = r.filter(x => x.tipo === 'trabalhador'); C = r.filter(x => x.tipo === 'contratante'); }
   else { T = r.trabalhadores || []; C = r.contratantes || []; }
@@ -328,16 +364,20 @@ async function vUsuarios(root, ctx, topo) {
   const ver = x => !x.versao ? '<span class="mut">–</span>' : x.versao === atual ? u.esc(x.versao) + ' ✔' : `<b class="warn">${u.esc(x.versao)}</b>`;
   const desat = vers.filter(v => v.versao && v.versao !== atual).reduce((s, v) => s + num(v.n), 0);
   root.innerHTML = topo + `<p class="note">Versão atual do app: <b>${u.esc(atual)}</b>. ${vers.filter(v => v.versao).map(v => `${u.esc(v.versao)}: ${num(v.n)} pessoa(s)`).join(' · ') || 'Ninguém registrado ainda.'}${desat ? ` · <b>${desat} desatualizada(s)</b>: recebem o aviso "Atualizar agora" ao abrir o app.` : ''}</p>
+  ${blocoClassificar(u, contas || [])}
   <h2>Trabalhadores (${T.length})</h2>
   ${T.length ? `<table class="stack"><thead><tr><th>Nome</th><th>Bairro</th><th style="text-align:right">Nota</th><th style="text-align:right">Diárias</th><th style="text-align:right">Faltas</th><th>Situação</th><th>Versão</th><th>Contato</th></tr></thead><tbody>${T.map(t => `<tr><td data-l="Nome">${u.esc(t.nome)}</td><td data-l="Bairro">${u.esc(t.bairro || '')}</td><td data-l="Nota" style="text-align:right">${num(t.n_avaliacoes) ? num(t.nota).toFixed(1).replace('.', ',') : 'Sem aval.'}</td><td data-l="Diárias" style="text-align:right">${num(t.presencas)}</td><td data-l="Faltas" style="text-align:right">${num(t.faltas)}</td><td data-l="Situação">${u.esc(sit(t))}</td><td data-l="Versão">${ver(t)}</td><td data-l="Contato">${chamar(u, t.whatsapp, 'Chamar', `Olá, ${t.nome || ''}!`) || '–'}</td></tr>`).join('')}</tbody></table>` : u.empty('Nenhum trabalhador cadastrado.')}
   <h2>Contratantes (${C.length})</h2>
   ${C.length ? `<table class="stack"><thead><tr><th>Nome</th><th>Tipo</th><th>Plano</th><th style="text-align:right">Nota</th><th style="text-align:right">Ocorr.</th><th>Situação</th><th>Versão</th><th>Contato</th></tr></thead><tbody>${C.map(c => `<tr><td data-l="Nome">${u.esc(c.nome)}</td><td data-l="Tipo">${c.tipo_doc === 'pf' ? 'CPF' : 'CNPJ'}</td><td data-l="Plano">${c.plano === 'mensal' && c.plano_ate && new Date(c.plano_ate + 'T23:59:59') >= new Date() ? 'Mensal' : 'Avulso'}</td><td data-l="Nota" style="text-align:right">${num(c.n_avaliacoes) ? num(c.nota).toFixed(1).replace('.', ',') : 'Sem aval.'}</td><td data-l="Ocorrências" style="text-align:right">${num(c.strikes)}</td><td data-l="Situação">${u.esc(c.status === 'banida' ? 'Banido' : c.status === 'advertida' ? 'Advertido' : 'Ativo')}</td><td data-l="Versão">${ver(c)}</td><td data-l="Contato">${chamar(u, c.whatsapp, 'Chamar', `Olá, ${c.nome || ''}!`) || '–'}</td></tr>`).join('')}</tbody></table>` : u.empty('Nenhum contratante cadastrado.')}`;
+  const busca = root.querySelector('[data-cbusca]');
+  if (busca) busca.oninput = () => { const q = busca.value.trim().toLowerCase(); root.querySelectorAll('[data-cbusca-txt]').forEach(tr => { tr.hidden = q && !tr.dataset.cbuscaTxt.includes(q); }); };
 }
 
 /* ---------------- Ações ---------------- */
 async function acao(e, root, ctx, rota) {
   const t = e.target.closest('[data-act]'); if (!t) return;
   const u = ctx.ui, again = () => render(rota, root, ctx);
+  if (t.dataset.act === 'ucla') return modalClassificar(t, ctx, again);
   if (['mlimpa', 'mtrm', 'mlib', 'mrev', 'moc', 'mbloq', 'mdesb', 'mdesf', 'mtodos', 'mmais', 'mexc'].includes(t.dataset.act)) return acaoConteudo(t, ctx, again);
   if (t.dataset.act === 'fcres') {
     const box = u.openModal(`<h3>Marcar como resolvido?</h3><label class="lbl">Anotação (só a moderação vê)<textarea data-obs rows="2" maxlength="500" placeholder="Ex.: respondido pelo WhatsApp"></textarea></label>

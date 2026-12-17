@@ -2,7 +2,8 @@
 import { fotoUrl, upload } from './sb.js';
 import { minhaPosicao } from './mapa.js';
 import { salvarCache, lerCache, ehErroDeRede, guardarCheckin, checkinPendente, comprimirFoto, sincronizarCheckins, descartarCheckin } from './offline.js';
-import { blocoConta, ligarConta } from './conta.js';
+import { blocoConta, ligarConta, blocoPerfis, ligarPerfis } from './conta.js';
+import { faixaCadastro, CADASTRO, ambos, precoVitrine } from './escolha.js';
 
 export const abas = [['vagas', 'Vagas'], ['minhas', 'Minhas diárias'], ['perfil', 'Meu cadastro']];
 
@@ -231,6 +232,16 @@ async function minhas(root, ctx) {
 }
 
 // limite da data de nascimento (AAAA-MM-DD) para 'anos' atrás
+// data de nascimento sempre em dia/mês/ano (o campo de data do celular às vezes mostra mm/dd/yyyy)
+const isoParaBr = v => { const m = String(v || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? `${m[3]}/${m[2]}/${m[1]}` : ''; };
+const brParaIso = v => {
+  v = String(v || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return v;
+  const m = v.match(/^(\d{2})\/(\d{2})\/(\d{4})$/); if (!m) return '';
+  const iso = `${m[3]}-${m[2]}-${m[1]}`, d = new Date(iso + 'T12:00:00');
+  return !isNaN(d) && d.getDate() === +m[1] && d.getMonth() + 1 === +m[2] ? iso : '';
+};
+const mascaraData = v => { const d = String(v).replace(/\D/g, '').slice(0, 8); return d.length > 4 ? `${d.slice(0, 2)}/${d.slice(2, 4)}/${d.slice(4)}` : d.length > 2 ? `${d.slice(0, 2)}/${d.slice(2)}` : d; };
 const limiteNasc = anos => { const d = new Date(); d.setFullYear(d.getFullYear() - anos); return d.toISOString().slice(0, 10); };
 
 const MOTIVO_TXT = { sem_resposta: 'informou que você não respondeu depois que ele liberou seu contato', faltou: 'informou que você confirmou e não foi', desmarcou: 'recebeu seu aviso de que não ia' };
@@ -427,21 +438,33 @@ async function perfil(root, ctx) {
   if (novo) { try { sug = await rpc('sugestao_trabalhador'); } catch (e) { sug = null; } if (sug) d = { ...sug }; }
   let fotoNova = null;
   const foto = fotoUrl(d.foto_path);
-  root.innerHTML = `${novo ? '<div class="note" style="margin-bottom:12px">Complete seu cadastro para ver as vagas. CPF e endereço nunca aparecem para quem contrata.</div>' : ''}
+  const comVitrine = novo && ambos.get() && !ctx.perfil.tem_profissional;
+  let servicos = [];
+  if (comVitrine) { try { servicos = (await rpc('servicos_lista')) || []; } catch (e) { servicos = []; } }
+  const escolhidos = new Set();
+  root.innerHTML = `${novo ? `<h1 class="cad-titulo">${ui.esc(CADASTRO[comVitrine ? 'ambos' : 'trabalhador'].titulo)}</h1>${faixaCadastro(comVitrine ? 'ambos' : 'trabalhador', '#escolher')}<div class="note" style="margin-bottom:12px">Complete seu cadastro para ver as vagas. CPF e endereço nunca aparecem para quem contrata.</div>` : ''}
   <div class="phead"><span id="pv">${ui.avatar(d.nome || 'Você', foto, 72)}</span><div><h2>${ui.esc(d.nome || 'Meu cadastro')}</h2>
-    ${novo ? '' : `<span class="mut">${ui.notaOuNova(d.nota, d.n_avaliacoes)} · ${ui.esc(sit.txt)}</span>`}</div></div>
+    ${novo ? '' : `<span class="mut">${ui.notaOuNova(d.nota, d.n_avaliacoes)} · ${ui.esc(sit.txt)}</span>${ui.selosPerfil(ctx.perfil)}`}</div></div>
   ${novo ? '' : `<div class="stats"><div class="stat"><b>${Number(d.presencas || 0)}</b><span>diárias</span></div><div class="stat"><b>${Number(d.faltas || 0)}</b><span>faltas</span></div><div class="stat"><b>${Number(d.strikes || 0)}</b><span>ocorrências</span></div><div class="stat"><b>${Number(d.n_avaliacoes || 0)}</b><span>avaliações</span></div></div>${Number(d.n_avaliacoes) ? '<button type="button" class="btn ghost" data-minhasav style="margin-bottom:12px">Ver as avaliações que você recebeu</button>' : ''}`}
   <form id="fTrab" class="form" novalidate>
     ${sug ? `<p class="note" style="margin:0">Trouxemos ${['nome', 'whatsapp', 'cpf', 'foto_path'].filter(k => sug[k]).map(k => ({ nome: 'nome', whatsapp: 'WhatsApp', cpf: 'CPF', foto_path: 'foto' })[k]).join(', ')} do seu outro cadastro. Confira e complete o resto.</p>` : ''}
     <label>Foto do rosto (recomendada: quem contrata escolhe mais quem tem foto)<input type="file" id="tf" accept="image/*"></label>
     <label>Nome completo<input id="tn" value="${ui.esc(d.nome || '')}" autocomplete="name"></label>
-    <div class="row2"><label>Data de nascimento<input id="tb" type="date" min="${ui.esc(limiteNasc(100))}" max="${ui.esc(limiteNasc(18))}" value="${ui.esc(String(d.nascimento || '').slice(0, 10))}"><span class="err small" data-nascerr></span></label><label>Idade<input id="ta" value="${d.nascimento ? ui.idade(d.nascimento) + ' anos' : ''}" disabled></label></div>
+    <div class="row2"><label>Data de nascimento<input id="tb" type="text" inputmode="numeric" autocomplete="bday" maxlength="10" placeholder="dd/mm/aaaa" value="${ui.esc(isoParaBr(d.nascimento))}"><span class="err small" data-nascerr></span></label><label>Idade<input id="ta" value="${d.nascimento ? ui.idade(d.nascimento) + ' anos' : ''}" disabled></label></div>
     <div class="row2"><label>WhatsApp<input id="tw" value="${ui.esc(ui.fmtWa(d.whatsapp || ''))}" inputmode="tel" autocomplete="tel" placeholder="(66) 99999-9999"></label><label>CPF<input id="tc" value="${ui.esc(ui.fmtCpf(d.cpf || ''))}" inputmode="numeric" placeholder="000.000.000-00"></label></div>
     <div class="row2"><label>CEP<input id="tcep" value="${ui.esc(ui.fmtCep(d.cep || ''))}" inputmode="numeric" autocomplete="postal-code"></label><label>Cidade<input id="tcid" value="${ui.esc(d.cidade || 'Sinop-MT')}"></label></div>
     <div class="row3"><label>Rua<input id="tr" value="${ui.esc(d.rua || '')}" autocomplete="address-line1"></label><label>Nº<input id="tnum" value="${ui.esc(d.numero || '')}"></label></div>
     <div class="row2"><label>Bairro<input id="tbai" value="${ui.esc(d.bairro || '')}"></label><label>Complemento<input id="tcomp" value="${ui.esc(d.complemento || '')}"></label></div>
     <p class="mut small" style="margin:-4px 0 0">Quem contrata vê só seu primeiro nome (com a inicial do sobrenome), foto, idade, bairro, nota e a apresentação. Nome completo e WhatsApp só depois de liberar o contato. CPF e endereço nunca.</p>
     <label>Mini apresentação: onde você já trabalhou e o que sabe fazer<textarea id="tp" rows="5" placeholder="Ex.: Trabalhei 2 anos como garçom em buffet e sei montar mesa e servir. Não coloque telefone nem redes sociais.">${ui.esc(d.apresentacao || '')}</textarea><span class="mut small" id="tpc"></span></label>
+    ${comVitrine ? `<fieldset class="vit-extra"><legend>Seu negócio na vitrine</legend>
+      <p class="mut small" style="margin:0 0 8px">${ui.esc(precoVitrine())} A diária continua grátis sempre, mesmo se a vitrine não for paga.</p>
+      <label>Nome do negócio (opcional)<input id="vn" maxlength="60" placeholder="Ex.: Elétrica Souza. Em branco, usamos seu nome"></label>
+      <p class="mut small" style="margin:4px 0">Serviços que você faz (até 3)</p>
+      <div class="chips">${servicos.filter(x => x.id !== 'outros').map(x => `<button type="button" class="chip pick" data-vsv="${ui.esc(x.id)}" aria-pressed="false">${ui.esc(x.nome)}${x.exige_doc ? ' 📄' : ''}</button>`).join('')}</div>
+      <label>Sobre o seu trabalho (opcional)<textarea id="vd" rows="2" maxlength="300" placeholder="Ex.: Instalação elétrica residencial, 10 anos de experiência."></textarea></label>
+      <p class="mut small" style="margin:0">📄 = precisa de documento conferido pela moderação. Depois você completa fotos, bairros e preço em Vitrine.</p>
+    </fieldset>` : ''}
     <label class="ck"><input type="checkbox" id="tl" ${d.lgpd_aceite_em ? 'checked' : ''}> <span>Li e aceito os <a href="/legal/termos.html" target="_blank" rel="noopener">termos de uso</a> e a <a href="/legal/privacidade.html" target="_blank" rel="noopener">política de privacidade</a> (LGPD).</span></label>
     <p class="err" id="terr"></p><button class="btn full" id="tsave">Salvar cadastro</button></form>`;
 
@@ -450,14 +473,21 @@ async function perfil(root, ctx) {
   upW();
   $('#tp').addEventListener('input', upW);
   root.querySelector('[data-minhasav]')?.addEventListener('click', () => ui.verAvaliacoes(rpc, null, 'eu', 'Suas avaliações'));
-  if (!novo) { root.insertAdjacentHTML('beforeend', blocoConta()); ligarConta(root); }
+  if (!novo) { root.insertAdjacentHTML('beforeend', blocoPerfis(ctx.perfil) + blocoConta()); ligarPerfis(root, ctx); ligarConta(root); }
+  root.querySelectorAll('[data-vsv]').forEach(b => b.addEventListener('click', () => {
+    const id = b.dataset.vsv;
+    if (escolhidos.has(id)) escolhidos.delete(id); else if (escolhidos.size < 3) escolhidos.add(id); else { ui.toast('Escolha até 3 serviços.'); return; }
+    b.classList.toggle('on', escolhidos.has(id)); b.setAttribute('aria-pressed', escolhidos.has(id));
+  }));
   $('#fTrab').addEventListener('input', e => { if (e.target.getAttribute('aria-invalid') === 'true') e.target.setAttribute('aria-invalid', 'false'); });
   $('#tw').addEventListener('input', e => e.target.value = ui.fmtWa(e.target.value));
   $('#tc').addEventListener('input', e => e.target.value = ui.fmtCpf(e.target.value));
   $('#tcep').addEventListener('input', e => e.target.value = ui.fmtCep(e.target.value));
   $('#tb').addEventListener('input', e => {
-    const a = ui.idade(e.target.value); $('#ta').value = a == null || isNaN(a) ? '' : a + ' anos';
-    const msg = !e.target.value ? '' : a == null || isNaN(a) ? 'Data inválida.' : a < 18 ? 'O cadastro é só para maiores de 18 anos.' : a > 100 ? 'Confira a data de nascimento.' : '';
+    if (!/^\d{4}-/.test(e.target.value)) e.target.value = mascaraData(e.target.value);
+    const iso = brParaIso(e.target.value);
+    const a = iso ? ui.idade(iso) : null; $('#ta').value = a == null || isNaN(a) ? '' : a + ' anos';
+    const msg = e.target.value.length < 10 ? '' : a == null || isNaN(a) ? 'Data inválida.' : a < 18 ? 'O cadastro é só para maiores de 18 anos.' : a > 100 ? 'Confira a data de nascimento.' : '';
     root.querySelector('[data-nascerr]').textContent = msg; e.target.setAttribute('aria-invalid', msg ? 'true' : 'false');
   });
   $('#tf').addEventListener('change', e => {
@@ -471,7 +501,7 @@ async function perfil(root, ctx) {
     e.preventDefault();
     const g = id => $('#' + id).value.trim(), E = [], bad = new Set();
     if (g('tn').split(/\s+/).length < 2) { E.push('Informe nome e sobrenome.'); bad.add('tn'); }
-    const id = ui.idade(g('tb')); if (!g('tb') || id == null || isNaN(id) || id < 18) { E.push('O cadastro é só para maiores de 18 anos.'); bad.add('tb'); }
+    const nasc = brParaIso(g('tb')), id = nasc ? ui.idade(nasc) : null; if (!nasc || id == null || isNaN(id) || id < 18) { E.push('O cadastro é só para maiores de 18 anos.'); bad.add('tb'); }
     if (id > 100) { E.push('Confira a data de nascimento.'); bad.add('tb'); }
     const w = ui.digits(g('tw')); if (w.length !== 11 || w[2] !== '9') { E.push('WhatsApp inválido: use DDD + 9 dígitos.'); bad.add('tw'); }
     if (!ui.cpfOk(g('tc'))) { E.push('CPF inválido.'); bad.add('tc'); }
@@ -480,17 +510,28 @@ async function perfil(root, ctx) {
     const nw = ui.words(g('tp')); if (nw < 3 || nw > 200) { E.push(`Apresentação: entre 3 e 200 palavras (agora: ${nw}).`); bad.add('tp'); }
     if (ui.temContato(g('tp'))) { E.push('Tire da apresentação telefone, WhatsApp, e-mail, redes sociais e links. Quem contrata recebe seu WhatsApp quando liberar o contato.'); bad.add('tp'); }
     if (!$('#tl').checked) E.push('É preciso aceitar os termos e a política de privacidade.');
+    if (comVitrine && !escolhidos.size) E.push('Seu negócio na vitrine: escolha pelo menos 1 serviço.');
     root.querySelectorAll('#fTrab input,#fTrab textarea').forEach(i => i.setAttribute('aria-invalid', bad.has(i.id)));
     if (E.length) { $('#terr').innerHTML = E.map(ui.esc).join('<br>'); return; }
     $('#terr').textContent = '';
     ui.busy($('#tsave'), async () => {
       const foto_path = fotoNova ? await upload('fotos', fotoNova) : d.foto_path;
-      await rpc('salvar_trabalhador', { p: {
-        nome: g('tn'), nascimento: g('tb'), foto_path, whatsapp: w, cpf: ui.digits(g('tc')), cep: ui.digits(g('tcep')),
+      const pt = {
+        nome: g('tn'), nascimento: nasc, foto_path, whatsapp: w, cpf: ui.digits(g('tc')), cep: ui.digits(g('tcep')),
         rua: g('tr'), numero: g('tnum'), complemento: g('tcomp'), bairro: g('tbai'), cidade: g('tcid'),
         apresentacao: g('tp'), lgpd_aceite: true, lgpd_aceite_em: d.lgpd_aceite_em || new Date().toISOString()
-      } });
-      ui.toast(novo ? 'Cadastro feito! Agora escolha seus dias e veja as vagas.' : 'Cadastro salvo. Veja as vagas.');
+      };
+      if (comVitrine) {
+        // um cadastro só: cria o perfil de diária e o anúncio do negócio na vitrine juntos (tudo ou nada)
+        await rpc('salvar_ambos', { p_trab: pt, p_prof: {
+          nome: g('vn') || g('tn'), foto_path, whatsapp: w, documento: ui.digits(g('tc')), servicos: [...escolhidos],
+          descricao: g('vd'), toda_sinop: true, bairros: [], fotos: [], lgpd: true } });
+        ambos.set(false);
+        ui.toast('Cadastro feito! Você aparece nas diárias e na vitrine.');
+      } else {
+        await rpc('salvar_trabalhador', { p: pt });
+        ui.toast(novo ? 'Cadastro feito! Agora escolha seus dias e veja as vagas.' : 'Cadastro salvo. Veja as vagas.');
+      }
       // ao terminar o cadastro (novo ou editado), vai direto para as vagas
       await ctx.refresh();
       ctx.go('#t/vagas');

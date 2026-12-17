@@ -1,5 +1,6 @@
 // Telas de entrada: entrar, criar conta, esqueci a senha, nova senha e escolha do tipo de cadastro.
-import { esc, toast, busy, traduzErro, textoPrecoProf } from './ui.js';
+import { esc, toast, busy, traduzErro } from './ui.js';
+import { montarEscolha, faixaCadastro, CADASTRO, ambos } from './escolha.js';
 
 const hero = (t, s) => `<div class="hero"><h1>${t}</h1><p>${s}</p></div>`;
 const perfilDesejado = () => { try { return localStorage.getItem('fs-perfil') || ''; } catch (e) { return ''; } };
@@ -13,7 +14,7 @@ export function render(rota, root, { sb, go, onLogin }) {
 
 function entrar(root, sb, go, onLogin) {
   const p = perfilDesejado();
-  root.innerHTML = `<div class="auth">${hero('Trabalho e oportunidades em Sinop.', p === 'contratante' ? 'Encontre reforço para o seu negócio em poucos cliques.' : p === 'profissional' ? 'Anuncie seus serviços e receba clientes no WhatsApp.' : 'Diárias perto de você, com regra clara para os dois lados.')}
+  root.innerHTML = `<div class="auth">${hero('Trabalho e oportunidades em Sinop.', p === 'contratante' ? 'Encontre reforço para o seu negócio em poucos cliques.' : 'Diárias perto de você, com regra clara para os dois lados.')}
   <form class="form" id="fIn" novalidate>
     <h2>Entrar</h2>
     <label>E-mail<input id="ie" type="email" autocomplete="email" inputmode="email" required></label>
@@ -34,15 +35,33 @@ function entrar(root, sb, go, onLogin) {
   });
 }
 
+// guarda o que já foi digitado quando a pessoa volta para trocar a escolha
+const guardaEmail = v => { try { sessionStorage.setItem('fs-email', v); } catch (e) { /* */ } };
+const emailGuardado = () => { try { return sessionStorage.getItem('fs-email') || ''; } catch (e) { return ''; } };
+const guardaPerfil = p => { try { localStorage.setItem('fs-perfil', p); } catch (e) { /* */ } };
+
 function criar(root, sb, go, onLogin) {
-  const pf = perfilDesejado();
-  const sub = pf === 'profissional' ? `Anuncie seus serviços por ${textoPrecoProf()}.`
-    : pf === 'contratante' ? 'Criar a conta é grátis. Você só paga ao liberar o contato de um trabalhador, ou assina o plano. Até 10/01/2027 os contatos são grátis para todos; depois, as 50 primeiras que publicarem vaga ganham 30 dias grátis.'
-    : 'Criar a conta é grátis. Procurar diárias e encontrar profissionais não custa nada. Quem contrata diárias paga ao liberar um contato, e quem anuncia serviços paga R$ 5 por mês.';
-  root.innerHTML = `<div class="auth">${hero('Crie sua conta', sub)}
+  let pf = perfilDesejado();
+  if (pf === 'trabalhador' && ambos.get()) pf = 'ambos';
+  if (pf === 'ambos' && !ambos.get()) ambos.set(true);
+  // sem escolha feita (link direto "Criar conta"): primeiro as 2 perguntas
+  if (!CADASTRO[pf]) {
+    root.innerHTML = '<div class="auth"><div class="escolha" data-escolha></div><a class="btn ghost full" href="#entrar" style="margin-top:18px">Já tenho conta</a></div>';
+    montarEscolha(root.querySelector('[data-escolha]'), { onEscolha: p => {
+      if (p === 'servico') { location.href = '/profissionais'; return; }
+      ambos.set(p === 'ambos'); guardaPerfil(p === 'ambos' ? 'trabalhador' : p); criar(root, sb, go, onLogin);
+    } });
+    return;
+  }
+  const sub = pf === 'contratante' ? 'Criar a conta é grátis. Você paga R$ 20 por contato liberado ou assina o plano de R$ 200 por mês. Até 10/01/2027 os contatos são grátis para todos; depois, as 50 primeiras empresas que publicarem vaga ganham 30 dias grátis.'
+    : pf === 'trabalhador' ? 'Marque os dias livres e veja as diárias perto de você. Seu WhatsApp só aparece para quem liberar o contato.'
+    : pf === 'profissional' ? 'Seu anúncio aparece na vitrine para quem procura serviço em Sinop. Clientes chamam você direto no WhatsApp.'
+    : 'Um cadastro só: você aparece para quem contrata diária e também na vitrine de profissionais.';
+  root.innerHTML = `<div class="auth">${hero(esc(CADASTRO[pf].titulo), sub)}
+  ${faixaCadastro(pf, '#criar')}
   <form class="form" id="fUp" novalidate>
     <h2>Criar conta</h2>
-    <label>E-mail<input id="ue" type="email" autocomplete="email" inputmode="email"></label>
+    <label>E-mail<input id="ue" type="email" autocomplete="email" inputmode="email" value="${esc(emailGuardado())}"></label>
     <label>Senha (mínimo 8 caracteres)<input id="up" type="password" autocomplete="new-password"></label>
     <label>Confirmar senha<input id="up2" type="password" autocomplete="new-password"></label>
     <label class="ck"><input type="checkbox" id="ut"> <span>Li e aceito os <a href="/legal/termos.html" target="_blank" rel="noopener">termos de uso</a> e a <a href="/legal/privacidade.html" target="_blank" rel="noopener">política de privacidade</a>.</span></label>
@@ -50,6 +69,11 @@ function criar(root, sb, go, onLogin) {
     <button class="btn full" id="ubtn">Criar conta</button>
     <a class="btn ghost full" href="#entrar">Já tenho conta</a>
   </form></div>`;
+  root.querySelector('[data-trocar]').addEventListener('click', e => {
+    e.preventDefault(); guardaEmail(root.querySelector('#ue').value.trim());
+    try { localStorage.removeItem('fs-perfil'); } catch (x) { /* */ } ambos.set(false);
+    criar(root, sb, go, onLogin); window.scrollTo(0, 0);
+  });
   root.querySelector('#fUp').addEventListener('submit', e => {
     e.preventDefault();
     const em = root.querySelector('#ue').value.trim(), p1 = root.querySelector('#up').value, p2 = root.querySelector('#up2').value, er = root.querySelector('#uerr');
@@ -118,26 +142,26 @@ function novaSenha(root, sb, go, onLogin) {
   });
 }
 
-// Primeira vez depois do login: escolher se vai trabalhar ou contratar.
-export function renderTipo(root, { rpc, onLogin }) {
+// Primeira vez depois do login (ou "Cliquei errado, quero trocar"): as mesmas 2 perguntas da página inicial.
+// Se a pessoa já escolheu antes de criar a conta, aplica direto, sem perguntar de novo.
+export function renderTipo(root, { rpc, onLogin, forcar = false }) {
   const p = perfilDesejado();
-  root.innerHTML = `<div class="auth"><h1>Como você vai usar o freelaSinop?</h1>
-  <p class="mut">Você pode trocar quando quiser pelo botão no topo da tela: quem faz freela também pode contratar ou anunciar.</p>
-  <div class="choice">
-    <button type="button" data-tipo="trabalhador" ${p === 'trabalhador' ? 'style="border-color:var(--acc)"' : ''}><b>Quero trabalhar</b><span class="mut">Encontre diárias em Sinop nos dias em que você está livre. Grátis.</span></button>
-    <button type="button" data-tipo="contratante" ${p === 'contratante' ? 'style="border-color:var(--acc)"' : ''}><b>Quero contratar</b><span class="mut">Empresa (CNPJ) ou pessoa física (CPF): publique vagas e libere o contato de quem quiser.<span data-camp></span></span></button>
-    <button type="button" data-tipo="profissional" ${p === 'profissional' ? 'style="border-color:var(--acc)"' : ''}><b>Quero anunciar meus serviços</b><span class="mut">Eletricista, diarista, personal, jardineiro… Apareça para quem procura em Sinop por ${esc(textoPrecoProf())}.</span></button>
-    <a class="buscar-prof" href="/profissionais"><b>Quero encontrar um profissional</b><span class="mut">Eletricista, encanador, diarista, jardineiro e mais de 40 serviços em Sinop. Veja a nota e chame no WhatsApp. Grátis.</span></a>
-  </div></div>`;
-  // campanha de lançamento: mostra enquanto houver vagas
-  rpc('campanhas').then(cp => {
-    const el = root.querySelector('[data-camp]');
-    if (el && cp && cp.contatos_gratis_ate) { const [a, m, d] = String(cp.contatos_gratis_ate).split('-'); el.innerHTML = ` <b style="color:var(--acc)">🎁 Lançamento: contatos grátis para todos até ${esc(d + '/' + m)}.</b>`; }
-    else if (el && cp && cp.contratantes_restantes > 0) el.innerHTML = ` <b style="color:var(--acc)">🎁 As 50 primeiras que publicarem vaga liberam contatos grátis por ${esc(String(cp.contratantes_dias))} dias. Restam ${esc(String(cp.contratantes_restantes))}.</b>`;
-  }).catch(() => {});
-  root.querySelectorAll('[data-tipo]').forEach(b => b.addEventListener('click', () => busy(b, async () => {
-    await rpc('definir_tipo', { p_tipo: b.dataset.tipo });
-    try { localStorage.removeItem('fs-perfil'); } catch (e) {}
+  const aplicar = async tipo => {
+    await rpc('definir_tipo', { p_tipo: tipo });
+    try { localStorage.removeItem('fs-perfil'); sessionStorage.removeItem('fs-email'); } catch (e) { /* */ }
     await onLogin();
-  })));
+  };
+  if (!forcar && ['trabalhador', 'contratante', 'profissional', 'ambos'].includes(p)) {
+    if (p === 'ambos') ambos.set(true);
+    root.innerHTML = '<div class="auth"><p class="mut">Preparando seu cadastro…</p></div>';
+    aplicar(p === 'ambos' ? 'trabalhador' : p).catch(e => { toast(traduzErro(e)); renderTipo(root, { rpc, onLogin, forcar: true }); });
+    return;
+  }
+  root.innerHTML = '<div class="auth"><div class="escolha" data-escolha></div><p class="mut" style="margin-top:16px">Você pode trocar depois pelo botão no topo da tela.</p></div>';
+  montarEscolha(root.querySelector('[data-escolha]'), { onEscolha: e => {
+    if (e === 'servico') { location.href = '/profissionais'; return; }
+    ambos.set(e === 'ambos');
+    root.querySelector('[data-escolha]').innerHTML = '<p class="mut">Preparando seu cadastro…</p>';
+    aplicar(e === 'ambos' ? 'trabalhador' : e).catch(x => toast(traduzErro(x)));
+  } });
 }

@@ -1,7 +1,8 @@
-// freelaSinop – painel do profissional que anuncia serviços (R$ 5/mês; cadastro até 10/01/2027: 3 meses grátis)
+// freelaSinop – painel do profissional com negócio próprio na vitrine (cadastro até 10/01/2027: 3 meses grátis; depois R$ 5/mês)
 import { fotoUrl, upload } from './sb.js';
 import { minhaPosicao } from './mapa.js';
-import { blocoConta, ligarConta } from './conta.js';
+import { blocoConta, ligarConta, blocoPerfis, ligarPerfis } from './conta.js';
+import { faixaCadastro, CADASTRO, precoVitrine } from './escolha.js';
 
 export const abas = [['perfil', 'Meu anúncio'], ['horarios', 'Horários livres'], ['avaliacoes', 'Avaliações'], ['assinatura', 'Assinatura']];
 
@@ -31,7 +32,7 @@ export async function render(rota, root, ctx) {
   } else await vAnuncio(root, ctx, a, sv);
   // topo do modo Vitrine: o que é
   if (!root.querySelector('.vitrine-intro')) root.insertAdjacentHTML('afterbegin', `<div class="vitrine-intro"><h2>Vitrine de profissionais</h2>
-    <p>Um espaço para quem presta serviços em Sinop e região: eletricista, diarista, jardineiro, personal e outros. Quem precisa de um serviço encontra você na <a href="/profissionais">vitrine</a>, vê suas avaliações e chama direto no WhatsApp.</p></div>`);
+    <p>Um espaço para quem tem negócio próprio em Sinop e região: eletricista, diarista, jardineiro, personal e outros. Quem precisa de um serviço encontra você na <a href="/profissionais">vitrine</a>, vê suas avaliações e chama direto no WhatsApp.</p></div>`);
 }
 
 /* ---------------- Situação do anúncio (topo) ---------------- */
@@ -89,11 +90,11 @@ function vAnuncio(root, ctx, a, sv) {
   const docId = docs.find(d => d.servico == null) || null;
 
   root.innerHTML = `${situacao(u, a)}
-  ${novo ? `<div class="note" style="margin-bottom:12px"><b>Anuncie seus serviços para quem procura em Sinop.</b> R$ 5 por mês. Clientes chamam você direto no WhatsApp e só quem chamou pelo app pode avaliar.${a.promo_ate ? `<br><b>Lançamento: quem cria o anúncio até 10/01 ganha 3 meses grátis e o selo ⭐ Fundador.</b>` : ''}</div>` : `
+  ${novo ? `<h1 class="cad-titulo">${u.esc(CADASTRO.profissional.titulo)}</h1>${faixaCadastro('profissional', '#escolher')}<div class="note" style="margin-bottom:12px"><b>Anuncie seu trabalho para quem procura em Sinop.</b> ${u.esc(precoVitrine())} Clientes chamam você direto no WhatsApp e só quem chamou pelo app pode avaliar.${a.promo_ate ? ' Quem entra no lançamento ganha o selo ⭐ Fundador.' : ''}</div>` : `
   <div class="note" style="margin-bottom:12px">Seu link: <b>${u.esc(linkPublico(a.slug))}</b>
    <div class="brow" style="margin-top:8px"><button class="btn ghost" data-act="copiar" data-txt="${u.esc(linkPublico(a.slug))}">Copiar link</button>
    <a class="btn wa" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent('Veja meu trabalho e minhas avaliações no freelaSinop: ' + linkPublico(a.slug))}">Divulgar no WhatsApp</a></div></div>`}
-  <h2>${novo ? 'Criar meu anúncio' : 'Meu anúncio'}</h2>
+  <h2>${novo ? 'Criar meu anúncio' : 'Meu anúncio'}</h2>${novo ? '' : u.selosPerfil(ctx.perfil)}
   <form class="form" novalidate data-f>
     <div class="phead"><span data-pv>${u.avatar(a.nome || 'Você', fotoUrl(a.foto_path), 72)}</span>
       <label class="lbl" style="flex:1">Sua foto ou logo (recomendada: anúncio com foto recebe mais clientes)<input type="file" accept="image/*" data-foto></label></div>
@@ -145,7 +146,7 @@ function vAnuncio(root, ctx, a, sv) {
       <div class="copy"><input type="file" accept="image/*,.pdf" multiple data-docf="${u.esc(s.id)}"><button type="button" class="btn ghost" data-doc="${u.esc(s.id)}">Enviar</button></div>`}</div>`; }).join('')}
   <div class="brow" style="margin-top:12px">${a.status === 'ativo' ? '<button class="btn ghost" data-act="pausar">Pausar anúncio</button>' : ''}</div>` : ''}`;
 
-  if (a.existe) { root.insertAdjacentHTML('beforeend', blocoConta()); ligarConta(root); }
+  if (a.existe) { root.insertAdjacentHTML('beforeend', blocoPerfis(ctx.perfil) + blocoConta()); ligarPerfis(root, ctx); ligarConta(root); }
   const f = root.querySelector('[data-f]');
   const cont = () => { root.querySelector('[data-cont]').textContent = `${f.descricao.value.length}/300`; };
   cont(); f.descricao.oninput = cont;
@@ -359,7 +360,7 @@ function vAssinatura(root, ctx, a, cartaoOk, chavePublica = '') {
   const cartaoAtivo = a.renovar && a.forma === 'cartao';
   root.innerHTML = `${situacao(u, a)}
   <h2>Assinatura</h2>
-  ${a.plano === 'fundador' ? `<p class="note">⭐ Você é Fundador: anúncio grátis até <b>${u.esc(pago)}</b>. Para não sair do ar depois, cadastre o cartão agora: a 1ª cobrança só acontece no fim do período grátis. Ou pague pelo PIX quando estiver perto de vencer.</p>` : ''}
+  ${a.plano === 'fundador' ? `<p class="note">⭐ Você é Fundador: anúncio grátis até <b>${u.esc(pago)}</b>. Depois, R$ 5 por mês. Para não sair do ar depois, cadastre o cartão agora: a 1ª cobrança só acontece no fim do período grátis. Ou pague pelo PIX quando estiver perto de vencer.</p>` : ''}
   ${cartaoAtivo ? `<p class="note">Renovação automática no cartão ativa (${a.plano === 'anual' ? 'anual' : 'mensal'}). Pago até <b>${u.esc(pago || '')}</b>.</p>` : ''}
   <form class="form" data-f>
     <fieldset><legend>Plano</legend><div class="plans">

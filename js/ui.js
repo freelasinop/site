@@ -97,11 +97,17 @@ export const waLink = (numero, texto = '') => 'https://wa.me/55' + digits(numero
 export const notaOuNova = (nota, n, comContagem = true) => !Number(n) ? '<span class="sem-aval">Sem avaliação ainda</span>'
   : `${stars(nota)} ${(Number(nota) || 0).toFixed(1).replace('.', ',')}${comContagem ? ` · ${Number(n)} avaliação(ões)` : ''}`;
 // Valor da vaga: "R$ 150,00/dia" ou "A combinar"
-// Vitrine de profissionais: R$ 5/mês; quem cria o anúncio até 10/01/2027 ganha 3 meses grátis (igual ao banco).
+// Vitrine de profissionais: quem se cadastra até 10/01/2027 ganha 3 meses grátis (selo Fundador); depois R$ 5/mês desde o início.
 export const PRECO_PROF = 5;
 export const PROMO_PROF_ATE = '2027-01-10';
 export const promoProfAtiva = () => new Date(Date.now() - 4 * 3600e3).toISOString().slice(0, 10) <= PROMO_PROF_ATE;
-export const textoPrecoProf = () => 'R$ 5 por mês' + (promoProfAtiva() ? '. Cadastre-se até 10/01 e ganhe 3 meses grátis' : '');
+export const textoPrecoProf = () => promoProfAtiva() ? 'Cadastre-se até 10 de janeiro e ganhe 3 meses grátis; depois, R$ 5 por mês' : 'R$ 5 por mês';
+// modos que aparecem no topo: só os perfis que a pessoa tem (e o que está usando agora)
+export const modosDaConta = pf => [['trabalhador', 'tem_trabalhador', 'Diárias'], ['profissional', 'tem_profissional', 'Vitrine'], ['contratante', 'tem_contratante', 'Contratar']]
+  .filter(([t, k]) => pf?.tipo === t || pf?.[k]).map(([t, , txt]) => [t, txt]);
+// selo do perfil: "Aceita diária", "Negócio próprio" ou os dois
+export const selosPerfil = pf => (pf?.tem_trabalhador || pf?.tem_profissional)
+  ? `<span class="selos-perfil" aria-label="Seu perfil">${pf.tem_trabalhador ? '<span>Aceita diária</span>' : ''}${pf.tem_profissional ? '<span>Negócio próprio</span>' : ''}</span>` : '';
 export const valorVaga = (v, sufixo = '/dia') => v && v.valor_combinar ? 'A combinar' : brl(v && v.valor_diaria) + sufixo;
 // Avaliações das diárias, como na vitrine: primeiro nome, estrelas, motivos e comentário.
 export function listaAvaliacoes(itens) {
