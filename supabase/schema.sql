@@ -1641,7 +1641,7 @@ begin
   if not public.is_admin() then raise exception 'Acesso restrito à administração.'; end if;
   return coalesce((select jsonb_agg(jsonb_build_object(
       'id', pr.id, 'email', u.email, 'criado_em', coalesce((to_jsonb(u)->>'created_at')::timestamptz, pr.created_at), 'tipo', pr.tipo,
-      'nome', coalesce(t.nome, p.nome, c.nome),
+      'nome', coalesce(t.nome, p.nome, c.nome, to_jsonb(u)->'raw_user_meta_data'->>'nome'),
       'classificado', pr.perfis is not null, 'perfis', to_jsonb(public._perfis_conta(pr.id)),
       'cad_trabalhador', t.id is not null, 'cad_profissional', p.id is not null, 'cad_contratante', c.id is not null,
       'fundador', coalesce(p.fundador, false), 'pago_ate', p.pago_ate)
