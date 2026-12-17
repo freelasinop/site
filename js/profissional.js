@@ -79,6 +79,7 @@ function vAnuncio(root, ctx, a, sv) {
   const u = ctx.ui, novo = !a.existe;
   const sug = novo && a.sugestao ? a.sugestao : null;
   if (sug) a = { ...a, nome: sug.nome, whatsapp: sug.whatsapp, foto_path: sug.foto_path || null };
+  else if (novo && !a.nome && ctx.user?.user_metadata?.nome) a = { ...a, nome: ctx.user.user_metadata.nome };
   const marcados = new Set(a.servicos || []);
   const grupos = [...new Set(sv.map(s => s.grupo))];
   let bairros = [...(a.bairros || [])];

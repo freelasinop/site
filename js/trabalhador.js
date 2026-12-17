@@ -436,6 +436,8 @@ async function perfil(root, ctx) {
   let d = ctx.perfil.dados || {}, sug = null;
   // já tem cadastro como profissional ou contratante: traz nome, WhatsApp, CPF e foto para não digitar de novo
   if (novo) { try { sug = await rpc('sugestao_trabalhador'); } catch (e) { sug = null; } if (sug) d = { ...sug }; }
+  // nome informado ao criar a conta
+  if (novo && !d.nome && ctx.user?.user_metadata?.nome) d = { ...d, nome: ctx.user.user_metadata.nome };
   let fotoNova = null;
   const foto = fotoUrl(d.foto_path);
   const comVitrine = novo && ambos.get() && !ctx.perfil.tem_profissional;

@@ -38,6 +38,7 @@ function entrar(root, sb, go, onLogin) {
 // guarda o que já foi digitado quando a pessoa volta para trocar a escolha
 const guardaEmail = v => { try { sessionStorage.setItem('fs-email', v); } catch (e) { /* */ } };
 const emailGuardado = () => { try { return sessionStorage.getItem('fs-email') || ''; } catch (e) { return ''; } };
+const nomeGuardado = () => { try { return sessionStorage.getItem('fs-nome') || ''; } catch (e) { return ''; } };
 const guardaPerfil = p => { try { localStorage.setItem('fs-perfil', p); } catch (e) { /* */ } };
 
 function criar(root, sb, go, onLogin) {
@@ -47,7 +48,8 @@ function criar(root, sb, go, onLogin) {
   // sem escolha feita (link direto "Criar conta"): primeiro as 2 perguntas
   if (!CADASTRO[pf]) {
     root.innerHTML = '<div class="auth"><div class="escolha" data-escolha></div><a class="btn ghost full" href="#entrar" style="margin-top:18px">Já tenho conta</a></div>';
-    montarEscolha(root.querySelector('[data-escolha]'), { onEscolha: p => {
+    const q = new URLSearchParams(location.hash.split('?')[1] || '').get('q');
+    montarEscolha(root.querySelector('[data-escolha]'), { inicio: ['alguem', 'trabalhar'].includes(q) ? q : null, onEscolha: p => {
       if (p === 'servico') { location.href = '/profissionais'; return; }
       ambos.set(p === 'ambos'); guardaPerfil(p === 'ambos' ? 'trabalhador' : p); criar(root, sb, go, onLogin);
     } });
@@ -61,6 +63,7 @@ function criar(root, sb, go, onLogin) {
   ${faixaCadastro(pf, '#criar')}
   <form class="form" id="fUp" novalidate>
     <h2>Criar conta</h2>
+    <label>${pf === 'contratante' ? 'Seu nome completo (de quem cuida da conta)' : 'Nome completo'}<input id="un" autocomplete="name" maxlength="80" value="${esc(nomeGuardado())}" placeholder="Nome e sobrenome"></label>
     <label>E-mail<input id="ue" type="email" autocomplete="email" inputmode="email" value="${esc(emailGuardado())}"></label>
     <label>Senha (mínimo 8 caracteres)<input id="up" type="password" autocomplete="new-password"></label>
     <label>Confirmar senha<input id="up2" type="password" autocomplete="new-password"></label>
@@ -71,12 +74,15 @@ function criar(root, sb, go, onLogin) {
   </form></div>`;
   root.querySelector('[data-trocar]').addEventListener('click', e => {
     e.preventDefault(); guardaEmail(root.querySelector('#ue').value.trim());
+    try { sessionStorage.setItem('fs-nome', root.querySelector('#un').value.trim()); } catch (x) { /* */ }
     try { localStorage.removeItem('fs-perfil'); } catch (x) { /* */ } ambos.set(false);
     criar(root, sb, go, onLogin); window.scrollTo(0, 0);
   });
   root.querySelector('#fUp').addEventListener('submit', e => {
     e.preventDefault();
     const em = root.querySelector('#ue').value.trim(), p1 = root.querySelector('#up').value, p2 = root.querySelector('#up2').value, er = root.querySelector('#uerr');
+    const nome = root.querySelector('#un').value.trim().replace(/\s+/g, ' ');
+    if (nome.split(' ').filter(x => x.length >= 2).length < 2) { er.textContent = 'Informe seu nome e sobrenome.'; return; }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) { er.textContent = 'Informe um e-mail válido.'; return; }
     if (p1.length < 8) { er.textContent = 'A senha precisa ter pelo menos 8 caracteres.'; return; }
     if (p1 !== p2) { er.textContent = 'As senhas não conferem.'; return; }
@@ -91,7 +97,7 @@ function criar(root, sb, go, onLogin) {
       // O envio do e-mail de confirmação às vezes demora: depois de 12 s mostra a tela de "confira seu e-mail"
       // (a conta já foi criada; o e-mail chega em seguida).
       const demorou = new Promise(r => setTimeout(() => r({ demorou: true }), 12000));
-      const res = await Promise.race([sb.auth.signUp({ email: em, password: p1, options: { emailRedirectTo: location.origin + '/app.html' } }), demorou]);
+      const res = await Promise.race([sb.auth.signUp({ email: em, password: p1, options: { emailRedirectTo: location.origin + '/app.html', data: { nome } } }), demorou]);
       btn.textContent = 'Criar conta'; av.remove();
       const { data, error } = res.demorou ? { data: null, error: null } : res;
       if (error) { er.textContent = traduzErro(error); return; }

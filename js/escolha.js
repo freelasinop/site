@@ -11,7 +11,7 @@ const ICONE = {
   empresa: '<svg viewBox="0 0 48 48" width="40" height="40" aria-hidden="true"><path d="M8 41V15l12-7v33M20 41V20l20 6v15M4 41h40M13 19v2M13 26v2M13 33v2M27 30h5M27 35h5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>'
 };
 
-export function montarEscolha(el, { onEscolha, titulo = 'O que você quer?' }) {
+export function montarEscolha(el, { onEscolha, titulo = 'O que você quer?', inicio = null }) {
   const p1 = () => {
     el.innerHTML = `<p class="esc-t" tabindex="-1">${esc(titulo)}</p>
     <div class="esc-grid">
@@ -51,7 +51,16 @@ export function montarEscolha(el, { onEscolha, titulo = 'O que você quer?' }) {
     el.querySelectorAll('[data-ir]').forEach(b => { b.onclick = () => onEscolha(b.dataset.ir); });
     el.querySelector('.esc-t')?.focus();
   };
-  p1();
+  if (inicio === 'alguem') alguem(); else if (inicio === 'trabalhar') trabalhar(); else p1();
+}
+
+// Página inicial: os 2 botões abrem a página de cadastro já na 2ª pergunta
+export function montarInicio(el) {
+  el.innerHTML = `<p class="esc-t">O que você quer?</p>
+    <div class="esc-grid">
+      <a class="esc-b" data-p1="alguem" href="/app.html#criar?q=alguem">${ICONE.alguem}<b>Preciso de alguém</b><span>Para uma diária ou um serviço</span></a>
+      <a class="esc-b" data-p1="trabalhar" href="/app.html#criar?q=trabalhar">${ICONE.trabalhar}<b>Quero trabalhar</b><span>Por diária ou com meu próprio negócio</span></a>
+    </div>`;
 }
 
 // Faixa "Você está no lugar certo" + título de cada cadastro
