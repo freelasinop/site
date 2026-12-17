@@ -75,6 +75,9 @@ alter table public.profiles add column if not exists moderador boolean not null 
 -- Versão do app que a pessoa usou por último (para a moderação saber quem está desatualizado)
 alter table public.profiles add column if not exists versao_app text;
 alter table public.profiles add column if not exists versao_em timestamptz;
+-- Classificação feita pela moderação: em quais perfis a conta aparece ('trabalhador','profissional','contratante').
+-- Nulo = automático (os cadastros que a pessoa tem). Nunca apaga dados: um perfil fora da lista só fica escondido.
+alter table public.profiles add column if not exists perfis text[];
 
 create table if not exists public.trabalhadores (
   id uuid primary key references public.profiles(id) on delete cascade,
@@ -431,6 +434,26 @@ language sql stable security definer set search_path = public as $$
   select auth.uid() is null or public.is_admin()
 $$;
 
+-- O perfil está ligado para essa conta? (sem classificação da moderação: sim)
+create or replace function public._perfil_on(p_id uuid, p_tipo text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce((select p_tipo = any(perfis) from public.profiles where id = p_id and perfis is not null), true)
+$$;
+-- Perfis em que a conta aparece: a classificação da moderação ou, sem ela, os cadastros que existem (+ o modo atual)
+create or replace function public._perfis_conta(p_id uuid) returns text[]
+language plpgsql stable security definer set search_path = public as $$
+declare pr public.profiles; r text[] := '{}';
+begin
+  select * into pr from public.profiles where id = p_id;
+  if pr.id is null then return '{}'; end if;
+  if pr.perfis is not null then return pr.perfis; end if;
+  if pr.tipo = 'trabalhador' or exists (select 1 from public.trabalhadores where id = p_id) then r := r || 'trabalhador'::text; end if;
+  if pr.tipo = 'profissional' or (to_regclass('public.profissionais') is not null
+     and exists (select 1 from public.profissionais where id = p_id)) then r := r || 'profissional'::text; end if;
+  if pr.tipo = 'contratante' or exists (select 1 from public.contratantes where id = p_id) then r := r || 'contratante'::text; end if;
+  return r;
+end $$;
+
 create or replace function public._exigir_trabalhador() returns public.trabalhadores
 language plpgsql stable security definer set search_path = public as $$
 declare t public.trabalhadores;
@@ -438,6 +461,7 @@ begin
   if auth.uid() is null then raise exception 'Faça login para continuar.'; end if;
   select * into t from public.trabalhadores where id = auth.uid();
   if t.id is null then raise exception 'Complete seu cadastro de trabalhador primeiro.'; end if;
+  if not public._perfil_on(t.id, 'trabalhador') then raise exception 'Esta conta não está como trabalhador de diária.'; end if;
   return t;
 end $$;
 
@@ -652,9 +676,11 @@ begin
   end if;
   return jsonb_build_object('tipo', tp, 'dados', d,
     'moderador', coalesce((select moderador or tipo = 'admin' from public.profiles where id = auth.uid()), false),
-    'tem_trabalhador', exists (select 1 from public.trabalhadores where id = auth.uid()),
-    'tem_contratante', exists (select 1 from public.contratantes where id = auth.uid()),
-    'tem_profissional', to_regclass('public.profissionais') is not null and exists (select 1 from public.profissionais where id = auth.uid()));
+    -- tem_*: o perfil aparece nesta conta (abas e selos); cadastro_*: os dados já existem
+    'perfis', to_jsonb(public._perfis_conta(auth.uid())),
+    'tem_trabalhador', 'trabalhador' = any(public._perfis_conta(auth.uid())),
+    'tem_contratante', 'contratante' = any(public._perfis_conta(auth.uid())),
+    'tem_profissional', 'profissional' = any(public._perfis_conta(auth.uid())));
 end $$;
 
 -- Escolhe ou troca o modo da conta (trabalhar / contratar). Os dois cadastros ficam guardados.
@@ -667,7 +693,10 @@ begin
   select tipo into atual from public.profiles where id = auth.uid();
   if atual = 'admin' then raise exception 'A conta de moderação não troca de perfil.'; end if;
   insert into public.profiles (id, tipo) values (auth.uid(), p_tipo)
-    on conflict (id) do update set tipo = excluded.tipo;
+    on conflict (id) do update set tipo = excluded.tipo,
+      -- a própria pessoa ativou outro perfil ("Quero também…"): entra na classificação
+      perfis = case when public.profiles.perfis is null or excluded.tipo = any(public.profiles.perfis) then public.profiles.perfis
+                    else public.profiles.perfis || excluded.tipo end;
   return public.meu_perfil();
 end $$;
 
@@ -803,7 +832,7 @@ begin
     from public.vagas v join public.contratantes c on c.id = v.contratante_id
     -- a própria vaga também aparece (marcada como "Sua vaga"), para a pessoa ver que foi publicada;
     -- se estiver em análise da moderação, só o dono vê. Candidatar-se a ela continua bloqueado.
-    where v.status = 'aberta' and c.status <> 'banida'
+    where v.status = 'aberta' and c.status <> 'banida' and public._perfil_on(c.id, 'contratante')
       and (v.moderacao = 'ok' or (v.contratante_id = t.id and v.moderacao = 'analise'))
       and not exists (select 1 from public.candidaturas x where x.vaga_id = v.id and x.trabalhador_id = t.id)
       and not exists (select 1 from public.vagas_dispensadas x where x.vaga_id = v.id and x.trabalhador_id = t.id)
@@ -1232,6 +1261,7 @@ begin
       t.n_avaliacoes as t_n, t.presencas, t.faltas as t_faltas, t.apresentacao, t.whatsapp as t_wa
     from public.candidaturas ca join public.trabalhadores t on t.id = ca.trabalhador_id
     where ca.vaga_id = p_vaga and ca.status <> 'cancelada'
+      and (ca.status <> 'enviada' or public._perfil_on(t.id, 'trabalhador'))
   ), hist as (
     select b.id as cand_id, d
     from base b
@@ -1604,6 +1634,52 @@ begin
         select versao_app v, count(*) n from public.profiles where tipo <> 'admin' or moderador group by versao_app) x), '[]'::jsonb));
 end $$;
 
+-- Moderação: todas as contas, para classificar onde cada uma aparece (corrigir quem se cadastrou no lugar errado)
+create or replace function public.admin_contas() returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not public.is_admin() then raise exception 'Acesso restrito à administração.'; end if;
+  return coalesce((select jsonb_agg(jsonb_build_object(
+      'id', pr.id, 'email', u.email, 'criado_em', coalesce((to_jsonb(u)->>'created_at')::timestamptz, pr.created_at), 'tipo', pr.tipo,
+      'nome', coalesce(t.nome, p.nome, c.nome),
+      'classificado', pr.perfis is not null, 'perfis', to_jsonb(public._perfis_conta(pr.id)),
+      'cad_trabalhador', t.id is not null, 'cad_profissional', p.id is not null, 'cad_contratante', c.id is not null,
+      'fundador', coalesce(p.fundador, false), 'pago_ate', p.pago_ate)
+      order by coalesce((to_jsonb(u)->>'created_at')::timestamptz, pr.created_at) desc)
+    from public.profiles pr
+    left join auth.users u on u.id = pr.id
+    left join public.trabalhadores t on t.id = pr.id
+    left join public.profissionais p on p.id = pr.id
+    left join public.contratantes c on c.id = pr.id
+    where pr.tipo <> 'admin'), '[]'::jsonb);
+end $$;
+
+-- Salva a classificação: a conta passa a ver só as abas desses perfis e aparece (ou sai) da vitrine e das diárias.
+-- Não apaga nada, não mexe em e-mail, senha, data do cadastro, meses grátis nem selo Fundador.
+create or replace function public.admin_classificar_conta(p_user uuid, p_perfis text[]) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare lista text[]; atual text;
+begin
+  if not public.is_admin() then raise exception 'Acesso restrito à administração.'; end if;
+  select array_agg(x order by array_position(array['trabalhador','profissional','contratante'], x)) into lista
+    from (select distinct unnest(coalesce(p_perfis, '{}')) x) y;
+  if lista is null or cardinality(lista) = 0 then raise exception 'Marque pelo menos um perfil.'; end if;
+  if exists (select 1 from unnest(lista) x where x not in ('trabalhador','profissional','contratante')) then
+    raise exception 'Perfil inválido.';
+  end if;
+  select tipo into atual from public.profiles where id = p_user;
+  if atual is null then raise exception 'Conta não encontrada.'; end if;
+  if atual = 'admin' then raise exception 'A conta de moderação não é classificada.'; end if;
+  update public.profiles set perfis = lista, tipo = case when atual = any(lista) then atual else lista[1] end
+    where id = p_user;
+  return jsonb_build_object('id', p_user, 'perfis', to_jsonb(lista),
+    'tipo', (select tipo from public.profiles where id = p_user));
+end $$;
+revoke execute on function public.admin_contas() from public, anon;
+grant execute on function public.admin_contas() to authenticated;
+revoke execute on function public.admin_classificar_conta(uuid, text[]) from public, anon;
+grant execute on function public.admin_classificar_conta(uuid, text[]) to authenticated;
+
 -- ---------------------------------------------------------------------
 -- Manutenção (pg_cron a cada hora; admin também pode chamar)
 -- ---------------------------------------------------------------------
@@ -1729,7 +1805,7 @@ create table if not exists public.profissionais (
   status text not null default 'ativo' check (status in ('ativo','pausado','suspenso','banido')),
   verificado boolean not null default false,
   fundador boolean not null default false,
-  plano text check (plano in ('fundador','mensal','anual')),
+  plano text check (plano in ('fundador','gratis','mensal','anual')),
   forma text check (forma in ('cartao','pix','pix_manual')),
   pago_ate date,
   renovar boolean not null default false,
@@ -1866,6 +1942,10 @@ grant select on public.prof_pagamentos to authenticated;
 -- ganha 3 meses grátis e o selo "Fundador".
 create or replace function public._prof_preco(p_plano text) returns numeric
 language sql immutable as $$ select case p_plano when 'anual' then 60 else 5 end::numeric $$;
+-- foto é recomendada, não obrigatória (sem foto aparecem as iniciais)
+alter table public.profissionais alter column foto_path drop not null;
+alter table public.profissionais drop constraint if exists profissionais_plano_check;
+alter table public.profissionais add constraint profissionais_plano_check check (plano in ('fundador','gratis','mensal','anual'));
 create or replace function public._prof_promo_ate() returns date language sql immutable as $$ select date '2027-01-10' $$;
 create or replace function public._prof_meses_promo() returns int language sql immutable as $$ select 3 $$;
 -- quem já anunciou até a data da promoção também fica com os 3 meses (contados do cadastro)
@@ -1878,6 +1958,7 @@ where (created_at at time zone 'America/Cuiaba')::date <= date '2027-01-10'
 create or replace function public._prof_visivel(p public.profissionais) returns boolean
 language sql stable as $$
   select p.status = 'ativo' and p.moderacao = 'ok' and p.pago_ate is not null and p.pago_ate >= public.hoje() - 3
+    and public._perfil_on(p.id, 'profissional')
 $$;
 
 -- Nota de uma avaliação: média das notas dadas (pontualidade e preço convertidos para 1–5).
@@ -2218,6 +2299,7 @@ begin
     end if;
   end if;
 
+  -- lançamento: quem cria o anúncio até 10/01/2027 ganha 3 meses grátis (selo Fundador); depois, R$ 5/mês desde o início
   if not existe and public.hoje() <= public._prof_promo_ate() then
     update public.profissionais set fundador = true, plano = 'fundador',
       pago_ate = (public.hoje() + make_interval(months => public._prof_meses_promo()))::date where id = r.id returning * into r;
@@ -2250,6 +2332,24 @@ language sql stable security definer set search_path = public as $$
       'foto_path', (select p.foto_path from public.profissionais p where p.id = auth.uid() and length(p.documento) = 11))), '{}'::jsonb)
   end
 $$;
+-- "Aceito diária" + "Tenho meu próprio negócio": um cadastro só cria os dois perfis, tudo ou nada.
+-- A conta termina no modo Diárias; a vitrine segue a regra normal (até 10/01/2027: 3 meses grátis; depois R$ 5/mês)
+-- e, se não for paga, só o anúncio sai do ar: o perfil de diária continua.
+create or replace function public.salvar_ambos(p_trab jsonb, p_prof jsonb) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare r jsonb;
+begin
+  if auth.uid() is null then raise exception 'Faça login para continuar.'; end if;
+  perform public.definir_tipo('trabalhador');
+  perform public.salvar_trabalhador(p_trab);
+  perform public.definir_tipo('profissional');
+  r := public.salvar_profissional(p_prof);
+  perform public.definir_tipo('trabalhador');
+  return r;
+end $$;
+revoke execute on function public.salvar_ambos(jsonb, jsonb) from public, anon;
+grant execute on function public.salvar_ambos(jsonb, jsonb) to authenticated;
+
 revoke execute on function public.sugestao_trabalhador() from public, anon;
 grant execute on function public.sugestao_trabalhador() to authenticated;
 
@@ -3272,7 +3372,7 @@ begin
   sos := coalesce(public._proximo_inicio(new) < now() + interval '12 hours', false);
   for t in
     select tr.id from public.trabalhadores tr
-    where not tr.banido and tr.alerta_lat is not null and tr.id <> new.contratante_id
+    where not tr.banido and tr.alerta_lat is not null and tr.id <> new.contratante_id and public._perfil_on(tr.id, 'trabalhador')
       and coalesce(tr.alerta_dias, '{}') && new.dias
       and public._dist_m(tr.alerta_lat, tr.alerta_lng, new.lat, new.lng) <= coalesce(tr.alerta_raio_km, 20) * 1000
       and (select count(*) from public.notificacoes n where n.usuario_id = tr.id and n.tipo = 'vaga_nova'
@@ -3413,7 +3513,8 @@ revoke execute on function public._penalizar_trabalhador(uuid), public._penaliza
   public._efetivar_pagamento(uuid), public._efetivar_pagamento_prof(uuid), public._validar_cupom(text, text, uuid),
   public._cupom_usos(uuid, uuid), public._reanalisar_conteudo(), public._campanha_contratante(uuid), public._mod_item_vaga(public.vagas),
   public._mod_item_prof(public.profissionais), public._mod_item_trab(public.trabalhadores),
-  public._notificar(uuid, text, text, text, text, text), public._notificar_vencimentos()
+  public._notificar(uuid, text, text, text, text, text), public._notificar_vencimentos(),
+  public._perfil_on(uuid, text), public._perfis_conta(uuid)
   from authenticated;
 
 -- ---------------------------------------------------------------------

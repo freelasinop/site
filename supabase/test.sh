@@ -1141,6 +1141,81 @@ set role anon;
 select pg_temp.espera_erro('select confirmar_pagamento(gen_random_uuid())', 'permission denied');
 reset role;
 
+\echo '-- cadastro guiado: diária + empresa própria num cadastro só'
+insert into auth.users values ('a8888888-8888-8888-8888-888888888888','ambos@t.com');
+select set_config('request.jwt.claim.sub', 'a8888888-8888-8888-8888-888888888888', false) as _sc \gset
+set role authenticated;
+-- vitrine inválida: nada é salvo (nem o cadastro de diária)
+select pg_temp.espera_erro($$select salvar_ambos('{"nome":"Ana Lima","nascimento":"1990-05-01","whatsapp":"66999001122","cpf":"735.126.480-53","rua":"Rua C","numero":"3","bairro":"Centro","cidade":"Sinop-MT","apresentacao":"Diarista e faxina pesada.","lgpd_aceite":true}', '{"nome":"Ana Lima","whatsapp":"66999001122","documento":"73512648053","servicos":[],"toda_sinop":true,"lgpd":true}')$$, 'de 1 a 3');
+reset role;
+select not exists (select 1 from trabalhadores where id = 'a8888888-8888-8888-8888-888888888888') as ok \gset
+\if :ok \echo 'ok cadastro duplo é tudo ou nada' \else \echo 'FALHOU salvar_ambos atômico' \q \endif
+set role authenticated;
+select (x->>'pago_ate')::date is not distinct from case when public.hoje() <= public._prof_promo_ate() then (public.hoje() + interval '3 months')::date end as ok
+  from (select salvar_ambos('{"nome":"Ana Lima","nascimento":"1990-05-01","whatsapp":"66999001122","cpf":"735.126.480-53","rua":"Rua C","numero":"3","bairro":"Centro","cidade":"Sinop-MT","apresentacao":"Diarista e faxina pesada.","lgpd_aceite":true}', '{"nome":"Ana Limpeza","whatsapp":"66999001122","documento":"73512648053","servicos":["diarista"],"descricao":"Faxina residencial.","toda_sinop":true,"lgpd":true}') x) s \gset
+\if :ok \echo 'ok cadastro duplo: vitrine segue a regra do lançamento' \else \echo 'FALHOU salvar_ambos' \q \endif
+select meu_perfil()->>'tipo' = 'trabalhador' and (meu_perfil()->>'tem_trabalhador')::boolean and (meu_perfil()->>'tem_profissional')::boolean as ok \gset
+\if :ok \echo 'ok conta com os dois perfis, no modo Diárias' \else \echo 'FALHOU perfis do cadastro duplo' \q \endif
+reset role;
+-- vitrine vencida e sem pagamento: só o anúncio sai do ar, a diária continua
+update profissionais set pago_ate = public.hoje() - 10 where id = 'a8888888-8888-8888-8888-888888888888';
+select exists (select 1 from trabalhadores where id = 'a8888888-8888-8888-8888-888888888888')
+   and (select count(*) from profissionais where id = 'a8888888-8888-8888-8888-888888888888' and pago_ate >= public.hoje() - 3) = 0 as ok \gset
+\if :ok \echo 'ok vitrine vencida não derruba a diária' \else \echo 'FALHOU vitrine vencida' \q \endif
+-- anúncio novo depois de 10/01/2027: paga desde o início (sem meses grátis nem selo)
+create or replace function public._prof_promo_ate() returns date language sql immutable as $$ select date '2000-01-01' $$;
+insert into auth.users values ('a9999999-9999-9999-9999-999999999999','depois@t.com');
+select set_config('request.jwt.claim.sub', 'a9999999-9999-9999-9999-999999999999', false) as _sc \gset
+set role authenticated;
+select definir_tipo('profissional') is not null as _x \gset
+select x->>'plano' is null and not (x->>'fundador')::boolean and x->>'pago_ate' is null as ok
+  from (select salvar_profissional('{"nome":"Bruno Reis","whatsapp":"66999003344","documento":"284.019.736-78","servicos":["jardinagem"],"toda_sinop":true,"lgpd":true}') x) s \gset
+reset role;
+create or replace function public._prof_promo_ate() returns date language sql immutable as $$ select date '2027-01-10' $$;
+\if :ok \echo 'ok depois de 10/01: sem meses grátis, R$ 5/mês desde o início' \else \echo 'FALHOU regra depois do lançamento' \q \endif
+
+\echo '-- moderação classifica onde a conta aparece (sem apagar dados)'
+select set_config('request.jwt.claim.sub', :'P1', false) as _sc \gset
+set role authenticated;
+select pg_temp.espera_erro($$select admin_classificar_conta(auth.uid(), array['contratante'])$$, 'restrito');
+reset role;
+select count(*) > 0 as vis_antes from public.listar_profissionais() x where x->>'id' = :'P1' \gset
+select pago_ate::text as pa_antes, fundador::text as fu_antes from public.profissionais where id = :'P1' \gset
+select set_config('request.jwt.claim.sub', :'AD', false) as _sc \gset
+set role authenticated;
+select pg_temp.espera_erro(format('select admin_classificar_conta(%L, array[]::text[])', :'P1'), 'pelo menos um');
+select pg_temp.espera_erro(format('select admin_classificar_conta(%L, array[''chefe''])', :'P1'), 'inválido');
+select (admin_classificar_conta(:'P1', array['contratante','trabalhador']))->>'tipo' = 'trabalhador' as ok \gset
+\if :ok \echo 'ok classificação troca o modo atual para um perfil marcado' \else \echo 'FALHOU classificar' \q \endif
+select exists (select 1 from jsonb_array_elements(admin_contas()) x where x->>'id' = :'P1' and x->'perfis' = '["trabalhador","contratante"]'::jsonb and (x->>'cad_profissional')::boolean) as ok \gset
+\if :ok \echo 'ok admin_contas mostra a classificação e os cadastros existentes' \else \echo 'FALHOU admin_contas' \q \endif
+reset role;
+select not exists (select 1 from public.listar_profissionais() x where x->>'id' = :'P1')
+   and (select pago_ate::text = :'pa_antes' and fundador::text = :'fu_antes' from public.profissionais where id = :'P1') as ok \gset
+\if :ok \echo 'ok fora da vitrine, sem apagar anúncio, meses grátis nem selo' \else \echo 'FALHOU esconder da vitrine' \q \endif
+select set_config('request.jwt.claim.sub', :'P1', false) as _sc \gset
+set role authenticated;
+select not (meu_perfil()->>'tem_profissional')::boolean and (meu_perfil()->>'tem_contratante')::boolean and meu_perfil()->>'tipo' = 'trabalhador' as ok \gset
+\if :ok \echo 'ok a conta vê só os perfis marcados' \else \echo 'FALHOU meu_perfil classificado' \q \endif
+-- a própria pessoa ativa de novo ("Quero também anunciar meu negócio"): volta para a classificação
+select (definir_tipo('profissional')->>'tem_profissional')::boolean as ok \gset
+\if :ok \echo 'ok "Quero também" acrescenta o perfil na classificação' \else \echo 'FALHOU definir_tipo classificado' \q \endif
+reset role;
+select (select count(*) > 0 from public.listar_profissionais() x where x->>'id' = :'P1') = :'vis_antes'::boolean as ok \gset
+\if :ok \echo 'ok volta para a vitrine como estava' \else \echo 'FALHOU voltar para a vitrine' \q \endif
+-- contratante escondido: as vagas dele saem da lista de diárias
+select set_config('request.jwt.claim.sub', :'AD', false) as _sc \gset
+set role authenticated;
+select admin_classificar_conta(:'C1', array['trabalhador']) is not null as _x \gset
+reset role;
+select set_config('request.jwt.claim.sub', :'W1', false) as _sc \gset
+set role authenticated;
+select not exists (select 1 from vagas_disponiveis(array(select public.hoje() + g from generate_series(0, 14) g), null, null, null) x
+  join public.vagas v on v.id = (x->>'id')::uuid where v.contratante_id = :'C1') as ok \gset
+reset role;
+\if :ok \echo 'ok vagas de quem não divulga vaga saem da lista' \else \echo 'FALHOU esconder vagas' \q \endif
+update public.profiles set perfis = null where id = :'C1';
+
 \echo 'TODOS OS TESTES PASSARAM'
 SQL
 if grep -q "FALHOU\|ERROR" /tmp/freelasinop-test.txt || ! grep -q "TODOS OS TESTES PASSARAM" /tmp/freelasinop-test.txt; then echo "RESULTADO: FALHA"; exit 1; fi
