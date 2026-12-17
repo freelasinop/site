@@ -25,7 +25,20 @@
 a.trocar{display:inline-block;margin:8px 0 14px;color:#003F4B;font-weight:600;text-decoration:underline}
 .selos-perfil{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .selos-perfil span{font-size:13px;font-weight:700;padding:3px 10px;border-radius:99px;background:#E6EEEE;color:#003F4B}
-@media(prefers-color-scheme:dark){.app .esc-t{color:#fff}.app .esc-sub{color:#b9c9cb}.app .esc-ck{background:#04363f;color:#fff}.app .esc-ck span{color:#fff}.app .esc-ck svg{color:#fff}.app .faixa-ok{background:#0e3b2a;color:#d8f3e3;border-color:#1f6a46}.app a.trocar{color:#fff}.app .selos-perfil span{background:#0f4a54;color:#fff}}
+/* modo escuro: só no app (a página inicial é sempre clara) */
+@media(prefers-color-scheme:dark){
+  body:has(#view) .esc-t,body:has(#view) .cad-titulo{color:#fff}
+  body:has(#view) .esc-sub,body:has(#view) .esc-voltar{color:#b9c9cb}
+  body:has(#view) .esc-ck{background:#04363f;border-color:#0f4a54;color:#fff}
+  body:has(#view) .esc-ck.on{background:#3a2a12;border-color:#FF7900}
+  body:has(#view) .esc-ck span,body:has(#view) .esc-ck svg{color:#fff}
+  body:has(#view) .esc-cont:disabled{background:#0f4a54;color:#9fb6b8}
+  body:has(#view) .faixa-ok{background:#0e3b2a;color:#d8f3e3;border-color:#1f6a46}
+  body:has(#view) a.trocar{color:#fff}
+  body:has(#view) .selos-perfil span{background:#0f4a54;color:#fff}
+  body:has(#view) .perfis,body:has(#view) .vit-extra{border-color:#0f4a54}
+  body:has(#view) .perfil-linha{border-color:#0f4a54}
+}
 .cad-titulo{margin:4px 0 12px;font:700 26px/1.2 'Bitter',Georgia,serif}
 .vit-extra{border:1px solid #d6e0df;border-radius:12px;padding:12px}
 .perfis{border:1px solid #d6e0df;border-radius:12px;padding:14px}
