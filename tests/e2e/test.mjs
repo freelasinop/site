@@ -47,16 +47,35 @@ async function aba(page, texto) {
   await page.waitForTimeout(250); await semSpinner(page);
 }
 
+// cadastro guiado: "O que você quer?" → "Para quê?" / "Como você trabalha?"
+async function pelaEscolha(page, tipo) {
+  if (tipo === 'contratante' || tipo === 'servico') {
+    await page.click('[data-p1=alguem]'); await page.click(`[data-ir=${tipo}]`); return;
+  }
+  await page.click('[data-p1=trabalhar]');
+  if (tipo === 'trabalhador' || tipo === 'ambos') await page.check('.esc-ck input[value=diaria]');
+  if (tipo === 'profissional' || tipo === 'ambos') await page.check('.esc-ck input[value=empresa]');
+  await page.click('[data-cont]');
+}
+// abre "Criar conta" passando pela escolha e esquece a escolha (a 1ª tela depois do login pergunta de novo)
+async function abrirCriar(page) {
+  await abrir(page, '#criar');
+  await page.waitForSelector('[data-p1]', { timeout: 8000 });
+  await pelaEscolha(page, 'trabalhador');
+  await page.waitForSelector('#fUp', { timeout: 8000 });
+  await page.evaluate(() => { localStorage.removeItem('fs-perfil'); localStorage.removeItem('fs-ambos'); });
+}
+
 async function criarConta(page, apelido, { tipo } = {}) {
   const email = `${apelido.toLowerCase()}@teste.com`;
-  await abrir(page, '#criar');
+  await abrirCriar(page);
   await page.fill('#ue', email); await page.fill('#up', SENHA); await page.fill('#up2', SENHA);
   await page.check('#ut'); await page.click('#ubtn');
   await page.waitForSelector('text=Confira seu e-mail', { timeout: 8000 });
   U[apelido] = { email, uid: await uidDe(email) };
   // clica no link de confirmação do e-mail
   await abrir(page, `#access_token=${U[apelido].uid}&type=signup`);
-  await page.waitForSelector('text=Como você vai usar o freelaSinop?', { timeout: 8000 });
+  await page.waitForSelector('text=O que você quer?', { timeout: 8000 });
   if (tipo) await escolher(page, tipo);
   return U[apelido];
 }
@@ -68,7 +87,7 @@ async function entrar(page, apelido, senha = SENHA) {
   await page.waitForTimeout(300); await semSpinner(page);
 }
 async function escolher(page, tipo) {
-  await page.click(`[data-tipo=${tipo}]`);
+  await pelaEscolha(page, tipo);
   await page.waitForFunction(t => location.hash.startsWith(t === 'trabalhador' ? '#t/' : '#c/'), tipo, { timeout: 8000 });
   await semSpinner(page);
 }
@@ -77,7 +96,7 @@ const APRES = 'Trabalho como servente de obra há três anos, sei fazer massa, c
 async function preencherTrabalhador(page, d) {
   if (d.foto !== false) await page.setInputFiles('#tf', img('rosto.png'));
   await page.fill('#tn', d.nome ?? 'João Pereira');
-  await page.fill('#tb', d.nasc ?? '1995-03-12');
+  await page.fill('#tb', d.nasc ?? '12/03/1995');
   await page.fill('#tw', d.wa ?? '66999991111');
   await page.fill('#tc', d.cpf);
   await page.fill('#tcep', '78550000');
@@ -226,7 +245,36 @@ await cenario('Autenticação: criar conta, entrar, sair, esqueci a senha, link 
   check((await page.innerText('#ierr')) === 'Preencha e-mail e senha.', 'entrar vazio pede e-mail e senha', await page.innerText('#ierr'));
 
   await page.click('text=Criar conta');
-  await page.waitForSelector('#fUp');
+  // cadastro guiado
+  await page.waitForSelector('[data-p1]');
+  check(/O que você quer\?/.test(await textoView(page)) && await page.locator('[data-p1]').count() === 2, 'Criar conta começa por "O que você quer?" com 2 botões');
+  await tela(page, 'Escolha 1 - O que você quer');
+  await page.click('[data-p1=alguem]');
+  check(/Para quê\?/.test(await textoView(page)) && await page.locator('[data-ir=contratante]').count() === 1 && await page.locator('[data-ir=servico]').count() === 1, '"Preciso de alguém" pergunta "Para quê?" (diária ou serviço)');
+  await tela(page, 'Escolha 2 - Para quê');
+  await page.click('[data-voltar]');
+  await page.click('[data-p1=trabalhar]');
+  check(await page.locator('[data-cont]').isDisabled(), '"Continuar" desabilitado sem marcar nada');
+  await page.check('.esc-ck input[value=diaria]'); await page.check('.esc-ck input[value=empresa]');
+  check(!(await page.locator('[data-cont]').isDisabled()), 'marcar habilita "Continuar" (pode marcar os dois)');
+  await tela(page, 'Escolha 2 - Como você trabalha');
+  await page.click('[data-cont]'); await page.waitForSelector('#fUp');
+  check(/Cadastro de trabalhador e profissional/.test(await textoView(page)) && /diária e negócio próprio, num cadastro só/.test(await textoView(page)), 'os dois marcados: um cadastro só, com título e faixa certos');
+  await tela(page, 'Criar conta - trabalhador e profissional');
+  await page.fill('#ue', 'guarda@teste.com');
+  await page.click('[data-trocar]'); await page.waitForSelector('[data-p1]');
+  check(true, '"Cliquei errado, quero trocar" volta para a 1ª pergunta');
+  await pelaEscolha(page, 'contratante'); await page.waitForSelector('#fUp');
+  check(/Cadastro de empresa/.test(await textoView(page)) && /empresa que contrata diária/.test(await textoView(page)) && (await page.inputValue('#ue')) === 'guarda@teste.com', 'troca para empresa mantendo o e-mail digitado');
+  await tela(page, 'Criar conta - empresa');
+  await page.click('[data-trocar]'); await pelaEscolha(page, 'profissional'); await page.waitForSelector('#fUp');
+  check(/Cadastro de profissional com negócio próprio/.test(await textoView(page)) && /Cadastre-se até 10 de janeiro e ganhe 3 meses grátis; depois, R\$ 5 por mês/.test(await textoView(page)), 'negócio próprio: título e faixa com a oferta até 10 de janeiro');
+  await tela(page, 'Criar conta - negocio proprio');
+  await page.click('[data-trocar]'); await pelaEscolha(page, 'trabalhador'); await page.waitForSelector('#fUp');
+  check(/Cadastro de trabalhador/.test(await textoView(page)) && /trabalhador de diária. Cadastro grátis sempre\./.test(await textoView(page)), 'trabalhador: título e faixa de cadastro grátis');
+  await tela(page, 'Criar conta - trabalhador');
+  await page.fill('#ue', '');
+  await page.evaluate(() => { localStorage.removeItem('fs-perfil'); localStorage.removeItem('fs-ambos'); });
   await tela(page, 'Criar conta');
   const erroCriar = async () => page.innerText('#uerr');
   await page.fill('#ue', 'abc'); await page.click('#ubtn');
@@ -247,7 +295,7 @@ await cenario('Autenticação: criar conta, entrar, sair, esqueci a senha, link 
   await page.waitForFunction(() => document.querySelector('#ierr').textContent.length > 0);
   check(/Confirme seu e-mail/.test(await page.innerText('#ierr')), 'entrar antes de confirmar: aviso em português', await page.innerText('#ierr'));
   await abrir(page, `#access_token=${U.auth1.uid}&type=signup`);
-  await page.waitForSelector('text=Como você vai usar o freelaSinop?', { timeout: 8000 });
+  await page.waitForSelector('text=O que você quer?', { timeout: 8000 });
   check(true, 'link de confirmação do e-mail entra e mostra a escolha de perfil');
   await tela(page, 'Escolher perfil');
   check(await page.locator('#sair').isVisible(), 'botão Sair no topo');
@@ -260,12 +308,12 @@ await cenario('Autenticação: criar conta, entrar, sair, esqueci a senha, link 
   await page.waitForFunction(() => document.querySelector('#ierr').textContent.length > 0);
   check((await page.innerText('#ierr')) === 'E-mail ou senha incorretos.', 'senha errada', await page.innerText('#ierr'));
   await page.fill('#ip', SENHA); await page.click('#ibtn');
-  await page.waitForSelector('text=Como você vai usar o freelaSinop?', { timeout: 8000 });
+  await page.waitForSelector('text=O que você quer?', { timeout: 8000 });
   check(true, 'entrar com senha certa');
   await page.click('#sair'); await page.waitForSelector('#fIn');
 
   // conta duplicada (erro real do servidor fake: "User already registered")
-  await abrir(page, '#criar');
+  await abrirCriar(page);
   await page.fill('#ue', 'auth1@teste.com'); await page.fill('#up', SENHA); await page.fill('#up2', SENHA); await page.check('#ut'); await page.click('#ubtn');
   await page.waitForFunction(() => document.querySelector('#uerr').textContent.length > 0);
   check(/já tem conta/.test(await page.innerText('#uerr')), 'e-mail já cadastrado em português', await page.innerText('#uerr'));
@@ -273,8 +321,8 @@ await cenario('Autenticação: criar conta, entrar, sair, esqueci a senha, link 
   // projeto sem confirmação de e-mail: o signUp já devolve a sessão
   await page.evaluate(() => { window.__E2E_SEM_CONFIRMACAO = true; });
   await page.fill('#ue', 'auth2@teste.com'); await page.click('#ubtn');
-  await page.waitForSelector('text=Como você vai usar o freelaSinop?', { timeout: 5000 }).catch(() => {});
-  check(await page.locator('text=Como você vai usar o freelaSinop?').count() > 0, 'cadastro com sessão direta vai para a escolha de perfil', await textoView(page));
+  await page.waitForSelector('text=O que você quer?', { timeout: 5000 }).catch(() => {});
+  check(await page.locator('text=O que você quer?').count() > 0, 'cadastro com sessão direta vai para a escolha de perfil', await textoView(page));
   await page.evaluate(() => { window.__E2E_SEM_CONFIRMACAO = false; });
   if (await page.locator('#sair').count()) { await page.click('#sair'); await page.waitForSelector('#fIn'); }
 
@@ -303,12 +351,12 @@ await cenario('Autenticação: criar conta, entrar, sair, esqueci a senha, link 
     check(/não conferem/.test(await page.innerText('#nerr')), 'nova senha: não conferem');
     await page.fill('#n2', 'novasenha99'); await limparToasts(page); await page.click('#nbtn');
     check(await toast(page, 'Senha alterada'), 'senha alterada');
-    await page.waitForSelector('text=Como você vai usar o freelaSinop?', { timeout: 8000 }).catch(() => {});
-    check(await page.locator('text=Como você vai usar o freelaSinop?').count() > 0, 'depois da senha nova, segue logado');
+    await page.waitForSelector('text=O que você quer?', { timeout: 8000 }).catch(() => {});
+    check(await page.locator('text=O que você quer?').count() > 0, 'depois da senha nova, segue logado');
     await page.click('#sair'); await page.waitForSelector('#fIn');
     await page.fill('#ie', 'auth1@teste.com'); await page.fill('#ip', 'novasenha99'); await page.click('#ibtn');
-    await page.waitForSelector('text=Como você vai usar o freelaSinop?', { timeout: 8000 }).catch(() => {});
-    check(await page.locator('text=Como você vai usar o freelaSinop?').count() > 0, 'entra com a senha nova');
+    await page.waitForSelector('text=O que você quer?', { timeout: 8000 }).catch(() => {});
+    check(await page.locator('text=O que você quer?').count() > 0, 'entra com a senha nova');
     await page.click('#sair'); await page.waitForSelector('#fIn');
   }
 
@@ -344,7 +392,7 @@ await cenario('Idioma: mensagens típicas do Supabase traduzidas', async () => {
     ['esqueci', 'resetPasswordForEmail', 'Email link is invalid or has expired', /link expirou/]
   ];
   for (const [tela_, fn, msg, re] of casos) {
-    await abrir(page, '#' + tela_);
+    if (tela_ === 'criar') await abrirCriar(page); else await abrir(page, '#' + tela_);
     await page.evaluate(([f, m]) => { window.__E2E_FALHAS = { [f]: m }; }, [fn, msg]);
     if (tela_ === 'criar') { await page.fill('#ue', 'novo' + Math.random().toString(36).slice(2, 7) + '@teste.com'); await page.fill('#up', SENHA); await page.fill('#up2', SENHA); await page.check('#ut'); await page.click('#ubtn'); }
     if (tela_ === 'entrar') { await page.fill('#ie', 'quem@teste.com'); await page.fill('#ip', SENHA); await page.click('#ibtn'); }
@@ -455,7 +503,8 @@ await cenario('Trabalhador: cadastro completo e validações', async () => {
   const t = await q1(`select to_jsonb(t) from trabalhadores t where id = ${lit(U.W1.uid)}`);
   check(t && t.cpf === cpf(1) && t.whatsapp === '66999991111' && t.foto_path?.startsWith(U.W1.uid + '/'), 'linha salva no banco (CPF/WhatsApp só dígitos, foto no bucket)', t);
   check(t && arquivos.has('fotos/' + t.foto_path), 'foto enviada ao Storage');
-  check(await page.locator('#who [data-modo=contratante]').count() === 1 && await page.locator('#who [data-modo=trabalhador].on').count() === 1, 'topo com Trabalhar/Contratar lado a lado');
+  check(await page.locator('#who [data-modo]').count() === 1 && await page.locator('#who [data-modo=trabalhador].on').count() === 1 && await page.locator('#who .buscar').count() === 1, 'só diária: topo só com Diárias e Buscar');
+  await tela(page, 'Topo logado - so diaria');
   // editar
   await aba(page, 'Meu cadastro');
   check(/diárias/.test(await textoView(page)) && await page.locator('#pv img').count() === 1, 'Meu cadastro mostra estatísticas e foto');
@@ -504,6 +553,9 @@ await cenario('Contratante PJ: cadastro, logo e nova vaga (mapa, busca offline, 
   check(await page.locator('[data-lprev] img').count() === 1, 'logo atual aparece');
   check(!/1º contato/.test(await textoView(page)) && /R\$\s*20,00/.test(await textoView(page)), 'sem desconto de 1º contato: R$ 20');
   await tela(page, 'Contratante - cadastro e plano');
+  check(await page.locator('#who [data-modo]').count() === 1 && await page.locator('#who [data-modo=contratante].on').count() === 1 && await page.locator('#who .buscar').count() === 1, 'empresa: topo só com Contratar e Buscar', await page.innerText('#who'));
+  check(/Minhas vagas/.test(await page.innerText('#tabs')), 'empresa: aba Minhas vagas');
+  await tela(page, 'Topo logado - empresa');
   // remover logo
   await page.click('[data-rmlogo]');
   check(await page.locator('[data-lprev] img').count() === 0, 'remover logo some com a prévia');
@@ -629,10 +681,13 @@ await cenario('Trabalhador: lista de vagas (raio, dias, ordenar) e candidatura',
   const c10 = await n();
   await tela(page, 'Trabalhador - vagas 10 km');
   await page.click('[data-raio="5"]'); await semSpinner(page);
+  await page.waitForSelector('[data-raio="5"][aria-pressed=true]', { timeout: 8000 }).catch(() => {}); await page.waitForTimeout(300);
   const c5 = await n();
   await page.click('[data-raio="20"]'); await semSpinner(page);
+  await page.waitForSelector('[data-raio="20"][aria-pressed=true]', { timeout: 8000 }).catch(() => {}); await page.waitForTimeout(300);
   const c20 = await n();
   await page.click('[data-raio="0"]'); await semSpinner(page);
+  await page.waitForSelector('[data-raio="0"][aria-pressed=true]', { timeout: 8000 }).catch(() => {}); await page.waitForTimeout(300);
   const cT = await n();
   check(c5 === 4 && c10 === 5 && c20 === 6 && cT === 7, 'raio 5/10/20/Toda Sinop filtra por distância', { c5, c10, c20, cT });
   const dist = (await todasVagas(page)).map(x => x.dist);
@@ -649,9 +704,13 @@ await cenario('Trabalhador: lista de vagas (raio, dias, ordenar) e candidatura',
   check(/Marque os dias em que você está livre/.test(await textoView(page)) && await n() === 0, 'Limpar dias esvazia a lista');
   await tela(page, 'Trabalhador - vagas sem dias');
   await page.click(`[data-day="${D(4)}"]`); await semSpinner(page);
+  // espera a lista redesenhar com o dia marcado (a troca de dia não mostra spinner)
+  await page.waitForSelector(`[data-day="${D(4)}"][aria-pressed=true]`, { timeout: 8000 }).catch(() => {});
+  await page.waitForFunction(() => !/Marque os dias em que você está livre/.test(document.querySelector('#view')?.innerText || ''), null, { timeout: 8000 }).catch(() => {});
   const soD4 = (await todasVagas(page)).map(x => x.h3);
   check(soD4.length === 2 && soD4.includes('Servente de obra') && soD4.includes('Faxina residencial'), 'filtro por um dia', soD4);
   await page.click(`[data-day="${D(4)}"]`); await page.click(`[data-day="${D(13)}"]`); await semSpinner(page);
+  await page.waitForFunction(() => /Nenhuma vaga/.test(document.querySelector('#view')?.innerText || ''), null, { timeout: 8000 }).catch(() => {});
   check(/Nenhuma vaga/.test(await textoView(page)), 'dia sem vagas mostra aviso');
   await page.click('#dTodos'); await semSpinner(page);
   check(await n() === 7, 'Todos os dias volta a lista completa');
@@ -1545,8 +1604,9 @@ await cenario('Troca de perfil: trabalhar e contratar na mesma conta', async () 
   const { page } = await novaPagina('W1');
   await entrar(page, 'W1');
   await limparToasts(page);
-  await page.click('#who [data-modo=contratante]');
-  check(await toast(page, 'Modo contratar'), 'troca para contratar');
+  await irHash(page, '#t/perfil');
+  check(await page.locator('[data-ativar=trabalhador]').count() === 0 && await page.locator('[data-ativar=profissional]').count() === 1, 'Meu cadastro tem "Quero também anunciar meu negócio"');
+  await page.click('[data-ativar=contratante]');
   await page.waitForFunction(() => location.hash.startsWith('#c/'), null, { timeout: 8000 });
   await semSpinner(page);
   check((await page.evaluate(() => location.hash)) === '#c/perfil', 'sem cadastro de contratante: vai para o cadastro');
@@ -1559,7 +1619,7 @@ await cenario('Troca de perfil: trabalhar e contratar na mesma conta', async () 
   check(await publicarVaga(page, { funcao: 'Ajudante de mudança', dias: [D(9)], valor: 120 }), 'publica vaga como contratante');
   await limparToasts(page);
   await page.click('#who [data-modo=trabalhador]');
-  check(await toast(page, 'Modo trabalhar'), 'volta para trabalhar');
+  check(await toast(page, 'Modo Diárias'), 'volta para Diárias');
   await page.waitForFunction(() => location.hash === '#t/vagas', null, { timeout: 8000 }).catch(() => {});
   await semSpinner(page);
   check((await page.evaluate(() => location.hash)) === '#t/vagas', 'cadastro de trabalhador mantido (vai direto para Vagas)');
@@ -1577,8 +1637,8 @@ await cenario('Troca de perfil: trabalhar e contratar na mesma conta', async () 
   check(/Ajudante de mudança/.test(await textoView(page)), 'vagas do contratante continuam lá');
   await page.click('#who [data-modo=trabalhador]'); await page.waitForFunction(() => location.hash.startsWith('#t/'), null, { timeout: 8000 }); await semSpinner(page);
 
-  // modo Anunciar: anúncio já vem com os dados do cadastro
-  await page.click('#who [data-modo=profissional]'); await page.waitForFunction(() => location.hash.startsWith('#p/'), null, { timeout: 8000 }); await semSpinner(page);
+  // ativar negócio próprio: anúncio já vem com os dados do cadastro
+  await irHash(page, '#t/perfil'); await page.click('[data-ativar=profissional]'); await page.waitForFunction(() => location.hash.startsWith('#p/'), null, { timeout: 8000 }); await semSpinner(page);
   check((await page.inputValue('form[data-f] [name=nome]')) === 'João Pereira' && u_digits(await page.inputValue('form[data-f] [name=whatsapp]')).length === 11
     && u_digits(await page.inputValue('form[data-f] [name=documento]')).length === 11, 'anúncio novo vem com nome, WhatsApp e CPF do cadastro');
   await page.click('form[data-f] button:not([type=button])');
@@ -1612,9 +1672,28 @@ await cenario('Página inicial e páginas legais (idioma e celular)', async () =
     await page.waitForSelector('#fIn', { timeout: 8000 }).catch(() => {});
     check(await page.locator('#fIn').count() === 1, 'botão da página inicial leva para Entrar');
     await page.goto(BASE + '/');
-    await page.click('text=Quero contratar >> nth=0');
+    check(/O que você quer\?/.test(await page.textContent('#cadastre')) && await page.locator('#cadastre [data-p1]').count() === 2, 'página inicial: "O que você quer?" com 2 botões grandes');
+    const links = await page.$$eval('a', as => as.map(a => ({ t: a.textContent.trim(), h: a.getAttribute('href') || '' })));
+    const cad = links.filter(l => /criar/.test(l.h));
+    check(cad.length >= 4 && cad.every(l => l.t === 'Cadastre-se' && l.h === '/app.html#criar'), 'página inicial: todos os outros botões de cadastro dizem "Cadastre-se" e levam à 1ª pergunta', cad);
+    check(links.filter(l => /Encontrar profissionais/.test(l.t)).every(l => l.h === '/profissionais') && links.some(l => /Encontrar profissionais/.test(l.t)), '"Encontrar profissionais" vai direto para a vitrine');
+    check(/Por diária ou com meu próprio negócio/.test(await page.textContent('#cadastre')) && /Para uma diária ou um serviço/.test(await page.textContent('#cadastre')), 'linhas de apoio dos 2 botões');
+    const corpo = await page.textContent('body');
+    check(!/empresa própria|presta serviço|Quero divulgar|Anunciar meus serviços/i.test(corpo) && /Para quem tem negócio próprio/.test(corpo), 'página inicial sem "empresa própria", "presta serviço", "Quero divulgar" e "Anunciar meus serviços"');
+    await tela(page, 'Pagina inicial - cadastro guiado');
+    await pelaEscolha(page, 'contratante');
     await page.waitForSelector('#fUp', { timeout: 8000 }).catch(() => {});
-    check(await page.locator('#fUp').count() === 1 && (await page.evaluate(() => localStorage.getItem('fs-perfil'))) === 'contratante', '"Quero contratar" abre Criar conta já com o perfil');
+    check(await page.locator('#fUp').count() === 1 && (await page.evaluate(() => localStorage.getItem('fs-perfil'))) === 'contratante' && /Cadastro de empresa/.test(await page.textContent('body')), '"Para uma diária" abre o Cadastro de empresa');
+    await page.goto(BASE + '/');
+    await pelaEscolha(page, 'servico');
+    await page.waitForURL(u => new URL(u).pathname.startsWith('/profissionais'), { timeout: 8000 }).catch(() => {});
+    check(new URL(page.url()).pathname.startsWith('/profissionais'), '"Para um serviço" vai para a vitrine sem cadastro');
+    await page.waitForTimeout(600); await tela(page, 'Para um servico - vitrine publica');
+    await page.goto(BASE + '/');
+    await pelaEscolha(page, 'ambos');
+    await page.waitForSelector('#fUp', { timeout: 8000 }).catch(() => {});
+    check(/Cadastro de trabalhador e profissional/.test(await page.textContent('body')), 'página inicial: os dois marcados abrem o cadastro único');
+    await page.evaluate(() => { localStorage.removeItem('fs-perfil'); localStorage.removeItem('fs-ambos'); });
   }
 });
 
@@ -1622,11 +1701,11 @@ await cenario('Página inicial e páginas legais (idioma e celular)', async () =
 await cenario('Profissionais: anúncio, horário livre, vitrine, avaliação verificada e moderação', async () => {
   const { page } = await novaPagina('profissional');
   await criarConta(page, 'PRO');
-  await page.click('[data-tipo=profissional]');
+  await pelaEscolha(page, 'profissional');
   await page.waitForFunction(() => location.hash.startsWith('#p/'), null, { timeout: 8000 }); await semSpinner(page);
-  check(/até 10\/01 ganha 3 meses grátis/.test(await textoView(page)), 'cadastro mostra a oferta de lançamento (3 meses grátis)');
+  check(/Cadastre-se até 10 de janeiro e ganhe 3 meses grátis; depois, R\$ 5 por mês/.test(await textoView(page)) && /Cadastro de profissional com negócio próprio/.test(await textoView(page)), 'cadastro mostra título, faixa e a oferta até 10 de janeiro');
   check(await page.locator('[data-modo=profissional].on').count() === 1 && (await page.locator('[data-modo=profissional]').innerText()).includes('Vitrine'), 'topo mostra o modo Vitrine ativo');
-  check(/Vitrine de profissionais/.test(await textoView(page)) && /prestam? serviços em Sinop e região|presta serviços em Sinop e região/.test(await textoView(page)), 'topo da Vitrine explica o que é');
+  check(/Vitrine de profissionais/.test(await textoView(page)) && /quem tem negócio próprio em Sinop e região/.test(await textoView(page)), 'topo da Vitrine explica o que é');
   await tela(page, 'Profissional - criar anúncio');
   const f = 'form[data-f]';
   await page.setInputFiles('[data-foto]', img('eu.png'));
@@ -1874,13 +1953,151 @@ await cenario('Versão do app: rodapé, aviso de versão nova e registro na mode
 });
 
 // ======================================================================
+await cenario('Cadastro guiado: diária e negócio próprio num cadastro só', async () => {
+  const { page } = await novaPagina('AMB', { mobile: true });
+  const email = 'amb@teste.com';
+  await abrir(page, '#criar'); await page.waitForSelector('[data-p1]');
+  await pelaEscolha(page, 'ambos'); await page.waitForSelector('#fUp');
+  await page.fill('#ue', email); await page.fill('#up', SENHA); await page.fill('#up2', SENHA);
+  await page.check('#ut'); await page.click('#ubtn');
+  await page.waitForSelector('text=Confira seu e-mail', { timeout: 8000 });
+  U.AMB = { email, uid: await uidDe(email) };
+  await abrir(page, `#access_token=${U.AMB.uid}&type=signup`);
+  // a escolha feita antes de criar a conta vale: não pergunta de novo
+  await page.waitForFunction(() => location.hash.startsWith('#t/'), null, { timeout: 8000 }); await semSpinner(page);
+  await page.waitForSelector('.vit-extra', { timeout: 8000 }).catch(() => {});
+  check(/Cadastro de trabalhador e profissional/.test(await textoView(page)) && /Seu negócio na vitrine/.test(await textoView(page)), 'depois do login vai direto para o cadastro único (diária + vitrine)');
+  check(await page.locator('[data-trocar]').count() === 1, 'cadastro tem "Cliquei errado, quero trocar"');
+  await tela(page, 'Celular - cadastro único diária e vitrine');
+  await preencherTrabalhador(page, { cpf: cpf(777), nome: 'Rita Moraes', wa: '66999774411' });
+  await limparToasts(page);
+  await page.click('#tsave');
+  check(/escolha pelo menos 1 serviço/.test(await page.innerText('#terr')), 'cadastro único pede pelo menos 1 serviço da vitrine');
+  await page.click('[data-vsv=diarista]');
+  await page.fill('#vn', 'Rita Limpezas');
+  await page.click('#tsave');
+  await page.waitForFunction(() => location.hash === '#t/vagas', null, { timeout: 10000 }); await semSpinner(page);
+  const ok2 = await sql(`select exists (select 1 from trabalhadores where id = ${lit(U.AMB.uid)}) and exists (select 1 from profissionais where id = ${lit(U.AMB.uid)} and nome = 'Rita Limpezas' and pago_ate is not distinct from case when public.hoje() <= public._prof_promo_ate() then (public.hoje() + interval '3 months')::date end)`);
+  check(ok2 === 't', 'salvou os dois perfis: diária e vitrine (regra do lançamento)', ok2);
+  check((await page.locator('[data-modo=trabalhador]').innerText()).includes('Diárias') && await page.locator('[data-modo=trabalhador].on').count() === 1, 'conta fica no modo Diárias');
+  check(await page.locator('#who [data-modo]').count() === 2 && await page.locator('#who [data-modo=profissional]').count() === 1 && await page.locator('#who [data-modo=contratante]').count() === 0, 'os dois: topo com Diárias e Vitrine (sem Contratar)', await page.innerText('#who'));
+  await tela(page, 'Topo logado - os dois');
+  await irHash(page, '#t/perfil');
+  check(/Aceita diária/.test(await page.innerText('.selos-perfil')) && /Negócio próprio/.test(await page.innerText('.selos-perfil')), 'perfil mostra os selos "Aceita diária" e "Negócio próprio"');
+  await tela(page, 'Celular - selos do perfil');
+  // trocar a escolha depois de logado
+  await irHash(page, '#escolher'); await page.waitForSelector('[data-p1]');
+  check(true, '"Cliquei errado" logado volta para a 1ª pergunta');
+});
+
+async function contaPelaEscolha(page, apelido, tipo) {
+  const email = `${apelido.toLowerCase()}@teste.com`;
+  await abrir(page, '#criar'); await page.waitForSelector('[data-p1]');
+  await pelaEscolha(page, tipo); await page.waitForSelector('#fUp');
+  await page.fill('#ue', email); await page.fill('#up', SENHA); await page.fill('#up2', SENHA);
+  await page.check('#ut'); await page.click('#ubtn');
+  await page.waitForSelector('text=Confira seu e-mail', { timeout: 8000 });
+  U[apelido] = { email, uid: await uidDe(email) };
+  await abrir(page, `#access_token=${U[apelido].uid}&type=signup`);
+}
+
+await cenario('Cadastro guiado: só diária, só negócio próprio, links antigos e ativar o outro perfil', async () => {
+  // só diária: grátis sempre, sem vitrine e sem R$ 5 em nenhuma tela do caminho
+  const { page } = await novaPagina('SOD', { mobile: true });
+  await abrir(page, '#criar'); await page.waitForSelector('[data-p1]');
+  await pelaEscolha(page, 'trabalhador'); await page.waitForSelector('#fUp');
+  check(/Cadastro de trabalhador/.test(await textoView(page)) && !/R\$ ?5/.test(await page.textContent('body')), 'só diária: criar conta sem R$ 5');
+  await contaPelaEscolha(page, 'SOD', 'trabalhador');
+  await page.waitForFunction(() => location.hash.startsWith('#t/'), null, { timeout: 8000 }); await semSpinner(page);
+  const t1 = await textoView(page);
+  check(/Cadastro de trabalhador/.test(t1) && /Cadastro grátis sempre\./.test(t1) && !/negócio na vitrine/.test(t1) && !/R\$ ?5/.test(await page.textContent('body')), 'só diária: título e faixa, sem bloco de vitrine e sem R$ 5', t1.slice(0, 300));
+  await tela(page, 'Celular - so diaria - cadastro');
+  await preencherTrabalhador(page, { cpf: cpf(778), nome: 'Sofia Dias', wa: '66999778811' });
+  await page.fill('#tb', ''); await page.type('#tb', '12031995');
+  check((await page.inputValue('#tb')) === '12/03/1995' && (await page.getAttribute('#tb', 'placeholder')) === 'dd/mm/aaaa', 'data de nascimento em dia/mês/ano', await page.inputValue('#tb'));
+  await limparToasts(page); await page.click('#tsave');
+  await page.waitForFunction(() => location.hash === '#t/vagas', null, { timeout: 10000 }); await semSpinner(page);
+  check((await val(`select nascimento::text from trabalhadores where id = ${lit(U.SOD.uid)}`)) === '1995-03-12', 'data salva certa (12/03/1995)');
+  await irHash(page, '#t/perfil');
+  const sel = await page.innerText('.selos-perfil');
+  check(/Aceita diária/.test(sel) && !/Negócio próprio/.test(sel), 'só diária: perfil só com o selo "Aceita diária"', sel);
+  check(!/R\$ ?5/.test(await page.textContent('body')), 'só diária: perfil sem R$ 5');
+  check(await page.locator('#who [data-modo]').count() === 1 && await page.locator('#who [data-modo=trabalhador].on').count() === 1, 'só diária: topo só com Diárias e Buscar (celular)');
+  check(/Quero também anunciar meu negócio/.test(await textoView(page)) && await page.locator('[data-perfis] [data-ativar=profissional]').count() === 1, '"Quero também anunciar meu negócio" no fim do Meu cadastro');
+  await page.locator('[data-perfis]').scrollIntoViewIfNeeded(); await tela(page, 'Celular - quero tambem');
+  // entrou no perfil errado: ativa o outro na mesma conta, sem novo cadastro e sem perder nada
+  await page.click('[data-perfis] [data-ativar=profissional]');
+  await page.waitForFunction(() => location.hash.startsWith('#p/'), null, { timeout: 8000 }); await semSpinner(page);
+  check(/Cadastro de profissional com negócio próprio/.test(await textoView(page)) && (await page.inputValue('form[data-f] [name=nome]')) === 'Sofia Dias', 'ativar negócio próprio na mesma conta: já vem com nome, WhatsApp e documento');
+  check((await val(`select count(*) from trabalhadores where id = ${lit(U.SOD.uid)}`)) === '1', 'o cadastro de diária continua salvo');
+  await tela(page, 'Celular - ativar negocio proprio na mesma conta');
+
+  // link antigo com perfil abre aquele cadastro; sem perfil, sempre a 1ª pergunta
+  const { page: p2 } = await novaPagina('NEG', { mobile: true });
+  await abrir(p2, '#criar?perfil=profissional'); await p2.waitForSelector('#fUp');
+  check(/Cadastro de profissional com negócio próprio/.test(await textoView(p2)) && await p2.locator('[data-trocar]').count() === 1, 'link antigo com perfil: título, faixa e "Cliquei errado"');
+  await abrir(p2, '#criar'); await p2.waitForSelector('[data-p1]', { timeout: 8000 }).catch(() => {});
+  check(await p2.locator('[data-p1]').count() === 2, 'link antigo sem perfil (#criar) abre a 1ª pergunta');
+  // só negócio próprio, sem foto
+  await contaPelaEscolha(p2, 'NEG', 'profissional');
+  await p2.waitForFunction(() => location.hash.startsWith('#p/'), null, { timeout: 8000 }); await semSpinner(p2);
+  const f = 'form[data-f]';
+  await p2.fill(`${f} [name=nome]`, 'Marcos Jardins'); await p2.fill(`${f} [name=whatsapp]`, '66999779922');
+  await p2.fill(`${f} [name=documento]`, cpf(779)); await p2.click('[data-sv=jardinagem]'); await p2.check(`${f} [name=lgpd]`);
+  await limparToasts(p2); await p2.click(`${f} button:not([type=button])`);
+  await p2.waitForFunction(() => !location.hash.startsWith('#p/perfil'), null, { timeout: 10000 }).catch(() => {});
+  check((await val(`select count(*) from profissionais where id = ${lit(U.NEG.uid)} and foto_path is null`)) === '1', 'anúncio sem foto salva sem erro');
+  await irHash(p2, '#p/perfil');
+  const sel2 = await p2.innerText('.selos-perfil');
+  check(/Negócio próprio/.test(sel2) && !/Aceita diária/.test(sel2), 'só negócio próprio: perfil só com o selo "Negócio próprio"', sel2);
+  check(await p2.locator('#who [data-modo]').count() === 1 && await p2.locator('#who [data-modo=profissional].on').count() === 1 && await p2.locator('#who .buscar').count() === 1, 'só negócio próprio: topo só com Vitrine e Buscar', await p2.innerText('#who'));
+  check(await p2.locator('[data-ativar=trabalhador]').count() === 1 && /Quero também aceitar diária/.test(await textoView(p2)), 'Meu anúncio tem "Quero também aceitar diária"');
+  await tela(p2, 'Topo logado - so negocio');
+  // ativar diária na mesma conta
+  await p2.click('[data-ativar=trabalhador]');
+  await p2.waitForFunction(() => location.hash.startsWith('#t/'), null, { timeout: 8000 }); await semSpinner(p2);
+  check((await p2.inputValue('#tn')) === 'Marcos Jardins' && /Cadastro de trabalhador/.test(await textoView(p2)), 'ativar diária: cadastro de trabalhador já com o nome');
+  await tela(p2, 'Celular - so negocio proprio - perfil');
+});
+
+await cenario('Moderação: classificar onde cada conta aparece (corrigir cadastro errado)', async () => {
+  const { page: adm } = await novaPagina('ADM-classificar');
+  await entrar(adm, 'ADM'); await irHash(adm, '#a/usuarios');
+  check(/Classificar cadastros/.test(await textoView(adm)), 'aba Usuários tem "Classificar cadastros"');
+  const antes = await q1(`select jsonb_build_object('pago', pago_ate, 'fund', fundador) from profissionais where id = ${lit(U.NEG.uid)}`);
+  await adm.fill('[data-cbusca]', 'neg@teste.com');
+  check(await adm.locator('[data-cbusca-txt]:not([hidden])').count() === 1, 'busca por e-mail acha a conta');
+  await adm.click(`[data-act=ucla][data-id="${U.NEG.uid}"]`);
+  await adm.waitForSelector('#modal input[value=profissional]');
+  check(await adm.locator('#modal input[value=profissional]').isChecked(), 'mostra que hoje aparece na vitrine');
+  await adm.uncheck('#modal input[value=profissional]'); await adm.uncheck('#modal input[value=contratante]').catch(() => {});
+  await adm.check('#modal input[value=trabalhador]');
+  await tela(adm, 'Moderacao - classificar usuario');
+  await limparToasts(adm); await adm.click('#modal [data-ok]');
+  check(await toast(adm, 'Classificação salva'), 'salva a classificação');
+  await semSpinner(adm); await adm.fill('[data-cbusca]', 'neg@teste.com');
+  const linha = adm.locator(`tr:has([data-id="${U.NEG.uid}"])`);
+  check(/Trabalhador/.test(await linha.innerText()) && !/Vitrine/.test(await linha.innerText()) && /pela moderação/.test(await linha.innerText()), 'tabela mostra onde a conta aparece agora');
+  await tela(adm, 'Moderacao - usuarios classificados');
+  const depois = await q1(`select jsonb_build_object('pago', pago_ate, 'fund', fundador) from profissionais where id = ${lit(U.NEG.uid)}`);
+  check(JSON.stringify(antes) === JSON.stringify(depois) && depois, 'anúncio, meses grátis e selo Fundador continuam guardados', depois);
+  check((await val(`select count(*) from listar_profissionais() x where x->>'id' = ${lit(U.NEG.uid)}`)) === '0', 'fora da vitrine');
+  // a pessoa entra e vê só o perfil marcado
+  const { page } = await novaPagina('NEG-depois', { mobile: true });
+  await entrar(page, 'NEG');
+  check(await page.locator('#who [data-modo]').count() === 1 && await page.locator('#who [data-modo=trabalhador].on').count() === 1, 'conta classificada vê só Diárias e Buscar', await page.innerText('#who'));
+  await tela(page, 'Celular - depois da classificacao');
+  // volta como estava, para não afetar os outros roteiros
+  await sql(`update profiles set perfis = null where id = ${lit(U.NEG.uid)}`);
+});
+
 await cenario('Lançamento: buscar profissional na 1ª tela, valor a combinar e contatos grátis da campanha', async () => {
   const { page: nv } = await novaPagina('NOVO-escolha', { mobile: true });
   await criarConta(nv, 'NOVO');
-  check(await nv.locator('a.buscar-prof[href="/profissionais"]').count() === 1, 'primeira tela tem "Quero encontrar um profissional"');
-  check(/R\$ 5 por mês/.test(await nv.textContent('body')), 'primeira tela mostra o anúncio por R$ 5/mês');
+  await nv.click('[data-p1=alguem]');
+  check(await nv.locator('[data-ir=servico]').count() === 1, 'primeira tela tem "Para um serviço" (buscar profissional)');
   await tela(nv, 'Celular - primeira tela com buscar profissional');
-  await nv.click('a.buscar-prof');
+  await nv.click('[data-ir=servico]');
   await nv.waitForURL(u => new URL(u).pathname.startsWith('/profissionais'), { timeout: 8000 }).catch(() => {});
   check(new URL(nv.url()).pathname.startsWith('/profissionais'), 'leva para a busca de profissionais');
   // campanha ligada: quem publica vaga ganha contatos grátis
@@ -2089,7 +2306,7 @@ await cenario('Cupons: moderação cria e edita, profissional usa no PIX (50% e 
   await page.click('#who .buscar');
   await page.waitForURL(/\/profissionais/, { waitUntil: 'commit' });
   await page.waitForSelector('#who .modos [data-modo="profissional"]', { timeout: 8000 });
-  check(await page.locator('#who .modos [data-modo]').count() === 3 && await page.locator('#who .buscar.on').count() === 1, 'na vitrine, o topo mantém Trabalhar, Contratar, Vitrine e Buscar marcado');
+  check(await page.locator('#who .modos [data-modo]').count() === 1 && await page.locator('#who .buscar.on').count() === 1, 'na vitrine, o topo mantém só os perfis da conta (Vitrine) e Buscar marcado');
   await page.click('#who [data-modo="profissional"]');
   await page.waitForFunction(() => location.pathname.startsWith('/app') && location.hash.startsWith('#p/'), null, { timeout: 8000 });
   check(true, 'Anunciar volta para o app no modo certo');
@@ -2121,7 +2338,7 @@ await cenario('Celular (390×844): telas principais sem estourar a largura', asy
   const contas = [['W1', ['#t/vagas', '#t/minhas', '#t/perfil']], ['C1', ['#c/vagas', '#c/nova', '#c/perfil']], ['C2', ['#c/vagas']], ['ADM', ['#a/ocorrencias', '#a/pagamentos', '#a/usuarios']]];
   const { page } = await novaPagina('celular', { mobile: true });
   await abrir(page, '#entrar'); await tela(page, 'Celular - entrar');
-  await abrir(page, '#criar'); await tela(page, 'Celular - criar conta');
+  await abrir(page, '#criar'); await tela(page, 'Celular - escolha'); await pelaEscolha(page, 'ambos'); await page.waitForSelector('#fUp'); await tela(page, 'Celular - criar conta');
   for (const [ap, rotas] of contas) {
     await entrar(page, ap);
     for (const r of rotas) {
