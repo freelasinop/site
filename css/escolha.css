@@ -1,0 +1,35 @@
+/* Cadastro guiado: 2 perguntas grandes (página inicial e app) */
+.escolha{display:block}
+.esc-t{margin:0 0 14px;font:700 28px/1.15 'Bitter',Georgia,serif;color:#003F4B;outline:none}
+.esc-sub{margin:-8px 0 12px;color:#4f6568;font-size:15px}
+.esc-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media(max-width:460px){.esc-grid{grid-template-columns:1fr}}
+.esc-b{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-height:132px;padding:16px;border:2px solid #FF7900;border-radius:14px;background:#FF7900;color:#003F4B;text-align:left;cursor:pointer;font:inherit;text-decoration:none}
+.esc-b svg{color:#003F4B;margin-bottom:6px}
+.esc-b b{font:800 20px/1.15 'DM Sans',system-ui,sans-serif}
+.esc-b span{font-size:14px;line-height:1.3;color:#003F4B;opacity:.85}
+.esc-b:hover{filter:brightness(1.04)}
+.esc-b:focus-visible,.esc-cont:focus-visible,.esc-voltar:focus-visible{outline:3px solid #003F4B;outline-offset:3px}
+@media(max-width:460px){.esc-b{min-height:0;flex-direction:row;flex-wrap:wrap;align-items:center;column-gap:12px}.esc-b svg{margin:0}.esc-b span{flex-basis:100%}}
+/* pergunta 2 de quem quer trabalhar: marcar (pode os dois) */
+.esc-ck{background:#fff;border-color:#d6e0df;color:#003F4B}
+.esc-ck input{position:absolute;top:14px;right:14px;width:24px;height:24px;accent-color:#003F4B}
+.esc-ck.on{border-color:#FF7900;background:#FFF1E6}
+.esc-ck:focus-within{outline:3px solid #003F4B;outline-offset:3px}
+.esc-cont{margin-top:14px;width:100%;min-height:52px;border:0;border-radius:12px;background:#003F4B;color:#fff;font:700 18px 'DM Sans',system-ui,sans-serif;cursor:pointer}
+.esc-cont:disabled{background:#c9d4d3;color:#5c6e70;cursor:not-allowed}
+.esc-voltar{border:0;background:none;padding:4px 0;margin:0 0 6px;color:#4f6568;font:600 15px 'DM Sans',system-ui,sans-serif;cursor:pointer}
+/* faixa de confirmação no topo de cada cadastro */
+.faixa-ok{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border-radius:12px;background:#E8F5EE;border:1px solid #b9dfc8;color:#0d4a2c;font-size:15px;line-height:1.4}
+.faixa-ok b{font-size:18px;line-height:1}
+a.trocar{display:inline-block;margin:8px 0 14px;color:#003F4B;font-weight:600;text-decoration:underline}
+.selos-perfil{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.selos-perfil span{font-size:13px;font-weight:700;padding:3px 10px;border-radius:99px;background:#E6EEEE;color:#003F4B}
+@media(prefers-color-scheme:dark){.app .esc-t{color:#fff}.app .esc-sub{color:#b9c9cb}.app .esc-ck{background:#04363f;color:#fff}.app .esc-ck span{color:#fff}.app .esc-ck svg{color:#fff}.app .faixa-ok{background:#0e3b2a;color:#d8f3e3;border-color:#1f6a46}.app a.trocar{color:#fff}.app .selos-perfil span{background:#0f4a54;color:#fff}}
+.cad-titulo{margin:4px 0 12px;font:700 26px/1.2 'Bitter',Georgia,serif}
+.vit-extra{border:1px solid #d6e0df;border-radius:12px;padding:12px}
+.perfis{border:1px solid #d6e0df;border-radius:12px;padding:14px}
+.perfil-linha{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid #e4ebea}
+.perfil-linha .btn,.perfil-linha .tag{flex:none}
+.perfil-btn{display:flex;flex-direction:column;align-items:flex-start;text-align:left;gap:2px;margin-top:8px;height:auto;padding:12px 14px}
+.perfil-btn span{font-weight:400;font-size:14px;opacity:.85}
