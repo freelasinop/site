@@ -10,6 +10,7 @@ process.env.PIX_CHAVE_MANUAL = 'pix@freelasinop.com.br';
 const UID = '11111111-1111-1111-1111-111111111111';
 const PAG = '22222222-2222-2222-2222-222222222222';
 const PPAG = '33333333-3333-3333-3333-333333333333';
+let falhaRpc = null, falhaMP = 0, falhaBanco = false;
 let db, chamadas, mpPagamentos, mpAuthorized, mpPreapproval;
 
 function reset() {
@@ -27,15 +28,17 @@ globalThis.fetch = async (url, op = {}) => {
   const u = new URL(url), m = op.method || 'GET', body = op.body ? JSON.parse(op.body) : null;
   chamadas.push({ host: u.host, path: u.pathname + u.search, m, body, headers: op.headers || {} });
   if (u.host === 'sb.test') {
+    if (falhaBanco) throw new TypeError('fetch failed');
     if (u.pathname === '/auth/v1/user') return resp(200, { id: UID, email: 'cliente@teste.com' });
     const tab = u.pathname.split('/').pop();
-    if (u.pathname.startsWith('/rest/v1/rpc/')) return resp(200, { ok: true, rpc: tab, params: body });
+    if (u.pathname.startsWith('/rest/v1/rpc/')) return falhaRpc ? resp(falhaRpc.status, falhaRpc.corpo) : resp(200, { ok: true, rpc: tab, params: body });
     const id = (u.searchParams.get('id') || '').replace('eq.', '');
     const linhas = (db[tab] || []).filter(r => r.id === id);
     if (m === 'GET') return resp(200, linhas);
     if (m === 'PATCH') { linhas.forEach(r => Object.assign(r, body)); return resp(204); }
   }
   if (u.host === 'api.mercadopago.com') {
+    if (falhaMP) return resp(falhaMP, { message: 'erro simulado' });
     if (u.pathname === '/v1/payments' && m === 'POST' && body.payer.identification && body.payer.identification.number === '39053344705') {
       return resp(400, { message: 'Error in Financial Identity Use Case' });
     }
@@ -174,6 +177,29 @@ check(r.status === 200 && r.json.ok && r.json.inicio === '2099-01-10', 'assinatu
 check(preC && preC.card_token_id === 'abcdef0123456789abcdef' && preC.status === 'authorized' && preC.payer_email === 'outro@teste.com' && preC.auto_recurring.transaction_amount === 9.9, 'usa o token do cartão e já autoriza (R$ 9,90/mês)', preC);
 rp = rpcs().pop();
 check(rp && rp.body.p_ativa === true && rp.body.p_forma === 'cartao' && rp.body.p_plano === 'mensal', 'renovação automática ligada na hora', rp && rp.body);
+
+// 7) falha temporária: responde 500 para o Mercado Pago reenviar; aviso sem conserto: 200
+const aprovado = () => { reset(); mpPagamentos['80'] = { id: 80, status: 'approved', transaction_amount: 20, external_reference: 'c:' + PAG }; };
+const avisar = () => chamar(webhook, assinado('80', 'payment'));
+aprovado(); falhaBanco = true; r = await avisar(); falhaBanco = false;
+check(r.status === 500, 'banco fora do ar: responde 500 (o Mercado Pago reenvia)', r);
+r = await avisar();
+check(r.status === 200 && rpcs().pop().body.p_pag === PAG, 'no reenvio, o pagamento é confirmado', r);
+aprovado(); falhaRpc = { status: 503, corpo: { message: 'timeout' } }; r = await avisar();
+check(r.status === 500, 'banco falha na hora de confirmar: 500', r);
+falhaRpc = { status: 400, corpo: { code: 'P0001', message: 'Acesso restrito à administração.' } }; r = await avisar();
+check(r.status === 500, 'chave do servidor errada: 500 (não perde o pagamento)', r);
+for (const m of ['Este pagamento já foi confirmado.', 'Este pagamento foi cancelado.']) {
+  falhaRpc = { status: 400, corpo: { code: 'P0001', message: m } }; r = await avisar();
+  check(r.status === 200, `"${m}": 200, não reenvia`, r);
+}
+falhaRpc = null; aprovado(); falhaMP = 503; r = await avisar(); falhaMP = 0;
+check(r.status === 500, 'Mercado Pago fora do ar na consulta: 500', r);
+reset(); r = await chamar(webhook, assinado('123456', 'payment'));
+check(r.status === 200 && !rpcs().length, 'id inexistente (simulação do painel): 200, não libera nada', r);
+reset(); mpPagamentos['81'] = { id: 81, status: 'approved', transaction_amount: 5, external_reference: 'a:' + UID };
+r = await chamar(webhook, assinado('81', 'payment'));
+check(r.status === 500, 'cobrança do cartão chega antes da assinatura: 500, tenta de novo', r);
 
 console.log(`\n${ok} ok, ${falhas} falha(s)`);
 process.exit(falhas ? 1 : 0);
