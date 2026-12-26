@@ -20,10 +20,20 @@ export default async function handler(req, res) {
     if (tipo === 'subscription_preapproval') return json(res, 200, await situacaoAssinatura(dataId));
     return json(res, 200, { ok: true, ignorado: tipo || 'sem tipo' });
   } catch (e) {
-    // Responde 200 mesmo assim (evento repetido, já confirmado etc.) para o Mercado Pago não reenviar sem fim.
     console.error('mp-webhook', tipo, dataId, e && e.message);
-    return json(res, 200, { ok: true });
+    // Só responde 200 quando tentar de novo não muda nada. Em qualquer outra falha (banco ou Mercado Pago fora
+    // do ar, chave errada) responde 500: o Mercado Pago reenvia o aviso e o pagamento é liberado depois.
+    if (definitivo(e)) return json(res, 200, { ok: true, ignorado: 'sem nova tentativa' });
+    return json(res, 500, { erro: 'Falha temporária. Envie o aviso de novo.' });
   }
+}
+
+// Aviso que não adianta repetir: id que não existe no Mercado Pago (ex.: "Simular notificação") ou pagamento
+// que o nosso banco já deu por confirmado, cancelado ou inexistente.
+function definitivo(e) {
+  if (!e) return false;
+  if (e.mpStatus === 404) return true;
+  return !!e.publico && /já foi confirmado|foi cancelado|Pagamento não encontrado/i.test(e.message);
 }
 
 async function pagamento(id) {
@@ -51,7 +61,9 @@ async function pagamento(id) {
   }
   if (pref === 'a' && uuidValido(uuid)) {                      // cobrança da assinatura no cartão
     const [pr] = await sbSelect('profissionais', `id=eq.${uuid}&select=asaas_assinatura`);
-    if (!pr || !pr.asaas_assinatura) return { ok: true, ignorado: 'assinatura não encontrada' };
+    if (!pr) return { ok: true, ignorado: 'anúncio não encontrado' };
+    // a cobrança pode chegar antes de a assinatura ser gravada no anúncio: pede para o Mercado Pago reenviar
+    if (!pr.asaas_assinatura) throw new Error('assinatura ainda não gravada no anúncio');
     const r = await sbRpc('confirmar_pagamento_prof', { p_asaas_assinatura: pr.asaas_assinatura, p_asaas_payment: 'mp_' + p.id, p_valor: pago });
     return { ok: true, assinatura: r };
   }

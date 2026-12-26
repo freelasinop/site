@@ -131,7 +131,7 @@ export async function mp(caminho, { method = 'GET', body, idem } = {}) {
   const corpo = await lerResposta(r);
   if (!r.ok) {
     const det = corpo && Array.isArray(corpo.cause) && corpo.cause.length ? corpo.cause.map((c) => c.description || c.code).join(' ') : mensagemDe(corpo, '');
-    throw new Error(`Mercado Pago recusou a operação${det ? ': ' + det : '.'}`);
+    throw Object.assign(new Error(`Mercado Pago recusou a operação${det ? ': ' + det : '.'}`), { mpStatus: r.status });
   }
   return corpo;
 }
